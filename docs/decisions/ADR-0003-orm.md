@@ -36,6 +36,7 @@
 ## 代价与风险
 
 - Prisma 6 → 8 存在主版本升级，需按升级指南单独评估（不在本阶段自动升级）。
+- Prisma 6.19.3 的传递依赖 `effect`、`deepmerge-ts` 存在已披露漏洞，M0 在 `pnpm-workspace.yaml` 的 `overrides` 中固定为已修补版本（`effect@3.22.1`、`deepmerge-ts@8.0.0`），`pnpm check:audit` 已清零；升级 Prisma 时重新评估并移除覆盖。
 - 不能表达的数据库特性需要手写 SQL 迁移，须在 CI 中用真实 PG 验证。
 
 ## 重新评估条件
