@@ -1,0 +1,42 @@
+# 数据库迁移策略
+
+依据 `docs/development/03-agent-native-engineering.md` §7–§8、`docs/roadmap/06-implementation-plan-and-engineering-backlog.md` §16，以及 ADR-0002 / ADR-0003 / ADR-0017。
+
+## 规则
+
+1. **单一事实源**：`applications/relayforge-engineering/backend/prisma/schema.prisma`。迁移 SQL 位于同目录 `prisma/migrations/<timestamp>_<name>/migration.sql` 并入库。
+2. **只追加**：已合入 `main` 的 Migration 不得原地修改；修正必须新增 Migration。
+3. **可重复执行**：在环境与 CI 中只使用 `prisma migrate deploy`（幂等）。`prisma migrate dev` 仅用于本地生成迁移。
+4. **干净库验证**：每个 Migration 合入前必须通过 `pnpm test:migration`（真实 PostgreSQL 16，应用两次 deploy 并校验迁移历史不变）。
+5. **归属边界**：ACK 通用表与 Domain Pack 领域表分目录管理；ACK Core 不得创建或修改领域表（05 §3.4）。
+6. **手工 SQL**：Prisma Schema 无法表达的 RLS 策略、`SKIP LOCKED` 索引、部分索引等写入手工 Migration SQL，并在 SQL 顶部注释用途与回滚方式。
+7. **项目作用域**：所有项目级表必须包含 `project_id NOT NULL`，并建立 04 §6 要求的关键索引。
+8. **禁止项**：不在 Migration 中写入凭据、真实用户数据或不可重复的随机副作用。
+
+## 回滚与恢复
+
+- **首选 forward-fix**：新迁移修复问题，不回滚数据。
+- **破坏性变更**（删表、删列、类型收窄、数据回填不可逆）：必须提前标记为破坏性、说明影响行数、提供备份与恢复步骤，并由人类批准（AGENTS.md §9）。
+- **恢复手段**：变更前备份（`pg_dump --format=custom`）→ 演练恢复到干净实例 → 抽样校验行数与关键约束。
+- 禁止在生产直接执行降级脚本；若必须降级，使用经验证的回滚 Migration 或备份恢复，并在变更记录中写明。
+
+## 本地与 CI 命令
+
+```bash
+# 本地依赖
+pnpm db:up
+cp .env.example .env
+pnpm --filter @relayforge/engineering-backend run prisma:validate
+pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
+
+# 干净库迁移验证（自动起停隔离的 Docker Compose 项目）
+pnpm test:migration
+
+# 使用外部数据库（CI service container）
+TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_test pnpm test:migration
+```
+
+## M0 基线
+
+- `20261226000000_init`：仅创建基础设施表 `public.system_meta(key, value, updated_at)`。
+- 业务表自 M1 起按里程碑 Added；领域表（`defect_*` 等）在 M6–M7 由 Domain Pack 拥有。

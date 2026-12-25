@@ -1,0 +1,11 @@
+# Code owners are automatically requested for review when a PR touches the listed paths
+# (docs/development/03-agent-native-engineering.md §11).
+
+*                       @wx4766
+
+/.github/               @wx4766
+/AGENTS.md              @wx4766
+/docs/decisions/        @wx4766
+/docs/architecture/     @wx4766
+/packages/ack-core/     @wx4766
+/applications/relayforge-engineering/backend/prisma/ @wx4766
