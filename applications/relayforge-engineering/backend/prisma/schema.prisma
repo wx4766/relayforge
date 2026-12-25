@@ -1,0 +1,24 @@
+// RelayForge Engineering Pack backend — Prisma schema.
+//
+// M0 baseline: only the infrastructure metadata table exists so the migration
+// pipeline can be exercised end-to-end. ACK core tables are introduced in M1+
+// strictly per docs/architecture/04 §6; domain tables are owned by the
+// RelayForge Engineering Pack (docs/architecture/05 §3.4).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Infrastructure metadata (e.g. bootstrap markers). Not a domain table.
+model SystemMeta {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_meta")
+}

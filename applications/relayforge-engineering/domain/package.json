@@ -1,0 +1,22 @@
+{
+  "name": "@relayforge/engineering-domain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RelayForge Engineering Pack — software engineering domain semantics on top of ACK",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@relayforge/ack-core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

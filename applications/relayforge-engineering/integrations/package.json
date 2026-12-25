@@ -1,0 +1,22 @@
+{
+  "name": "@relayforge/engineering-integrations",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RelayForge Engineering Pack external system integration contracts (Git, CI)",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@relayforge/engineering-domain": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

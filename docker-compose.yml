@@ -1,0 +1,39 @@
+name: relayforge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: relayforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-relayforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-relayforge}
+      POSTGRES_DB: ${POSTGRES_DB:-relayforge}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - relayforge_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-relayforge} -d ${POSTGRES_DB:-relayforge}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    container_name: relayforge-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-relayforge}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-relayforge-dev-secret}
+    ports:
+      - '${S3_PORT:-9000}:9000'
+      - '${S3_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - relayforge_miniodata:/data
+
+volumes:
+  relayforge_pgdata:
+  relayforge_miniodata:

@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: RelayForge / ACK API
+  version: 0.1.0
+  description: |
+    Baseline OpenAPI contract for RelayForge (ACK Collaboration Kernel + RelayForge
+    Engineering Pack). Phase 0 defines only the health probe; resource contracts are
+    added contract-first with each milestone (docs/architecture/04 §12).
+servers:
+  - url: /api/v1
+tags:
+  - name: system
+    description: Service health and operational endpoints
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health probe
+      description: Returns liveness information. Never requires authentication.
+      tags: [system]
+      responses:
+        '200':
+          description: Service is healthy
+          headers:
+            x-request-id:
+              description: Request correlation ID echoed by the server
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        default:
+          description: Unexpected error envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, service, version, timestamp, requestId]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+          example: relayforge-engineering-backend
+        version:
+          type: string
+          example: 0.1.0
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+          example: 7f1d2c3b-4a5e-4f6a-8b9c-0d1e2f3a4b5c
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              example: FORBIDDEN
+            message:
+              type: string
+            requestId:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
