@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+/**
+ * Migration test gate (docs/roadmap/06 M0-04, docs/development/migration-policy.md).
+ *
+ * Verifies against a real PostgreSQL:
+ *   1. Prisma schema is valid.
+ *   2. `prisma migrate deploy` applies all migrations on a clean database.
+ *   3. The expected table exists and `_prisma_migrations` records the migration.
+ *   4. Re-running `prisma migrate deploy` is a no-op (idempotent, safe re-deploy).
+ *
+ * Uses TEST_DATABASE_URL when provided (CI service container); otherwise starts
+ * the docker-compose PostgreSQL service under an isolated project name.
+ */
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { Client } = require('pg');
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const COMPOSE_PROJECT = 'relayforge-migration-test';
+const DOCKER_PORT = '55432';
+const LOCAL_URL = `postgresql://relayforge:relayforge@127.0.0.1:${DOCKER_PORT}/relayforge_test`;
+const externalUrl = process.env.TEST_DATABASE_URL;
+const useDocker = !externalUrl;
+const databaseUrl = externalUrl ?? LOCAL_URL;
+
+function run(command, args, env = {}) {
+  return execFileSync(command, args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DATABASE_URL: databaseUrl, ...env },
+  });
+}
+
+function fail(message) {
+  console.error(`[FAIL] ${message}`);
+  process.exitCode = 1;
+  throw new Error(message);
+}
+
+function assert(condition, message) {
+  if (!condition) fail(message);
+  console.log(`  ok  ${message}`);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForPostgres() {
+  for (let attempt = 1; attempt <= 45; attempt += 1) {
+    try {
+      const out = run('docker', [
+        'compose',
+        '-p',
+        COMPOSE_PROJECT,
+        'exec',
+        '-T',
+        'postgres',
+        'pg_isready',
+        '-U',
+        'relayforge',
+        '-d',
+        'relayforge_test',
+      ]);
+      if (out.includes('accepting connections')) return;
+    } catch {
+      // still starting
+    }
+    await sleep(1000);
+  }
+  fail('PostgreSQL did not become ready within 45s');
+}
+
+async function query(client, sql) {
+  const result = await client.query(sql);
+  return result.rows;
+}
+
+async function main() {
+  console.log(
+    `Migration test — mode: ${useDocker ? 'docker compose (clean volume)' : 'external TEST_DATABASE_URL'}`,
+  );
+
+  if (useDocker) {
+    try {
+      run('docker', ['compose', '-p', COMPOSE_PROJECT, 'down', '-v']);
+    } catch {
+      // nothing to clean
+    }
+    run('docker', ['compose', '-p', COMPOSE_PROJECT, 'up', '-d', 'postgres'], {
+      POSTGRES_PORT: DOCKER_PORT,
+      POSTGRES_USER: 'relayforge',
+      POSTGRES_PASSWORD: 'relayforge',
+      POSTGRES_DB: 'relayforge_test',
+    });
+    await waitForPostgres();
+    console.log('  ok  clean PostgreSQL container ready');
+  }
+
+  const backendFilter = ['--filter', '@relayforge/engineering-backend', 'exec'];
+  const validateOut = run('pnpm', [...backendFilter, 'prisma', 'validate']);
+  assert(validateOut.includes('The schema'), 'prisma schema is valid');
+
+  const firstDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
+  assert(
+    /migrations? found|Applying migration|No pending migrations/.test(firstDeploy),
+    'prisma migrate deploy completed',
+  );
+
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const tables = await query(client, "select to_regclass('public.system_meta') as name");
+    assert(tables[0]?.name === 'system_meta', 'baseline table public.system_meta exists');
+
+    const applied = await query(
+      client,
+      'select migration_name from "_prisma_migrations" where finished_at is not null and rolled_back_at is null order by started_at',
+    );
+    const names = applied.map((row) => row.migration_name);
+    assert(
+      names.includes('20261226000000_init'),
+      'migration 20261226000000_init recorded as applied',
+    );
+
+    const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
+    assert(
+      secondDeploy.includes('No pending migrations to apply'),
+      're-running migrate deploy is a no-op (idempotent)',
+    );
+
+    const appliedAgain = await query(
+      client,
+      'select count(*)::int as count from "_prisma_migrations" where finished_at is not null and rolled_back_at is null',
+    );
+    assert(appliedAgain[0]?.count === names.length, 'migration history unchanged after re-run');
+  } finally {
+    await client.end();
+  }
+
+  console.log('Migration test PASSED');
+}
+
+try {
+  await main();
+} catch (error) {
+  if (!process.exitCode) {
+    console.error(`[FAIL] ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+} finally {
+  if (useDocker) {
+    try {
+      run('docker', ['compose', '-p', COMPOSE_PROJECT, 'down', '-v']);
+    } catch {
+      // best-effort cleanup
+    }
+  }
+}

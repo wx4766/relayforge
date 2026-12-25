@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题报告
+    url: https://github.com/wx4766/RelayForge/security/advisories/new
+    about: 请勿公开披露漏洞，使用私下报告渠道（详见 SECURITY.md）。

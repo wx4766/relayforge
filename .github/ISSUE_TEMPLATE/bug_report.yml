@@ -1,0 +1,48 @@
+name: Bug report
+description: 报告缺陷或不符合契约的行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿在公开 Issue 中披露安全漏洞，请按 `SECURITY.md` 私下报告。
+  - type: input
+    id: milestone
+    attributes:
+      label: 关联里程碑 / WorkItem
+      placeholder: 例如 M1-03 / 无
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 发生了什么、期望是什么
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 包含命令、环境与最小复现
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 日志、截图、请求追踪 ID、相关测试输出
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重程度
+      options:
+        - P1 阻断
+        - P2 重要
+        - P3 一般
+      default: 2
