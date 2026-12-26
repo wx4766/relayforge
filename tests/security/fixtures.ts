@@ -37,6 +37,13 @@ export interface TenantFixture {
   /** ANNOUNCEMENT channel in the primary project with one published announcement. */
   channelId: string;
   channelMessageId: string;
+  /** M4 fixtures: work item, session (with its dedicated conversation), execution, workflow and decision. */
+  workItemId: string;
+  sessionId: string;
+  sessionConversationId: string;
+  executionId: string;
+  workflowInstanceId: string;
+  decisionId: string;
 }
 
 export interface TwoTenantFixture {
@@ -220,6 +227,72 @@ export async function seedTenantFixture(
   }
   const channelMessageId = announcement.body.message.id as string;
 
+  // M4 fixtures.
+  const workItem = await api(app)
+    .post(`/api/v1/projects/${projectId}/work-items`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ title: 'Fixture Work Item', priority: 'NORMAL' });
+  if (workItem.status !== 201) {
+    throw new Error(`seed work item failed: ${workItem.status} ${JSON.stringify(workItem.body)}`);
+  }
+  const workItemId = workItem.body.id as string;
+
+  const session = await api(app)
+    .post(`/api/v1/projects/${projectId}/work-items/${workItemId}/sessions`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ title: 'Fixture Session', participantPrincipalIds: [memberId] });
+  if (session.status !== 201) {
+    throw new Error(`seed session failed: ${session.status} ${JSON.stringify(session.body)}`);
+  }
+  const sessionId = session.body.id as string;
+  const sessionConversationId = session.body.conversationId as string;
+
+  const workflow = await api(app)
+    .post(`/api/v1/projects/${projectId}/workflow-instances`)
+    .set(bearer(adminLogin.accessToken))
+    .send({
+      definitionKey: 'ack.workflow.event-gate',
+      workItemId,
+      title: 'Fixture Workflow',
+    });
+  if (workflow.status !== 201) {
+    throw new Error(`seed workflow failed: ${workflow.status} ${JSON.stringify(workflow.body)}`);
+  }
+  const workflowInstanceId = workflow.body.id as string;
+
+  const decision = await api(app)
+    .post(`/api/v1/projects/${projectId}/decisions`)
+    .set(bearer(memberLogin.accessToken))
+    .send({
+      resourceType: 'work_item',
+      resourceId: workItemId,
+      action: 'ack.work_item.complete',
+      workItemId,
+      title: 'Fixture Decision',
+    });
+  if (decision.status !== 201) {
+    throw new Error(`seed decision failed: ${decision.status} ${JSON.stringify(decision.body)}`);
+  }
+  const decisionId = decision.body.id as string;
+
+  const executableItem = await api(app)
+    .post(`/api/v1/projects/${projectId}/work-items`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ title: 'Fixture Executable Work Item' });
+  if (executableItem.status !== 201) {
+    throw new Error(
+      `seed executable item failed: ${executableItem.status} ${JSON.stringify(executableItem.body)}`,
+    );
+  }
+  const execution = await api(app)
+    .post(`/api/v1/projects/${projectId}/work-items/${executableItem.body.id}/executions`)
+    .set(bearer(agentAuth.body.accessToken as string))
+    .send({ leaseTtlSeconds: 3600 });
+  if (execution.status !== 201) {
+    throw new Error(`seed execution failed: ${execution.status} ${JSON.stringify(execution.body)}`);
+  }
+  const executionId = execution.body.id as string;
+
   return {
     organizationId,
     admin: {
@@ -257,6 +330,12 @@ export async function seedTenantFixture(
     conversationMessageId,
     channelId,
     channelMessageId,
+    workItemId,
+    sessionId,
+    sessionConversationId,
+    executionId,
+    workflowInstanceId,
+    decisionId,
   };
 }
 

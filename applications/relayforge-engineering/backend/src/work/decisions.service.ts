@@ -1,0 +1,397 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  AUDIT_ACTIONS,
+  DECISION_TYPES,
+  MAX_DECISION_PAYLOAD_BYTES,
+  OUTBOX_DEFAULTS,
+  PERMISSIONS,
+} from '@relayforge/ack-core';
+import { ERROR_CODES } from '@relayforge/ack-api';
+import { AuditService } from '../audit/audit.service';
+import { apiError } from '../common/api-error';
+import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import type { RequestContext } from '../common/decorators/current-principal.decorator';
+import { toDecision } from '../common/serializers';
+import { PolicyService } from '../policy/policy.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type {
+  CreateDecisionDto,
+  ListDecisionsQueryDto,
+  ResolveDecisionDto,
+} from './dto/decision.dto';
+import { assertIdentifierName, assertJsonBudget } from './validation';
+
+export type DecisionView = ReturnType<typeof toDecision>;
+type DecisionOutcome = 'APPROVED' | 'REJECTED';
+
+/**
+ * First-class Decision runtime (M4-04 / 02 §10 / 05 §8).
+ *
+ * Decisions bind a concrete resource type/id and action. Approval and rejection
+ * require the human-only `ack.decision.decide` permission; requesters (human or
+ * agent) cannot approve their own decisions. Resolving or expiring a decision
+ * drives a linked workflow instance out of WAITING_DECISION.
+ */
+@Injectable()
+export class DecisionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly policy: PolicyService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async create(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    dto: CreateDecisionDto,
+    ctx: RequestContext,
+  ): Promise<DecisionView> {
+    const scope = await this.policy.requireProject(
+      actor,
+      projectId,
+      PERMISSIONS.DECISION_REQUEST,
+      ctx,
+    );
+    const decisionType = assertIdentifierName(
+      dto.decisionType ?? DECISION_TYPES.GENERIC,
+      'decisionType',
+    );
+    const resourceType = assertIdentifierName(dto.resourceType, 'resourceType');
+    const action = assertIdentifierName(dto.action, 'action');
+    const resourceId = dto.resourceId.trim();
+    if (resourceId.length === 0) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'resourceId must not be blank',
+      );
+    }
+    assertJsonBudget(dto.payload, MAX_DECISION_PAYLOAD_BYTES, 'payload');
+    if (dto.workItemId) {
+      const workItem = await this.prisma.workItem.findFirst({
+        where: { id: dto.workItemId, projectId: scope.project.id },
+        select: { id: true },
+      });
+      if (!workItem) {
+        return await this.policy.resourceNotFound(actor, {
+          organizationId: scope.organization.id,
+          projectId,
+          resourceType: 'work_item',
+          resourceId: dto.workItemId,
+          permission: PERMISSIONS.DECISION_REQUEST,
+          requestId: ctx.requestId,
+        });
+      }
+    }
+    const now = new Date();
+    const expiresAt = dto.expiresInSeconds
+      ? new Date(now.getTime() + dto.expiresInSeconds * 1000)
+      : null;
+    const decision = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.decision.create({
+        data: {
+          projectId,
+          workItemId: dto.workItemId ?? null,
+          decisionType,
+          title: dto.title ?? null,
+          resourceType,
+          resourceId,
+          action,
+          requestedByPrincipalId: actor.principalId,
+          reason: dto.reason ?? null,
+          ...(dto.payload ? { payload: dto.payload as Prisma.InputJsonValue } : {}),
+          expiresAt,
+        },
+      });
+      await this.audit.record({
+        client: tx,
+        organizationId: scope.organization.id,
+        projectId,
+        actorPrincipalId: actor.principalId,
+        actorKind: actor.kind,
+        action: AUDIT_ACTIONS.DECISION_REQUESTED,
+        resourceType: 'decision',
+        resourceId: created.id,
+        outcome: 'SUCCESS',
+        requestId: ctx.requestId,
+        metadata: {
+          decisionType,
+          resourceType,
+          resourceId,
+          action,
+          workItemId: dto.workItemId ?? null,
+          expiresAt: expiresAt?.toISOString() ?? null,
+        },
+      });
+      return created;
+    });
+    return toDecision(decision);
+  }
+
+  async list(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    query: ListDecisionsQueryDto,
+    ctx: RequestContext,
+  ): Promise<DecisionView[]> {
+    await this.policy.requireProject(actor, projectId, PERMISSIONS.DECISION_READ, ctx);
+    const where: Prisma.DecisionWhereInput = {
+      projectId,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.workItemId ? { workItemId: query.workItemId } : {}),
+      ...(query.workflowInstanceId ? { workflowInstanceId: query.workflowInstanceId } : {}),
+      ...(query.resourceType ? { resourceType: query.resourceType } : {}),
+      ...(query.resourceId ? { resourceId: query.resourceId } : {}),
+    };
+    const rows = await this.prisma.decision.findMany({
+      where,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(toDecision);
+  }
+
+  async get(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    decisionId: string,
+    ctx: RequestContext,
+  ): Promise<DecisionView> {
+    const { decision } = await this.policy.requireDecision(
+      actor,
+      projectId,
+      decisionId,
+      PERMISSIONS.DECISION_READ,
+      ctx,
+    );
+    if (
+      decision.status === 'PENDING' &&
+      decision.expiresAt &&
+      decision.expiresAt.getTime() <= Date.now()
+    ) {
+      await this.expireDecisionById(decision.id);
+      const fresh = await this.prisma.decision.findUniqueOrThrow({ where: { id: decision.id } });
+      return toDecision(fresh);
+    }
+    return toDecision(decision);
+  }
+
+  private async resolveDecision(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    decisionId: string,
+    outcome: DecisionOutcome,
+    dto: ResolveDecisionDto,
+    ctx: RequestContext,
+  ): Promise<DecisionView> {
+    const { scope, decision } = await this.policy.requireDecision(
+      actor,
+      projectId,
+      decisionId,
+      PERMISSIONS.DECISION_DECIDE,
+      ctx,
+    );
+    if (decision.status !== 'PENDING') {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        'Decision has already been resolved',
+      );
+    }
+    if (decision.expiresAt && decision.expiresAt.getTime() <= Date.now()) {
+      await this.expireDecisionById(decision.id);
+      throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Decision has expired');
+    }
+    if (decision.requestedByPrincipalId === actor.principalId) {
+      return await this.policy.deny(actor, {
+        permission: PERMISSIONS.DECISION_DECIDE,
+        reason: 'SELF_APPROVAL_FORBIDDEN',
+        organizationId: scope.organization.id,
+        projectId,
+        resourceType: 'decision',
+        resourceId: decision.id,
+        requestId: ctx.requestId,
+      });
+    }
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.decision.updateMany({
+        where: { id: decision.id, status: 'PENDING' },
+        data: {
+          status: outcome,
+          resolutionNote: dto.note ?? null,
+          resolvedByPrincipalId: actor.principalId,
+          resolvedAt: now,
+        },
+      });
+      if (changed.count !== 1) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'Decision was resolved concurrently',
+        );
+      }
+      let workflowTransitioned = false;
+      if (decision.workflowInstanceId) {
+        const workflow = await tx.workflowInstance.findUnique({
+          where: { id: decision.workflowInstanceId },
+        });
+        if (
+          workflow &&
+          workflow.status === 'WAITING_DECISION' &&
+          workflow.waitingDecisionId === decision.id
+        ) {
+          const targetStatus = outcome === 'APPROVED' ? 'COMPLETED' : 'FAILED';
+          const transitioned = await tx.workflowInstance.updateMany({
+            where: {
+              id: workflow.id,
+              status: 'WAITING_DECISION',
+              waitingDecisionId: decision.id,
+            },
+            data: { status: targetStatus, completedAt: now, version: { increment: 1 } },
+          });
+          if (transitioned.count === 1) {
+            workflowTransitioned = true;
+            await this.audit.record({
+              client: tx,
+              organizationId: scope.organization.id,
+              projectId,
+              actorPrincipalId: actor.principalId,
+              actorKind: actor.kind,
+              action:
+                targetStatus === 'COMPLETED'
+                  ? AUDIT_ACTIONS.WORKFLOW_COMPLETED
+                  : AUDIT_ACTIONS.WORKFLOW_FAILED,
+              resourceType: 'workflow_instance',
+              resourceId: workflow.id,
+              outcome: 'SUCCESS',
+              requestId: ctx.requestId,
+              metadata: { decisionId: decision.id, decisionOutcome: outcome },
+            });
+          }
+        }
+      }
+      await this.audit.record({
+        client: tx,
+        organizationId: scope.organization.id,
+        projectId,
+        actorPrincipalId: actor.principalId,
+        actorKind: actor.kind,
+        action:
+          outcome === 'APPROVED'
+            ? AUDIT_ACTIONS.DECISION_APPROVED
+            : AUDIT_ACTIONS.DECISION_REJECTED,
+        resourceType: 'decision',
+        resourceId: decision.id,
+        outcome: 'SUCCESS',
+        requestId: ctx.requestId,
+        metadata: {
+          decisionType: decision.decisionType,
+          resourceType: decision.resourceType,
+          resourceId: decision.resourceId,
+          action: decision.action,
+          workflowInstanceId: decision.workflowInstanceId,
+          workflowTransitioned,
+        },
+      });
+      return tx.decision.findUniqueOrThrow({ where: { id: decision.id } });
+    });
+    return toDecision(updated);
+  }
+
+  async approve(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    decisionId: string,
+    dto: ResolveDecisionDto,
+    ctx: RequestContext,
+  ): Promise<DecisionView> {
+    return this.resolveDecision(actor, projectId, decisionId, 'APPROVED', dto, ctx);
+  }
+
+  async reject(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    decisionId: string,
+    dto: ResolveDecisionDto,
+    ctx: RequestContext,
+  ): Promise<DecisionView> {
+    return this.resolveDecision(actor, projectId, decisionId, 'REJECTED', dto, ctx);
+  }
+
+  async expireDecisionById(decisionId: string, now: Date = new Date()): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const decision = await tx.decision.findUnique({
+        where: { id: decisionId },
+        include: { project: { select: { organizationId: true } } },
+      });
+      if (!decision || decision.status !== 'PENDING') return false;
+      if (!decision.expiresAt || decision.expiresAt.getTime() > now.getTime()) return false;
+      const expired = await tx.decision.updateMany({
+        where: { id: decision.id, status: 'PENDING', expiresAt: { lte: now } },
+        data: { status: 'EXPIRED', resolvedAt: now },
+      });
+      if (expired.count !== 1) return false;
+      if (decision.workflowInstanceId) {
+        const workflow = await tx.workflowInstance.findUnique({
+          where: { id: decision.workflowInstanceId },
+        });
+        if (
+          workflow &&
+          workflow.status === 'WAITING_DECISION' &&
+          workflow.waitingDecisionId === decision.id
+        ) {
+          const transitioned = await tx.workflowInstance.updateMany({
+            where: {
+              id: workflow.id,
+              status: 'WAITING_DECISION',
+              waitingDecisionId: decision.id,
+            },
+            data: { status: 'FAILED', completedAt: now, version: { increment: 1 } },
+          });
+          if (transitioned.count === 1) {
+            await this.audit.record({
+              client: tx,
+              organizationId: decision.project.organizationId,
+              projectId: decision.projectId,
+              action: AUDIT_ACTIONS.WORKFLOW_FAILED,
+              resourceType: 'workflow_instance',
+              resourceId: workflow.id,
+              outcome: 'SUCCESS',
+              metadata: { decisionId: decision.id, decisionOutcome: 'EXPIRED' },
+            });
+          }
+        }
+      }
+      await this.audit.record({
+        client: tx,
+        organizationId: decision.project.organizationId,
+        projectId: decision.projectId,
+        action: AUDIT_ACTIONS.DECISION_EXPIRED,
+        resourceType: 'decision',
+        resourceId: decision.id,
+        outcome: 'SUCCESS',
+        metadata: {
+          decisionType: decision.decisionType,
+          workflowInstanceId: decision.workflowInstanceId,
+        },
+      });
+      return true;
+    });
+  }
+
+  /** Sweeps overdue pending decisions; called by the worker and safely repeatable. */
+  async expireDueDecisions(now: Date = new Date()): Promise<number> {
+    const due = await this.prisma.decision.findMany({
+      where: { status: 'PENDING', expiresAt: { not: null, lte: now } },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+      take: OUTBOX_DEFAULTS.batchSize * 4,
+    });
+    let expired = 0;
+    for (const decision of due) {
+      if (await this.expireDecisionById(decision.id, now)) expired += 1;
+    }
+    return expired;
+  }
+}

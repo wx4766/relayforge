@@ -11,14 +11,21 @@ import type {
   AgentRegistration,
   Channel,
   ChannelMember,
+  CollaborationSession,
   Conversation,
   ConversationMember,
+  Decision,
+  Execution,
+  Lease,
   Message,
   Organization,
   OrganizationMembership,
   Principal,
   Project,
   ProjectMembership,
+  SessionParticipant,
+  WorkflowInstance,
+  WorkItem,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
@@ -581,6 +588,158 @@ export class PolicyService {
       });
     }
     return { scope, conversation, membership: activeMembership };
+  }
+
+  async requireWorkItem(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    workItemId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; workItem: WorkItem }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const workItem = await this.prisma.workItem.findFirst({
+      where: { id: workItemId, projectId: scope.project.id },
+    });
+    if (!workItem) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'work_item',
+        resourceId: workItemId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, workItem };
+  }
+
+  async requireExecution(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    executionId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; execution: Execution & { lease: Lease | null } }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const execution = await this.prisma.execution.findFirst({
+      where: { id: executionId, projectId: scope.project.id },
+      include: { lease: true },
+    });
+    if (!execution) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'execution',
+        resourceId: executionId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, execution };
+  }
+
+  async requireDecision(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    decisionId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; decision: Decision }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const decision = await this.prisma.decision.findFirst({
+      where: { id: decisionId, projectId: scope.project.id },
+    });
+    if (!decision) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'decision',
+        resourceId: decisionId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, decision };
+  }
+
+  async requireWorkflowInstance(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    workflowInstanceId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; workflowInstance: WorkflowInstance }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const workflowInstance = await this.prisma.workflowInstance.findFirst({
+      where: { id: workflowInstanceId, projectId: scope.project.id },
+    });
+    if (!workflowInstance) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'workflow_instance',
+        resourceId: workflowInstanceId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, workflowInstance };
+  }
+
+  /**
+   * Independent Collaboration Session ACL (M4-03): the caller must be an ACTIVE
+   * session participant regardless of project role. Mutations additionally
+   * require the session to be OPEN and (where specified) a FACILITATOR.
+   */
+  async requireSession(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    sessionId: string,
+    permission: string,
+    ctx: RequestContext,
+    options: { requireOpen?: boolean; requireFacilitator?: boolean } = {},
+  ): Promise<{
+    scope: ProjectScope;
+    session: CollaborationSession;
+    participant: SessionParticipant;
+  }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const session = await this.prisma.collaborationSession.findFirst({
+      where: { id: sessionId, projectId: scope.project.id },
+    });
+    if (!session) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'collaboration_session',
+        resourceId: sessionId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    const membership = await this.prisma.sessionParticipant.findUnique({
+      where: { sessionId_principalId: { sessionId, principalId: actor.principalId } },
+    });
+    const active = membership && membership.status === 'ACTIVE' ? membership : null;
+    const auditBase = {
+      permission,
+      organizationId: scope.organization.id,
+      projectId: scope.project.id,
+      resourceType: 'collaboration_session',
+      resourceId: sessionId,
+      requestId: ctx.requestId,
+    };
+    if (!active) {
+      return await this.deny(actor, { ...auditBase, reason: 'SESSION_MEMBERSHIP_MISSING' });
+    }
+    if (options.requireOpen && session.status !== 'OPEN') {
+      return await this.deny(actor, { ...auditBase, reason: 'SESSION_CLOSED' });
+    }
+    if (options.requireFacilitator && active.role !== 'FACILITATOR') {
+      return await this.deny(actor, { ...auditBase, reason: 'SESSION_FACILITATOR_REQUIRED' });
+    }
+    return { scope, session, participant: active };
   }
 
   /**

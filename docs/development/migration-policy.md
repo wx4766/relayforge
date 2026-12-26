@@ -73,3 +73,14 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
   - 仅新增表/枚举/索引/外键，不修改既有表、不删列、不回填数据。
 - 不引入破坏性变更；`pnpm test:migration` 校验 28 张表、种子计数、`messages_immutable` 触发器、四条迁移记录与幂等重跑。
 - 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。
+
+## M4 基线
+
+- `20261226040000_m4_durable_work`（additive only，forward-fix 回滚）：
+  - 新增枚举 9 个：`WorkItemStatus`、`WorkItemPriority`、`ExecutionStatus`、`LeaseStatus`、`CollaborationSessionStatus`、`SessionParticipantRole`、`SessionParticipantStatus`、`WorkflowInstanceStatus`、`DecisionStatus`。
+  - 新增 7 张表：`work_items`、`executions`、`leases`、`collaboration_sessions`、`session_participants`、`workflow_instances`、`decisions`；全部项目级表含 `project_id NOT NULL`。
+  - 结构不变量（手工 SQL）：部分唯一索引 `leases_single_active_per_work_item ON leases(work_item_id) WHERE status = 'ACTIVE'` —— 每个工作项至多一个有效执行租约。
+  - 幂等种子：11 项新权限、26 条新角色权限（`ON CONFLICT DO NOTHING`），累计 36 权限 / 5 角色 / 72 条角色权限映射（权限模型扩展待人类批准后随合并生效）。
+  - 仅新增表/枚举/索引/外键，不修改既有表、不删列、不回填数据。
+- 不引入破坏性变更；`pnpm test:migration` 校验 35 张表、36/5/72 种子、`messages_immutable` 触发器、五条迁移记录与幂等重跑。
+- 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

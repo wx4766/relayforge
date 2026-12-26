@@ -41,7 +41,7 @@
 | `MESSAGE_UNKNOWN_SCHEMA_POLICY` | 未知消息 Schema 策略：默认 `STORE_OPAQUE`；设为 `REJECT` 时拒绝并审计 |
 | `WORKER_POLL_INTERVAL_MS` / `WORKER_ID` | M3 Dispatcher Worker 轮询间隔（默认 1000ms）与工作进程标识 |
 
-无 `TEST_DATABASE_URL` 时，`tests/integration`、`tests/contract/m1-api.contract.test.ts`、`tests/contract/m2-api.contract.test.ts` 与 `tests/contract/m3-api.contract.test.ts` 中的数据库用例显示为 skipped，不视为失败；`tests/contract/endpoint-governance.contract.test.ts` 与 `pnpm check:api-docs` 为纯文件校验，始终执行。
+无 `TEST_DATABASE_URL` 时，`tests/integration`、`tests/contract/m1-api.contract.test.ts`、`tests/contract/m2-api.contract.test.ts`、`tests/contract/m3-api.contract.test.ts` 与 `tests/contract/m4-api.contract.test.ts` 中的数据库用例显示为 skipped，不视为失败；`tests/contract/endpoint-governance.contract.test.ts` 与 `pnpm check:api-docs` 为纯文件校验，始终执行。
 
 ## M1 测试基线明细
 
@@ -91,3 +91,17 @@
 | 迁移门禁 | `scripts/migration-test.mjs` | 28 张表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑 |
 
 > 截至 M3 交付：带 `TEST_DATABASE_URL` 的全量测试为 28 个文件、166 条；`pnpm check` 无数据库时 70 passed / 96 skipped；OpenAPI 81 操作 / 58 path / 63 Schema / 20 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。
+
+
+## M4 测试基线明细
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| Durable Work 集成（3） | `tests/integration/durable-work.integration.test.ts` | 工作项创建/过滤/更新/状态机/空 PATCH/负责人校验/历史审计；单活跃租约、fencing token、续租、所有权、完成/失败/取消、过期惰性结算、Worker 批量过期、5 次尝试历史；会话参与者独立 ACL、facilitator 专属管理、成员重加历史隐藏、专属 conversation 成员保护、关闭后拒绝变更与发消息、会话列表过滤 |
+| Workflow & Decision 集成（2） | `tests/integration/workflow-decisions.integration.test.ts` | 决策请求/过滤/审批/拒绝、Agent 禁止审批（`HUMAN_REQUIRED`）、成员缺权限、请求人自批禁止（`SELF_APPROVAL_FORBIDDEN`）、独立审批人；过期惰性/Worker 批量与审计；事件门与审批门工作流、等待释放创建者租约并允许新执行、批准/拒绝/过期/取消与决策联动、取消幂等与锁序 |
+| M4 单元（6） | `tests/unit/m4-components.test.ts` | 36 权限/72 角色映射与 M4 映射；人类专属边界（决策审批专属、执行/工作流/会话可 Agent）；WorkflowRegistry 内置定义/重复注册/自定义注册；标识符与 JSON 预算校验 |
+| M4 契约（1） | `tests/contract/m4-api.contract.test.ts` | WorkItem/Execution/Lease/Session/SessionParticipant/WorkflowDefinition/WorkflowInstance/Decision 真实响应、数组、204 与 409 错误信封对照 OpenAPI |
+| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 111 条（4 公开 + 107 受保护，96 条 `crossTenant`）；状态零变更快照新增 7 张 M4 表；夹具新增 M4 资源（工作项、会话+专属会话、执行+租约、工作流、决策） |
+| 迁移门禁 | `scripts/migration-test.mjs` | 35 张表、36/5/72 种子、`messages_immutable` 触发器、5 条迁移记录、幂等重跑 |
+
+> 截至 M4 交付：带 `TEST_DATABASE_URL` 的全量测试为 32 个文件、178 条；`pnpm check` 无数据库时 76 passed / 102 skipped；OpenAPI 111 操作 / 81 path / 84 Schema / 25 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。

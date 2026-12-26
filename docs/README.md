@@ -14,6 +14,7 @@
 | `development/` | `m1-implementation-record.md` / `m1-review.md` | — | M1 实施记录与评审记录 |
 | `development/` | `m2-implementation-record.md` / `m2-review.md` | — | M2 实施记录与评审记录 |
 | `development/` | `m3-implementation-record.md` / `m3-review.md` | — | M3 可靠投递实施记录与评审记录 |
+| `development/` | `m4-implementation-record.md` / `m4-review.md` | — | M4 持久工作实施记录与评审记录 |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |
 | `decisions/` | `ADR-0001` – `ADR-0017` | — | 架构决策记录（见 `decisions/README.md`） |

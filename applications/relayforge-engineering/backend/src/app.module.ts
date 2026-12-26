@@ -14,6 +14,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { PrincipalsModule } from './principals/principals.module';
 import { ProjectsModule } from './projects/projects.module';
 import { TeamsModule } from './teams/teams.module';
+import { WorkModule } from './work/work.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { TeamsModule } from './teams/teams.module';
     ChannelsModule,
     MessagingModule,
     DeliveryModule,
+    WorkModule,
   ],
 })
 export class AppModule {}

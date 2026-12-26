@@ -220,6 +220,17 @@ export class ConversationsService {
         'DIRECT conversation membership cannot be changed',
       );
     }
+    const linkedSession = await this.prisma.collaborationSession.findUnique({
+      where: { conversationId },
+      select: { id: true },
+    });
+    if (linkedSession) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        'Conversation membership is managed by its collaboration session',
+      );
+    }
     await this.policy.requireActiveProjectMember(
       actor,
       access.scope,
@@ -307,6 +318,17 @@ export class ConversationsService {
         HttpStatus.CONFLICT,
         ERROR_CODES.CONFLICT,
         'The conversation owner cannot remove themselves',
+      );
+    }
+    const linkedSession = await this.prisma.collaborationSession.findUnique({
+      where: { conversationId },
+      select: { id: true },
+    });
+    if (linkedSession) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        'Conversation membership is managed by its collaboration session',
       );
     }
     const existing = await this.prisma.conversationMember.findUnique({

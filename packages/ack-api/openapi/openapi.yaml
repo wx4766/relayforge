@@ -6,8 +6,9 @@ info:
     OpenAPI contract for RelayForge (ACK Collaboration Kernel + RelayForge Engineering Pack). M1 covers
     identity & authentication (ADR-0007), organization/project/team, membership, RBAC + resource ACL (ADR-0008)
     and audit queries. M2 adds Agent Registry (M2-01), conversations (M2-02), channels/channel announcements
-    (M2-03) and append-only messages/threads (M2-04). All errors use the unified envelope; cross-tenant
-    identifiers are reported as 404.
+    (M2-03), append-only messages/threads (M2-04), reliable delivery (M3 outbox/delivery/inbox) and
+    durable work (M4 work items, executions/leases, collaboration sessions, workflows and decisions).
+    All errors use the unified envelope; cross-tenant identifiers are reported as 404.
 servers:
   - url: /api/v1
 security:
@@ -39,6 +40,16 @@ tags:
     description: Announcement publishing, audience snapshots and corrections
   - name: delivery
     description: Durable inbox, per-recipient deliveries and receipt states
+  - name: work-items
+    description: Project work items, task history and transitions
+  - name: executions
+    description: Agent execution attempts, leases, fencing tokens and retries
+  - name: sessions
+    description: Collaboration sessions with minimal participants and dedicated conversations
+  - name: workflows
+    description: Persisted workflow instances with controlled steps
+  - name: decisions
+    description: First-class decision requests, approvals, rejections and expiry
 paths:
   /health:
     get:
@@ -3879,6 +3890,1671 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /projects/{projectId}/work-items:
+    post:
+      operationId: createWorkItem
+      x-ack-actor: any
+      x-ack-permission: ack.work_item.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - work_item.created
+      summary: Create a project work item
+      tags:
+        - work-items
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkItemRequest'
+      responses:
+        '201':
+          description: Work item created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkItem'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      operationId: listWorkItems
+      x-ack-actor: any
+      x-ack-permission: ack.work_item.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List work items in the project
+      tags:
+        - work-items
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          required: false
+          description: Filter by status
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - IN_PROGRESS
+              - WAITING
+              - DONE
+              - CANCELLED
+        - name: priority
+          in: query
+          required: false
+          description: Filter by priority
+          schema:
+            type: string
+            enum:
+              - LOW
+              - NORMAL
+              - HIGH
+              - URGENT
+        - name: assigneePrincipalId
+          in: query
+          required: false
+          description: Filter by assignee
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Work items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkItem'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/work-items/{workItemId}:
+    get:
+      operationId: getWorkItem
+      x-ack-actor: any
+      x-ack-permission: ack.work_item.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read one work item
+      tags:
+        - work-items
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      responses:
+        '200':
+          description: Work item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkItem'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateWorkItem
+      x-ack-actor: any
+      x-ack-permission: ack.work_item.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - work_item.updated
+        - work_item.status_changed
+      summary: Update fields or transition a work item
+      tags:
+        - work-items
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkItemRequest'
+      responses:
+        '200':
+          description: Work item updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkItem'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/work-items/{workItemId}/history:
+    get:
+      operationId: getWorkItemHistory
+      x-ack-actor: any
+      x-ack-permission: ack.work_item.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read the audit-backed task history of a work item
+      tags:
+        - work-items
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      responses:
+        '200':
+          description: Task history events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/work-items/{workItemId}/executions:
+    get:
+      operationId: listWorkItemExecutions
+      x-ack-actor: any
+      x-ack-permission: ack.execution.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List execution attempts for a work item
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      responses:
+        '200':
+          description: Executions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: startExecution
+      x-ack-actor: agent
+      x-ack-permission: ack.execution.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - execution.started
+        - execution.lease_expired
+      summary: Start an agent execution attempt and acquire a fenced lease
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartExecutionRequest'
+      responses:
+        '201':
+          description: Execution started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/executions/{executionId}:
+    get:
+      operationId: getExecution
+      x-ack-actor: any
+      x-ack-permission: ack.execution.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read an execution attempt and its lease
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ExecutionId'
+      responses:
+        '200':
+          description: Execution
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/executions/{executionId}/lease/renew:
+    post:
+      operationId: renewExecutionLease
+      x-ack-actor: agent
+      x-ack-permission: ack.execution.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - execution.lease_renewed
+        - execution.lease_expired
+      summary: Renew the active lease using the current fencing token
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ExecutionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewLeaseRequest'
+      responses:
+        '200':
+          description: Lease renewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/executions/{executionId}/complete:
+    post:
+      operationId: completeExecution
+      x-ack-actor: agent
+      x-ack-permission: ack.execution.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - execution.completed
+        - execution.lease_expired
+      summary: Complete the execution and release its lease
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ExecutionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteExecutionRequest'
+      responses:
+        '200':
+          description: Execution completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/executions/{executionId}/fail:
+    post:
+      operationId: failExecution
+      x-ack-actor: agent
+      x-ack-permission: ack.execution.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - execution.failed
+        - execution.lease_expired
+      summary: Fail the execution and release its lease
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ExecutionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FailExecutionRequest'
+      responses:
+        '200':
+          description: Execution failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/executions/{executionId}/cancel:
+    post:
+      operationId: cancelExecution
+      x-ack-actor: any
+      x-ack-permission: ack.execution.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - execution.cancelled
+      summary: Cancel a non-terminal execution and release its lease
+      tags:
+        - executions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ExecutionId'
+      responses:
+        '200':
+          description: Execution cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Execution'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/work-items/{workItemId}/sessions:
+    get:
+      operationId: listWorkItemSessions
+      x-ack-actor: any
+      x-ack-permission: ack.session.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List sessions of a work item where the caller is an active participant
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createSession
+      x-ack-actor: any
+      x-ack-permission: ack.session.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - session.created
+      summary: Create a collaboration session with its dedicated conversation
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/sessions/{sessionId}:
+    get:
+      operationId: getSession
+      x-ack-actor: any
+      x-ack-permission: ack.session.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read a session as an active participant
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/sessions/{sessionId}/participants:
+    get:
+      operationId: listSessionParticipants
+      x-ack-actor: any
+      x-ack-permission: ack.session.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List active session participants
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session participants
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionParticipant'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: addSessionParticipant
+      x-ack-actor: any
+      x-ack-permission: ack.session.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - session.participant.added
+      summary: Add a project member to an open session (facilitator only)
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddSessionParticipantRequest'
+      responses:
+        '201':
+          description: Participant added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionParticipant'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/sessions/{sessionId}/participants/{principalId}:
+    delete:
+      operationId: removeSessionParticipant
+      x-ack-actor: any
+      x-ack-permission: ack.session.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - session.participant.removed
+      summary: Remove a session participant (facilitator only)
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '204':
+          description: Participant removed
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/sessions/{sessionId}/close:
+    post:
+      operationId: closeSession
+      x-ack-actor: any
+      x-ack-permission: ack.session.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - session.closed
+      summary: Close a session; further messages and membership changes are rejected
+      tags:
+        - sessions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/workflow-definitions:
+    get:
+      operationId: listWorkflowDefinitions
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List workflow definitions registered in this build
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Workflow definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkflowDefinition'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/workflow-instances:
+    post:
+      operationId: createWorkflowInstance
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - workflow.created
+        - decision.requested
+        - workflow.completed
+        - execution.waiting
+      summary: Create a workflow instance (controlled steps; human waits release the creator lease)
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkflowInstanceRequest'
+      responses:
+        '201':
+          description: Workflow instance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInstance'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      operationId: listWorkflowInstances
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List workflow instances in the project
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: workItemId
+          in: query
+          required: false
+          description: Filter by work item
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: Filter by status
+          schema:
+            type: string
+            enum:
+              - RUNNING
+              - WAITING_EVENT
+              - WAITING_DECISION
+              - COMPLETED
+              - FAILED
+              - CANCELLED
+      responses:
+        '200':
+          description: Workflow instances
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkflowInstance'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/workflow-instances/{workflowInstanceId}:
+    get:
+      operationId: getWorkflowInstance
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read a workflow instance
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkflowInstanceId'
+      responses:
+        '200':
+          description: Workflow instance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInstance'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/workflow-instances/{workflowInstanceId}/events:
+    post:
+      operationId: signalWorkflowEvent
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - workflow.event_received
+        - workflow.completed
+      summary: Deliver the awaited external event to a waiting workflow
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkflowInstanceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowEventRequest'
+      responses:
+        '200':
+          description: Workflow advanced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInstance'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel:
+    post:
+      operationId: cancelWorkflowInstance
+      x-ack-actor: any
+      x-ack-permission: ack.workflow.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - workflow.cancelled
+        - decision.cancelled
+      summary: Cancel a non-terminal workflow and any pending decision
+      tags:
+        - workflows
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/WorkflowInstanceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelWorkflowRequest'
+      responses:
+        '200':
+          description: Workflow cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInstance'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/decisions:
+    post:
+      operationId: createDecision
+      x-ack-actor: any
+      x-ack-permission: ack.decision.request
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - decision.requested
+      summary: Request a decision bound to a concrete resource and action
+      tags:
+        - decisions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDecisionRequest'
+      responses:
+        '201':
+          description: Decision requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      operationId: listDecisions
+      x-ack-actor: any
+      x-ack-permission: ack.decision.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List decisions in the project
+      tags:
+        - decisions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          required: false
+          description: Filter by status
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+              - EXPIRED
+              - CANCELLED
+        - name: workItemId
+          in: query
+          required: false
+          description: Filter by work item
+          schema:
+            type: string
+            format: uuid
+        - name: workflowInstanceId
+          in: query
+          required: false
+          description: Filter by workflow instance
+          schema:
+            type: string
+            format: uuid
+        - name: resourceType
+          in: query
+          required: false
+          description: Filter by resource type
+          schema:
+            type: string
+        - name: resourceId
+          in: query
+          required: false
+          description: Filter by resource id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Decisions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Decision'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/decisions/{decisionId}:
+    get:
+      operationId: getDecision
+      x-ack-actor: any
+      x-ack-permission: ack.decision.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read a decision
+      tags:
+        - decisions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DecisionId'
+      responses:
+        '200':
+          description: Decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/decisions/{decisionId}/approve:
+    post:
+      operationId: approveDecision
+      x-ack-actor: human
+      x-ack-permission: ack.decision.decide
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - decision.approved
+        - workflow.completed
+      summary: Approve a pending decision (human-only; no self-approval)
+      tags:
+        - decisions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DecisionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveDecisionRequest'
+      responses:
+        '200':
+          description: Decision approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/decisions/{decisionId}/reject:
+    post:
+      operationId: rejectDecision
+      x-ack-actor: human
+      x-ack-permission: ack.decision.decide
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - decision.rejected
+        - workflow.failed
+      summary: Reject a pending decision (human-only; no self-approval)
+      tags:
+        - decisions
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DecisionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveDecisionRequest'
+      responses:
+        '200':
+          description: Decision rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL, session ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3886,6 +5562,41 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    WorkItemId:
+      name: workItemId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ExecutionId:
+      name: executionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WorkflowInstanceId:
+      name: workflowInstanceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DecisionId:
+      name: decisionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     EntryId:
       name: entryId
       in: path
@@ -5676,3 +7387,703 @@ components:
       required:
         - items
         - total
+    Lease:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+        executionId:
+          type: string
+          format: uuid
+        agentPrincipalId:
+          type: string
+          format: uuid
+        fencingToken:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - RELEASED
+            - EXPIRED
+        expiresAt:
+          type: string
+          format: date-time
+        lastRenewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - workItemId
+        - executionId
+        - agentPrincipalId
+        - fencingToken
+        - status
+        - expiresAt
+        - lastRenewedAt
+        - createdAt
+        - updatedAt
+    Execution:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+        agentPrincipalId:
+          type: string
+          format: uuid
+        attemptNumber:
+          type: integer
+        status:
+          type: string
+          enum:
+            - RUNNING
+            - WAITING
+            - SUCCEEDED
+            - FAILED
+            - CANCELLED
+            - EXPIRED
+        result:
+          type: object
+          additionalProperties: true
+          nullable: true
+        error:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lease:
+          $ref: '#/components/schemas/Lease'
+      required:
+        - id
+        - projectId
+        - workItemId
+        - agentPrincipalId
+        - attemptNumber
+        - status
+        - result
+        - error
+        - startedAt
+        - endedAt
+        - createdAt
+        - updatedAt
+        - lease
+    WorkItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - OPEN
+            - IN_PROGRESS
+            - WAITING
+            - DONE
+            - CANCELLED
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+            - URGENT
+        assigneePrincipalId:
+          type: string
+          format: uuid
+          nullable: true
+        domainRef:
+          type: object
+          additionalProperties: true
+          nullable: true
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - projectId
+        - title
+        - description
+        - status
+        - priority
+        - assigneePrincipalId
+        - domainRef
+        - createdByPrincipalId
+        - createdAt
+        - updatedAt
+        - closedAt
+    CreateWorkItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+            - URGENT
+        assigneePrincipalId:
+          type: string
+          format: uuid
+        domainRef:
+          type: object
+          additionalProperties: true
+      required:
+        - title
+    UpdateWorkItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        priority:
+          type: string
+          enum:
+            - LOW
+            - NORMAL
+            - HIGH
+            - URGENT
+        assigneePrincipalId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - OPEN
+            - IN_PROGRESS
+            - WAITING
+            - DONE
+            - CANCELLED
+        domainRef:
+          type: object
+          additionalProperties: true
+      required: []
+    StartExecutionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        leaseTtlSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+      required: []
+    RenewLeaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fencingToken:
+          type: integer
+          minimum: 1
+        leaseTtlSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+      required:
+        - fencingToken
+    CompleteExecutionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fencingToken:
+          type: integer
+          minimum: 1
+        result:
+          type: object
+          additionalProperties: true
+      required:
+        - fencingToken
+    FailExecutionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fencingToken:
+          type: integer
+          minimum: 1
+        error:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+        - fencingToken
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        context:
+          type: object
+          additionalProperties: true
+          nullable: true
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum:
+            - OPEN
+            - CLOSED
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - workItemId
+        - title
+        - context
+        - conversationId
+        - status
+        - createdByPrincipalId
+        - closedAt
+        - createdAt
+        - updatedAt
+    SessionParticipant:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        principalId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+            - FACILITATOR
+            - PARTICIPANT
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - REMOVED
+        joinedAt:
+          type: string
+          format: date-time
+        removedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - projectId
+        - sessionId
+        - principalId
+        - role
+        - status
+        - joinedAt
+        - removedAt
+        - createdAt
+        - updatedAt
+        - principal
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        context:
+          type: object
+          additionalProperties: true
+        participantPrincipalIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+      required:
+        - title
+        - participantPrincipalIds
+    AddSessionParticipantRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId:
+          type: string
+          format: uuid
+      required:
+        - principalId
+    WorkflowDefinition:
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        stepType:
+          type: string
+          enum:
+            - REQUEST_DECISION
+            - WAIT_FOR_EVENT
+            - COMPLETE
+      required:
+        - key
+        - version
+        - description
+        - stepType
+    WorkflowInstance:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+          nullable: true
+        definitionKey:
+          type: string
+        definitionVersion:
+          type: string
+        status:
+          type: string
+          enum:
+            - RUNNING
+            - WAITING_EVENT
+            - WAITING_DECISION
+            - COMPLETED
+            - FAILED
+            - CANCELLED
+        state:
+          type: object
+          additionalProperties: true
+          nullable: true
+        waitingEventName:
+          type: string
+          nullable: true
+        waitingDecisionId:
+          type: string
+          format: uuid
+          nullable: true
+        version:
+          type: integer
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - workItemId
+        - definitionKey
+        - definitionVersion
+        - status
+        - state
+        - waitingEventName
+        - waitingDecisionId
+        - version
+        - createdByPrincipalId
+        - completedAt
+        - createdAt
+        - updatedAt
+    CreateWorkflowInstanceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        definitionKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+        definitionVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+        workItemId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        context:
+          type: object
+          additionalProperties: true
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+      required:
+        - definitionKey
+    WorkflowEventRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        eventName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        payload:
+          type: object
+          additionalProperties: true
+      required:
+        - eventName
+    CancelWorkflowRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required: []
+    Decision:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        workflowInstanceId:
+          type: string
+          format: uuid
+          nullable: true
+        workItemId:
+          type: string
+          format: uuid
+          nullable: true
+        decisionType:
+          type: string
+        title:
+          type: string
+          nullable: true
+        resourceType:
+          type: string
+        resourceId:
+          type: string
+        action:
+          type: string
+        requestedByPrincipalId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          nullable: true
+        payload:
+          type: object
+          additionalProperties: true
+          nullable: true
+        status:
+          type: string
+          enum:
+            - PENDING
+            - APPROVED
+            - REJECTED
+            - EXPIRED
+            - CANCELLED
+        resolutionNote:
+          type: string
+          nullable: true
+        resolvedByPrincipalId:
+          type: string
+          format: uuid
+          nullable: true
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - workflowInstanceId
+        - workItemId
+        - decisionType
+        - title
+        - resourceType
+        - resourceId
+        - action
+        - requestedByPrincipalId
+        - reason
+        - payload
+        - status
+        - resolutionNote
+        - resolvedByPrincipalId
+        - resolvedAt
+        - expiresAt
+        - createdAt
+        - updatedAt
+    CreateDecisionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        decisionType:
+          type: string
+          minLength: 1
+          maxLength: 128
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        resourceType:
+          type: string
+          minLength: 1
+          maxLength: 128
+        resourceId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        action:
+          type: string
+          minLength: 1
+          maxLength: 128
+        workItemId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        payload:
+          type: object
+          additionalProperties: true
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+      required:
+        - resourceType
+        - resourceId
+        - action
+    ResolveDecisionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required: []

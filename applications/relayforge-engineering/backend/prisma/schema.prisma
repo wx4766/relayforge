@@ -169,6 +169,68 @@ enum InboxEntryStatus {
   PROCESSED
 }
 
+enum WorkItemStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  DONE
+  CANCELLED
+}
+
+enum WorkItemPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum ExecutionStatus {
+  RUNNING
+  WAITING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum LeaseStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+}
+
+enum CollaborationSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum SessionParticipantRole {
+  FACILITATOR
+  PARTICIPANT
+}
+
+enum SessionParticipantStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum WorkflowInstanceStatus {
+  RUNNING
+  WAITING_EVENT
+  WAITING_DECISION
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum DecisionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
 // ---------------------------------------------------------------------------
 // Identity (M1-01)
 // ---------------------------------------------------------------------------
@@ -206,6 +268,15 @@ model Principal {
   deliveries              Delivery[]               @relation("DeliveryRecipient")
   inboxEntries            InboxEntry[]             @relation("InboxRecipient")
   idempotencyRecords      IdempotencyRecord[]
+  assignedWorkItems       WorkItem[]               @relation("WorkItemAssignee")
+  createdWorkItems        WorkItem[]               @relation("WorkItemCreatedBy")
+  executions              Execution[]              @relation("ExecutionAgent")
+  leases                  Lease[]                  @relation("LeaseAgent")
+  createdSessions         CollaborationSession[]   @relation("CollaborationSessionCreatedBy")
+  sessionParticipants     SessionParticipant[]
+  createdWorkflows        WorkflowInstance[]       @relation("WorkflowCreatedBy")
+  requestedDecisions      Decision[]               @relation("DecisionRequestedBy")
+  resolvedDecisions       Decision[]               @relation("DecisionResolvedBy")
 
   @@index([kind, status])
   @@map("principals")
@@ -332,6 +403,13 @@ model Project {
   outboxEvents            OutboxEvent[]
   deliveries              Delivery[]
   inboxEntries            InboxEntry[]
+  workItems               WorkItem[]
+  executions              Execution[]
+  leases                  Lease[]
+  collaborationSessions   CollaborationSession[]
+  sessionParticipants     SessionParticipant[]
+  workflowInstances       WorkflowInstance[]
+  decisions               Decision[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -503,11 +581,12 @@ model Conversation {
   createdAt            DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @updatedAt @map("updated_at")
 
-  project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy Principal            @relation("ConversationCreatedBy", fields: [createdByPrincipalId], references: [id])
-  members   ConversationMember[]
-  messages  Message[]
-  threads   Thread[]
+  project              Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy            Principal             @relation("ConversationCreatedBy", fields: [createdByPrincipalId], references: [id])
+  members              ConversationMember[]
+  messages             Message[]
+  threads              Thread[]
+  collaborationSession CollaborationSession?
 
   @@index([projectId, createdAt])
   @@index([projectId, type])
@@ -824,4 +903,201 @@ model IdempotencyRecord {
   @@unique([principalId, scope, key])
   @@index([createdAt])
   @@map("idempotency_records")
+}
+
+// ---------------------------------------------------------------------------
+// Durable work (M4): WorkItem, Execution, Lease, Collaboration Session,
+// Workflow Instance and Decision. All tables are project-scoped.
+// ---------------------------------------------------------------------------
+
+model WorkItem {
+  id                   String           @id @default(uuid()) @db.Uuid
+  projectId            String           @map("project_id") @db.Uuid
+  title                String
+  description          String?
+  status               WorkItemStatus   @default(OPEN)
+  priority             WorkItemPriority @default(NORMAL)
+  assigneePrincipalId  String?          @map("assignee_principal_id") @db.Uuid
+  /// Opaque Domain Reference (docs/architecture/05 §15); never a foreign key to domain tables.
+  domainRef            Json?            @map("domain_ref")
+  createdByPrincipalId String           @map("created_by_principal_id") @db.Uuid
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+  closedAt             DateTime?        @map("closed_at")
+
+  project           Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee          Principal?             @relation("WorkItemAssignee", fields: [assigneePrincipalId], references: [id], onDelete: SetNull)
+  createdBy         Principal              @relation("WorkItemCreatedBy", fields: [createdByPrincipalId], references: [id])
+  executions        Execution[]
+  sessions          CollaborationSession[]
+  workflowInstances WorkflowInstance[]
+  decisions         Decision[]
+  leases            Lease[]
+
+  @@index([projectId, status, createdAt])
+  @@index([projectId, assigneePrincipalId])
+  @@index([projectId, priority])
+  @@map("work_items")
+}
+
+model Execution {
+  id               String          @id @default(uuid()) @db.Uuid
+  projectId        String          @map("project_id") @db.Uuid
+  workItemId       String          @map("work_item_id") @db.Uuid
+  agentPrincipalId String          @map("agent_principal_id") @db.Uuid
+  attemptNumber    Int             @map("attempt_number")
+  status           ExecutionStatus @default(RUNNING)
+  result           Json?
+  error            String?
+  startedAt        DateTime        @default(now()) @map("started_at")
+  endedAt          DateTime?       @map("ended_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workItem WorkItem  @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  agent    Principal @relation("ExecutionAgent", fields: [agentPrincipalId], references: [id])
+  lease    Lease?
+
+  @@unique([workItemId, attemptNumber])
+  @@index([projectId, workItemId, status])
+  @@map("executions")
+}
+
+/// Short-lived execution right. The partial unique index added by the M4
+/// migration guarantees at most one ACTIVE lease per work item.
+model Lease {
+  id               String      @id @default(uuid()) @db.Uuid
+  projectId        String      @map("project_id") @db.Uuid
+  workItemId       String      @map("work_item_id") @db.Uuid
+  executionId      String      @unique @map("execution_id") @db.Uuid
+  agentPrincipalId String      @map("agent_principal_id") @db.Uuid
+  fencingToken     Int         @map("fencing_token")
+  status           LeaseStatus @default(ACTIVE)
+  expiresAt        DateTime    @map("expires_at")
+  lastRenewedAt    DateTime?   @map("last_renewed_at")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workItem  WorkItem  @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  execution Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  agent     Principal @relation("LeaseAgent", fields: [agentPrincipalId], references: [id])
+
+  @@unique([workItemId, fencingToken])
+  @@index([status, expiresAt])
+  @@index([projectId, workItemId, status])
+  @@map("leases")
+}
+
+/// Collaboration Session around a WorkItem (M4-03). Each session owns one
+/// dedicated GROUP conversation; session participants are the conversation
+/// members so message access follows the independent session ACL.
+model CollaborationSession {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  projectId            String                     @map("project_id") @db.Uuid
+  workItemId           String                     @map("work_item_id") @db.Uuid
+  title                String
+  context              Json?
+  conversationId       String?                    @unique @map("conversation_id") @db.Uuid
+  status               CollaborationSessionStatus @default(OPEN)
+  createdByPrincipalId String                     @map("created_by_principal_id") @db.Uuid
+  closedAt             DateTime?                  @map("closed_at")
+  createdAt            DateTime                   @default(now()) @map("created_at")
+  updatedAt            DateTime                   @updatedAt @map("updated_at")
+
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workItem     WorkItem             @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  conversation Conversation?        @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  createdBy    Principal            @relation("CollaborationSessionCreatedBy", fields: [createdByPrincipalId], references: [id])
+  participants SessionParticipant[]
+
+  @@index([projectId, workItemId, status])
+  @@map("collaboration_sessions")
+}
+
+model SessionParticipant {
+  id          String                   @id @default(uuid()) @db.Uuid
+  projectId   String                   @map("project_id") @db.Uuid
+  sessionId   String                   @map("session_id") @db.Uuid
+  principalId String                   @map("principal_id") @db.Uuid
+  role        SessionParticipantRole   @default(PARTICIPANT)
+  status      SessionParticipantStatus @default(ACTIVE)
+  joinedAt    DateTime                 @default(now()) @map("joined_at")
+  removedAt   DateTime?                @map("removed_at")
+  createdAt   DateTime                 @default(now()) @map("created_at")
+  updatedAt   DateTime                 @updatedAt @map("updated_at")
+
+  project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  session   CollaborationSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  principal Principal            @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, principalId])
+  @@index([projectId, principalId, status])
+  @@map("session_participants")
+}
+
+/// Persisted workflow state (ADR-0012). Human wait states never hold an
+/// execution lease.
+model WorkflowInstance {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  projectId            String                 @map("project_id") @db.Uuid
+  workItemId           String?                @map("work_item_id") @db.Uuid
+  definitionKey        String                 @map("definition_key")
+  definitionVersion    String                 @map("definition_version")
+  status               WorkflowInstanceStatus @default(RUNNING)
+  state                Json?
+  waitingEventName     String?                @map("waiting_event_name")
+  waitingDecisionId    String?                @map("waiting_decision_id") @db.Uuid
+  version              Int                    @default(0)
+  createdByPrincipalId String                 @map("created_by_principal_id") @db.Uuid
+  completedAt          DateTime?              @map("completed_at")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workItem  WorkItem?  @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  createdBy Principal  @relation("WorkflowCreatedBy", fields: [createdByPrincipalId], references: [id])
+  decisions Decision[]
+
+  @@index([projectId, status, createdAt])
+  @@index([projectId, workItemId])
+  @@map("workflow_instances")
+}
+
+/// First-class persistent decision record (02 §10, 05 §8). A decision binds a
+/// concrete resource type/id and action; human approvers exercise
+/// `ack.decision.decide` and cannot approve their own requests.
+model Decision {
+  id                     String         @id @default(uuid()) @db.Uuid
+  projectId              String         @map("project_id") @db.Uuid
+  workflowInstanceId     String?        @map("workflow_instance_id") @db.Uuid
+  workItemId             String?        @map("work_item_id") @db.Uuid
+  decisionType           String         @map("decision_type")
+  title                  String?
+  resourceType           String         @map("resource_type")
+  resourceId             String         @map("resource_id")
+  action                 String
+  requestedByPrincipalId String         @map("requested_by_principal_id") @db.Uuid
+  reason                 String?
+  payload                Json?
+  status                 DecisionStatus @default(PENDING)
+  resolutionNote         String?        @map("resolution_note")
+  resolvedByPrincipalId  String?        @map("resolved_by_principal_id") @db.Uuid
+  resolvedAt             DateTime?      @map("resolved_at")
+  expiresAt              DateTime?      @map("expires_at")
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workflowInstance WorkflowInstance? @relation(fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  workItem         WorkItem?         @relation(fields: [workItemId], references: [id], onDelete: SetNull)
+  requestedBy      Principal         @relation("DecisionRequestedBy", fields: [requestedByPrincipalId], references: [id])
+  resolvedBy       Principal?        @relation("DecisionResolvedBy", fields: [resolvedByPrincipalId], references: [id])
+
+  @@index([projectId, status, createdAt])
+  @@index([workflowInstanceId])
+  @@index([workItemId])
+  @@index([resourceType, resourceId])
+  @@map("decisions")
 }

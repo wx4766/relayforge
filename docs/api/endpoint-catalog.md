@@ -37,7 +37,7 @@
 | GET | `/api/v1/projects/{projectId}/agents` | `listProjectAgents` | any | yes | `ack.agent.read` | project | read-only | — |
 | GET | `/api/v1/projects/{projectId}/agents/{agentId}` | `getProjectAgent` | any | yes | `ack.agent.read` | project | read-only | — |
 
-### delivery
+### 投递与收件箱
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
@@ -148,6 +148,40 @@
 | POST | `/api/v1/projects/{projectId}/conversations/{conversationId}/members` | `addConversationMember` | any | yes | `ack.conversation.manage` | project | none | `conversation.member.added` |
 | DELETE | `/api/v1/projects/{projectId}/conversations/{conversationId}/members/{principalId}` | `removeConversationMember` | any | yes | `ack.conversation.manage` | project | natural | `conversation.member.removed` |
 
+### 决策
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/decisions` | `listDecisions` | any | yes | `ack.decision.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/decisions` | `createDecision` | any | yes | `ack.decision.request` | project | none | `decision.requested` |
+| GET | `/api/v1/projects/{projectId}/decisions/{decisionId}` | `getDecision` | any | yes | `ack.decision.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/approve` | `approveDecision` | human | no | `ack.decision.decide` | project | none | `decision.approved`, `workflow.completed` |
+| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/reject` | `rejectDecision` | human | no | `ack.decision.decide` | project | none | `decision.rejected`, `workflow.failed` |
+
+### 执行与租约
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/executions/{executionId}` | `getExecution` | any | yes | `ack.execution.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/cancel` | `cancelExecution` | any | yes | `ack.execution.manage` | project | none | `execution.cancelled` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/complete` | `completeExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.completed`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/fail` | `failExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.failed`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/lease/renew` | `renewExecutionLease` | agent | yes | `ack.execution.manage` | project | natural | `execution.lease_renewed`, `execution.lease_expired` |
+| GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `listWorkItemExecutions` | any | yes | `ack.execution.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.started`, `execution.lease_expired` |
+
+### 协作会话
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/sessions/{sessionId}` | `getSession` | any | yes | `ack.session.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/close` | `closeSession` | any | yes | `ack.session.manage` | project | natural | `session.closed` |
+| GET | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `listSessionParticipants` | any | yes | `ack.session.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `addSessionParticipant` | any | yes | `ack.session.manage` | project | none | `session.participant.added` |
+| DELETE | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants/{principalId}` | `removeSessionParticipant` | any | yes | `ack.session.manage` | project | natural | `session.participant.removed` |
+| GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `listWorkItemSessions` | any | yes | `ack.session.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `createSession` | any | yes | `ack.session.manage` | project | none | `session.created` |
+
 ### 团队
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -161,4 +195,25 @@
 | POST | `/api/v1/projects/{projectId}/teams/{teamId}/members` | `addTeamMember` | any | yes | `ack.team.manage` | project | none | `team.member.added` |
 | DELETE | `/api/v1/projects/{projectId}/teams/{teamId}/members/{principalId}` | `removeTeamMember` | any | yes | `ack.team.manage` | project | natural | `team.member.removed` |
 
-> 共 81 个操作。
+### 工作项
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/work-items` | `listWorkItems` | any | yes | `ack.work_item.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/work-items` | `createWorkItem` | any | yes | `ack.work_item.manage` | project | none | `work_item.created` |
+| GET | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `getWorkItem` | any | yes | `ack.work_item.read` | project | read-only | — |
+| PATCH | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `updateWorkItem` | any | yes | `ack.work_item.manage` | project | none | `work_item.updated`, `work_item.status_changed` |
+| GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/history` | `getWorkItemHistory` | any | yes | `ack.work_item.read` | project | read-only | — |
+
+### 工作流
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/workflow-definitions` | `listWorkflowDefinitions` | any | yes | `ack.workflow.read` | project | read-only | — |
+| GET | `/api/v1/projects/{projectId}/workflow-instances` | `listWorkflowInstances` | any | yes | `ack.workflow.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/workflow-instances` | `createWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.created`, `decision.requested`, `workflow.completed`, `execution.waiting` |
+| GET | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}` | `getWorkflowInstance` | any | yes | `ack.workflow.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
+| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |
+
+> 共 111 个操作。
