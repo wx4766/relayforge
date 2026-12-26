@@ -149,12 +149,15 @@ describe.skipIf(!testDatabaseUrl)('M1-01 identity & authentication', () => {
 
   it('rejects concurrent replay of one refresh token and revokes the session family', async () => {
     const login = await loginHuman(app, ADMIN_EMAIL);
-    const [first, second] = await Promise.all([
-      api(app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken }),
-      api(app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken }),
-    ]);
-    expect([first.status, second.status].sort()).toEqual([200, 401]);
-    const success = first.status === 200 ? first : second;
+    const attempts = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        api(app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken }),
+      ),
+    );
+    const winners = attempts.filter((response) => response.status === 200);
+    expect(winners).toHaveLength(1);
+    expect(attempts.filter((response) => response.status === 401)).toHaveLength(9);
+    const success = winners[0]!;
 
     // The loser is treated as reuse: the winner token is revoked as well.
     await api(app)

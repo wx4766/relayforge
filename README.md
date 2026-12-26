@@ -56,6 +56,7 @@ pnpm bootstrap:admin -- \
   --org-name 'RelayForge' --org-slug relayforge
 
 # 启动后端（http://localhost:3000/api/v1/health）
+# 注：dev / worker 会先用 tsc 编译再启动（Nest 依赖注入需要装饰器元数据，见 ADR-0001），修改源码后需重新执行
 pnpm dev:backend
 
 # 另开终端启动 Outbox Dispatcher / Delivery Worker（M3）
@@ -79,6 +80,8 @@ pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
 pnpm test:integration # 认证 / 组织 / 授权 / 协作（Agent Registry、会话、频道、消息）集成测试（需 TEST_DATABASE_URL）
 pnpm test:contract  # OpenAPI 契约测试（M1–M4，需 TEST_DATABASE_URL）
 pnpm test:security  # 跨租户越权测试基线（111 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
+pnpm test:coverage  # 全量覆盖率报告并校验阈值（需 TEST_DATABASE_URL）
+pnpm test:ci        # 全量测试 + 覆盖率阈值 + 防跳过门禁（CI quality job 使用，禁止 skipped）
 pnpm check:audit    # 依赖漏洞扫描
 ```
 

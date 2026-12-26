@@ -16,6 +16,20 @@ jobs:
   quality:
     name: Quality gates
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relayforge
+          POSTGRES_PASSWORD: relayforge
+          POSTGRES_DB: relayforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relayforge -d relayforge_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -32,7 +46,17 @@ jobs:
       - run: pnpm check:authz
       - run: pnpm check:api-docs
       - run: pnpm build
-      - run: pnpm test
+      - name: Apply migrations on a clean database
+        run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
+        env:
+          DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
+      # Full suite against PostgreSQL: coverage thresholds + check-test-results
+      # refuses any skipped case, so a missing TEST_DATABASE_URL cannot pass green.
+      - name: Full test suite with coverage and skip guard
+        run: pnpm test:ci
+        env:
+          TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
+          DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
 
   migration:
     name: Migration test
@@ -60,9 +84,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:migration
-        env:
-          TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
-      - run: pnpm test:contract
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
 
@@ -97,7 +118,7 @@ jobs:
         run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
         env:
           DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
-      - name: Integration tests (M1 + M2)
+      - name: Integration tests (all modules)
         run: pnpm test:integration
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz

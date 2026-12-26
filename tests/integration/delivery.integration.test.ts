@@ -734,17 +734,17 @@ describe.skipIf(!testDatabaseUrl)('M3 Reliable delivery', () => {
 
     // Concurrent requests with the same key converge on one message and one record.
     const concurrentKey = `idem-race-${randomUUID()}`;
-    const [raceA, raceB] = await Promise.all([
-      sendConversationMessage(roomId, tenant.admin.token, 'Concurrent once', {
-        'Idempotency-Key': concurrentKey,
-      }),
-      sendConversationMessage(roomId, tenant.admin.token, 'Concurrent once', {
-        'Idempotency-Key': concurrentKey,
-      }),
-    ]);
-    expect(raceA.status).toBe(201);
-    expect(raceB.status).toBe(201);
-    expect(raceA.body.id).toBe(raceB.body.id);
+    const race = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        sendConversationMessage(roomId, tenant.admin.token, 'Concurrent once', {
+          'Idempotency-Key': concurrentKey,
+        }),
+      ),
+    );
+    for (const response of race) {
+      expect(response.status).toBe(201);
+    }
+    expect(new Set(race.map((response) => response.body.id)).size).toBe(1);
     expect(await prisma.message.count({ where: { conversationId: roomId } })).toBe(4);
     expect(await prisma.idempotencyRecord.count({ where: { key: concurrentKey } })).toBe(1);
   });
