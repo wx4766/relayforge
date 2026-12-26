@@ -71,7 +71,7 @@ export function App() {
 
       <main className="content">
         <section className="hero">
-          <p className="eyebrow">Phase 0 · 工程基线</p>
+          <p className="eyebrow">Phase 1 · ACK 协作内核</p>
           <h2>受治理的跨 Agent 协作工作区</h2>
           <p className="lede">
             连接运行在不同环境中的异构 Agent
@@ -113,7 +113,7 @@ export function App() {
           <article className="card">
             <h3>工作区蓝图</h3>
             <p className="muted">
-              以下是后续里程碑将按设计文档逐步交付的模块，当前处于 M0 骨架阶段。
+              M1 身份与权限、M2 协作内核已通过 API 交付；控制台页面将沿真实协作主线逐步补齐。
             </p>
             <ul className="modules">
               {PLANNED_MODULES.map((item) => (

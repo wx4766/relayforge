@@ -117,6 +117,10 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       messageArtifacts,
       audienceSnapshots,
       audienceSnapshotMembers,
+      outboxEvents,
+      deliveries,
+      inboxEntries,
+      idempotencyRecords,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -233,6 +237,43 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
         orderBy: { id: 'asc' },
         select: { id: true, snapshotId: true, projectId: true, principalId: true },
       }),
+      prisma.outboxEvent.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          eventType: true,
+          aggregateId: true,
+          status: true,
+          attempts: true,
+        },
+      }),
+      prisma.delivery.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          messageId: true,
+          recipientPrincipalId: true,
+          status: true,
+          attemptCount: true,
+        },
+      }),
+      prisma.inboxEntry.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          deliveryId: true,
+          messageId: true,
+          recipientPrincipalId: true,
+          status: true,
+        },
+      }),
+      prisma.idempotencyRecord.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, principalId: true, scope: true, key: true },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -253,6 +294,10 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       messageArtifacts,
       audienceSnapshots,
       audienceSnapshotMembers,
+      outboxEvents,
+      deliveries,
+      inboxEntries,
+      idempotencyRecords,
     });
   }
 
@@ -272,8 +317,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(73);
-    expect(crossTenantEndpoints.length).toBe(65);
+    expect(protectedEndpoints.length).toBe(77);
+    expect(crossTenantEndpoints.length).toBe(66);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

@@ -14,8 +14,15 @@ import type { AudienceSnapshot, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import {
+  isActiveCollaborator,
+  resolveChannelRecipientIds,
+  resolveConversationRecipientIds,
+} from '../common/collaborators';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
+import { IdempotencyService } from '../common/idempotency.service';
 import { toAudienceDetail, toAudienceSummary, toMessage } from '../common/serializers';
+import { OutboxService } from '../delivery/outbox.service';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -88,7 +95,34 @@ export class MessagesService {
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
     private readonly registry: MessageSchemaRegistry,
+    private readonly idempotency: IdempotencyService,
+    private readonly outbox: OutboxService,
   ) {}
+
+  /**
+   * Runs a message-producing mutation with optional Idempotency-Key semantics.
+   * The mutation and its idempotency record commit in one transaction; a replay
+   * with the same key returns the original response without side effects.
+   */
+  private async writeWithIdempotency<T>(input: {
+    actor: AuthenticatedPrincipal;
+    scope: string;
+    rawKey: string | undefined;
+    requestHashInput: unknown;
+    responseStatus: number;
+    handler: (tx: Prisma.TransactionClient) => Promise<{ result: T; response: unknown }>;
+  }): Promise<T> {
+    const key = this.idempotency.normalizeKey(input.rawKey);
+    const requestHash = this.idempotency.hashRequest(input.requestHashInput);
+    return this.idempotency.execute<T>({
+      actor: input.actor,
+      scope: input.scope,
+      key,
+      requestHash,
+      responseStatus: input.responseStatus,
+      handler: input.handler,
+    });
+  }
 
   listSchemas() {
     return this.registry.list();
@@ -274,6 +308,7 @@ export class MessagesService {
     conversationId: string,
     dto: SendMessageDto,
     ctx: RequestContext,
+    idempotencyKey?: string,
   ): Promise<MessageView> {
     const access = await this.policy.requireConversation(
       actor,
@@ -291,19 +326,38 @@ export class MessagesService {
       dto,
       ctx,
     );
-    const message = await this.prisma.$transaction((tx) =>
-      this.persistMessage(
-        tx,
-        prepared,
-        { projectId, conversationId, senderPrincipalId: actor.principalId },
-        actor,
-        access.scope.organization.id,
-        ctx,
-        AUDIT_ACTIONS.MESSAGE_SENT,
-        { target: 'conversation', conversationId },
-      ),
-    );
-    return toMessage(message);
+    return this.writeWithIdempotency<MessageView>({
+      actor,
+      scope: 'POST /projects/:projectId/conversations/:conversationId/messages',
+      rawKey: idempotencyKey,
+      requestHashInput: { projectId, conversationId, dto },
+      responseStatus: 201,
+      handler: async (tx) => {
+        const message = await this.persistMessage(
+          tx,
+          prepared,
+          { projectId, conversationId, senderPrincipalId: actor.principalId },
+          actor,
+          access.scope.organization.id,
+          ctx,
+          AUDIT_ACTIONS.MESSAGE_SENT,
+          { target: 'conversation', conversationId },
+        );
+        const recipients = await resolveConversationRecipientIds(tx, {
+          projectId,
+          conversationId,
+          senderPrincipalId: actor.principalId,
+          at: message.createdAt,
+        });
+        await this.outbox.enqueueMessageDispatch(tx, {
+          projectId,
+          messageId: message.id,
+          recipientPrincipalIds: recipients,
+        });
+        const view = toMessage(message);
+        return { result: view, response: view };
+      },
+    });
   }
 
   async sendToChannel(
@@ -312,6 +366,7 @@ export class MessagesService {
     channelId: string,
     dto: SendMessageDto,
     ctx: RequestContext,
+    idempotencyKey?: string,
   ): Promise<MessageView> {
     const access = await this.policy.requireChannel(
       actor,
@@ -335,19 +390,37 @@ export class MessagesService {
       dto,
       ctx,
     );
-    const message = await this.prisma.$transaction((tx) =>
-      this.persistMessage(
-        tx,
-        prepared,
-        { projectId, channelId, senderPrincipalId: actor.principalId },
-        actor,
-        access.scope.organization.id,
-        ctx,
-        AUDIT_ACTIONS.MESSAGE_SENT,
-        { target: 'channel', channelId },
-      ),
-    );
-    return toMessage(message);
+    return this.writeWithIdempotency<MessageView>({
+      actor,
+      scope: 'POST /projects/:projectId/channels/:channelId/messages',
+      rawKey: idempotencyKey,
+      requestHashInput: { projectId, channelId, dto },
+      responseStatus: 201,
+      handler: async (tx) => {
+        const message = await this.persistMessage(
+          tx,
+          prepared,
+          { projectId, channelId, senderPrincipalId: actor.principalId },
+          actor,
+          access.scope.organization.id,
+          ctx,
+          AUDIT_ACTIONS.MESSAGE_SENT,
+          { target: 'channel', channelId },
+        );
+        const recipients = await resolveChannelRecipientIds(tx, {
+          projectId,
+          channelId,
+          senderPrincipalId: actor.principalId,
+        });
+        await this.outbox.enqueueMessageDispatch(tx, {
+          projectId,
+          messageId: message.id,
+          recipientPrincipalIds: recipients,
+        });
+        const view = toMessage(message);
+        return { result: view, response: view };
+      },
+    });
   }
 
   private paginate(query: ListMessagesQueryDto): { limit: number; offset: number } {
@@ -486,6 +559,7 @@ export class MessagesService {
     messageId: string,
     dto: SendMessageDto,
     ctx: RequestContext,
+    idempotencyKey?: string,
   ): Promise<MessageView> {
     const access = await this.policy.requireMessageAccess(
       actor,
@@ -517,40 +591,65 @@ export class MessagesService {
       dto,
       ctx,
     );
-    const message = await this.prisma.$transaction(async (tx) => {
-      const thread = await tx.thread.upsert({
-        where: { rootMessageId: root.id },
-        create: {
+    return this.writeWithIdempotency<MessageView>({
+      actor,
+      scope: 'POST /projects/:projectId/messages/:messageId/replies',
+      rawKey: idempotencyKey,
+      requestHashInput: { projectId, messageId, dto },
+      responseStatus: 201,
+      handler: async (tx) => {
+        const thread = await tx.thread.upsert({
+          where: { rootMessageId: root.id },
+          create: {
+            projectId,
+            conversationId: root.conversationId,
+            channelId: root.channelId,
+            rootMessageId: root.id,
+            createdByPrincipalId: actor.principalId,
+          },
+          update: {},
+        });
+        const message = await this.persistMessage(
+          tx,
+          prepared,
+          {
+            projectId,
+            ...(root.conversationId ? { conversationId: root.conversationId } : {}),
+            ...(root.channelId ? { channelId: root.channelId } : {}),
+            threadId: thread.id,
+            senderPrincipalId: actor.principalId,
+          },
+          actor,
+          access.organizationId,
+          ctx,
+          AUDIT_ACTIONS.MESSAGE_SENT,
+          {
+            target: root.conversationId ? 'conversation' : 'channel',
+            threadRootMessageId: root.id,
+            threadId: thread.id,
+          },
+        );
+        const recipients = root.conversationId
+          ? await resolveConversationRecipientIds(tx, {
+              projectId,
+              conversationId: root.conversationId,
+              senderPrincipalId: actor.principalId,
+              at: message.createdAt,
+            })
+          : await resolveChannelRecipientIds(tx, {
+              projectId,
+              channelId: root.channelId as string,
+              senderPrincipalId: actor.principalId,
+            });
+        await this.outbox.enqueueMessageDispatch(tx, {
           projectId,
-          conversationId: root.conversationId,
-          channelId: root.channelId,
-          rootMessageId: root.id,
-          createdByPrincipalId: actor.principalId,
-        },
-        update: {},
-      });
-      return this.persistMessage(
-        tx,
-        prepared,
-        {
-          projectId,
-          ...(root.conversationId ? { conversationId: root.conversationId } : {}),
-          ...(root.channelId ? { channelId: root.channelId } : {}),
-          threadId: thread.id,
-          senderPrincipalId: actor.principalId,
-        },
-        actor,
-        access.organizationId,
-        ctx,
-        AUDIT_ACTIONS.MESSAGE_SENT,
-        {
-          target: root.conversationId ? 'conversation' : 'channel',
-          threadRootMessageId: root.id,
-          threadId: thread.id,
-        },
-      );
+          messageId: message.id,
+          recipientPrincipalIds: recipients,
+        });
+        const view = toMessage(message);
+        return { result: view, response: view };
+      },
     });
-    return toMessage(message);
   }
 
   private async resolveAudience(
@@ -619,7 +718,7 @@ export class MessagesService {
       orderBy: { principalId: 'asc' },
     });
     return memberships
-      .filter((membership) => this.isActiveCollaborator(membership.principal))
+      .filter((membership) => isActiveCollaborator(membership.principal))
       .map((membership) => membership.principalId);
   }
 
@@ -645,23 +744,8 @@ export class MessagesService {
       orderBy: { principalId: 'asc' },
     });
     return memberships
-      .filter((membership) => this.isActiveCollaborator(membership.principal))
+      .filter((membership) => isActiveCollaborator(membership.principal))
       .map((membership) => membership.principalId);
-  }
-
-  /**
-   * Audience fan-out only targets collaborators who can actually act: an
-   * ACTIVE human principal or an ACTIVE agent whose registration is ACTIVE.
-   * Suspended or revoked agents stay project members but leave audiences.
-   */
-  private isActiveCollaborator(principal: {
-    kind: string;
-    status: string;
-    agentRegistration: { status: string } | null;
-  }): boolean {
-    if (principal.status !== 'ACTIVE') return false;
-    if (principal.kind !== 'AGENT') return true;
-    return principal.agentRegistration?.status === 'ACTIVE';
   }
 
   private async createAnnouncement(
@@ -728,6 +812,7 @@ export class MessagesService {
     channelId: string,
     dto: PublishAnnouncementDto,
     ctx: RequestContext,
+    idempotencyKey?: string,
   ): Promise<PublishedAnnouncement> {
     const access = await this.policy.requireChannel(
       actor,
@@ -751,33 +836,53 @@ export class MessagesService {
       dto,
       ctx,
     );
-    const audiencePrincipalIds = await this.resolveAudience(
-      actor,
-      access.scope,
-      channelId,
-      dto.audience,
-      ctx,
-    );
     const teamId = dto.audience.scope === 'TEAM' ? (dto.audience.teamId ?? null) : null;
-    const result = await this.prisma.$transaction((tx) =>
-      this.createAnnouncement(tx, {
-        actor,
-        projectId,
-        channelId,
-        organizationId: access.scope.organization.id,
-        prepared,
-        audienceSpec: { scope: dto.audience.scope, teamId },
-        audiencePrincipalIds,
-        ctx,
-        auditAction: AUDIT_ACTIONS.ANNOUNCEMENT_PUBLISHED,
-        auditMetadata: {
-          audienceScope: dto.audience.scope,
-          teamId,
-          memberCount: audiencePrincipalIds.length,
-        },
-      }),
-    );
-    return { message: toMessage(result.message), audience: toAudienceSummary(result.snapshot) };
+    return this.writeWithIdempotency<PublishedAnnouncement>({
+      actor,
+      scope: 'POST /projects/:projectId/channels/:channelId/announcements',
+      rawKey: idempotencyKey,
+      requestHashInput: { projectId, channelId, dto },
+      responseStatus: 201,
+      handler: async (tx) => {
+        // Resolve the audience inside the idempotency-protected transaction so
+        // a replay never fails because a team changed after the first publish.
+        const audiencePrincipalIds = await this.resolveAudience(
+          actor,
+          access.scope,
+          channelId,
+          dto.audience,
+          ctx,
+        );
+        const result = await this.createAnnouncement(tx, {
+          actor,
+          projectId,
+          channelId,
+          organizationId: access.scope.organization.id,
+          prepared,
+          audienceSpec: { scope: dto.audience.scope, teamId },
+          audiencePrincipalIds,
+          ctx,
+          auditAction: AUDIT_ACTIONS.ANNOUNCEMENT_PUBLISHED,
+          auditMetadata: {
+            audienceScope: dto.audience.scope,
+            teamId,
+            memberCount: audiencePrincipalIds.length,
+          },
+        });
+        await this.outbox.enqueueMessageDispatch(tx, {
+          projectId,
+          messageId: result.message.id,
+          recipientPrincipalIds: audiencePrincipalIds.filter(
+            (principalId) => principalId !== actor.principalId,
+          ),
+        });
+        const view: PublishedAnnouncement = {
+          message: toMessage(result.message),
+          audience: toAudienceSummary(result.snapshot),
+        };
+        return { result: view, response: view };
+      },
+    });
   }
 
   async correctAnnouncement(
@@ -787,6 +892,7 @@ export class MessagesService {
     messageId: string,
     dto: CorrectAnnouncementDto,
     ctx: RequestContext,
+    idempotencyKey?: string,
   ): Promise<PublishedAnnouncement> {
     const access = await this.policy.requireChannel(
       actor,
@@ -832,37 +938,55 @@ export class MessagesService {
       scope: originalAudience.scope,
       ...(originalAudience.teamId ? { teamId: originalAudience.teamId } : {}),
     };
-    const audiencePrincipalIds = await this.resolveAudience(
+    return this.writeWithIdempotency<PublishedAnnouncement>({
       actor,
-      access.scope,
-      channelId,
-      audienceSpec,
-      ctx,
-    );
-    const result = await this.prisma.$transaction((tx) =>
-      this.createAnnouncement(tx, {
-        actor,
-        projectId,
-        channelId,
-        organizationId: access.scope.organization.id,
-        prepared,
-        audienceSpec: {
-          scope: originalAudience.scope,
-          teamId: originalAudience.teamId,
-        },
-        audiencePrincipalIds,
-        correctsMessageId: original.id,
-        ctx,
-        auditAction: AUDIT_ACTIONS.MESSAGE_CORRECTED,
-        auditMetadata: {
-          originalMessageId: original.id,
-          audienceScope: originalAudience.scope,
-          teamId: originalAudience.teamId,
-          memberCount: audiencePrincipalIds.length,
-        },
-      }),
-    );
-    return { message: toMessage(result.message), audience: toAudienceSummary(result.snapshot) };
+      scope: 'POST /projects/:projectId/channels/:channelId/announcements/:messageId/corrections',
+      rawKey: idempotencyKey,
+      requestHashInput: { projectId, channelId, messageId, dto },
+      responseStatus: 201,
+      handler: async (tx) => {
+        const audiencePrincipalIds = await this.resolveAudience(
+          actor,
+          access.scope,
+          channelId,
+          audienceSpec,
+          ctx,
+        );
+        const result = await this.createAnnouncement(tx, {
+          actor,
+          projectId,
+          channelId,
+          organizationId: access.scope.organization.id,
+          prepared,
+          audienceSpec: {
+            scope: originalAudience.scope,
+            teamId: originalAudience.teamId,
+          },
+          audiencePrincipalIds,
+          correctsMessageId: original.id,
+          ctx,
+          auditAction: AUDIT_ACTIONS.MESSAGE_CORRECTED,
+          auditMetadata: {
+            originalMessageId: original.id,
+            audienceScope: originalAudience.scope,
+            teamId: originalAudience.teamId,
+            memberCount: audiencePrincipalIds.length,
+          },
+        });
+        await this.outbox.enqueueMessageDispatch(tx, {
+          projectId,
+          messageId: result.message.id,
+          recipientPrincipalIds: audiencePrincipalIds.filter(
+            (principalId) => principalId !== actor.principalId,
+          ),
+        });
+        const view: PublishedAnnouncement = {
+          message: toMessage(result.message),
+          audience: toAudienceSummary(result.snapshot),
+        };
+        return { result: view, response: view };
+      },
+    });
   }
 
   async getAudience(

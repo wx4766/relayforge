@@ -1,0 +1,31 @@
+import { Injectable } from '@nestjs/common';
+import { type Prisma } from '@prisma/client';
+import { OUTBOX_DEFAULTS } from '@relayforge/ack-core';
+
+export interface EnqueueMessageDispatchInput {
+  projectId: string;
+  messageId: string;
+  /** Recipients frozen at send time; the dispatcher re-validates them at fan-out. */
+  recipientPrincipalIds: string[];
+}
+
+/** Transactional outbox writer (ADR-0005). Must be called with the business transaction client. */
+@Injectable()
+export class OutboxService {
+  async enqueueMessageDispatch(
+    tx: Prisma.TransactionClient,
+    input: EnqueueMessageDispatchInput,
+  ): Promise<void> {
+    const recipientPrincipalIds = [...new Set(input.recipientPrincipalIds)].sort();
+    await tx.outboxEvent.create({
+      data: {
+        projectId: input.projectId,
+        eventType: 'message.dispatch',
+        aggregateType: 'message',
+        aggregateId: input.messageId,
+        payload: { messageId: input.messageId, recipientPrincipalIds } as Prisma.InputJsonValue,
+        maxAttempts: OUTBOX_DEFAULTS.maxAttempts,
+      },
+    });
+  }
+}

@@ -63,3 +63,13 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
   - 幂等种子：9 项新权限、21 条新角色权限（`ON CONFLICT DO NOTHING`），累计 25 权限 / 5 角色 / 46 条角色权限映射。
 - 不引入破坏性变更；`pnpm test:migration` 校验 24 张表、种子计数、触发器、三条迁移记录与幂等重跑。
 - 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。
+
+## M3 基线
+
+- `20261226030000_m3_reliable_delivery`（additive only，forward-fix 回滚）：
+  - 新增枚举：`OutboxEventStatus`、`DeliveryStatus`、`InboxEntryStatus`。
+  - 新增 4 张表：`outbox_events`、`deliveries`、`inbox_entries`、`idempotency_records`；全部项目级表含 `project_id NOT NULL`，`idempotency_records` 以 `principal_id` 绑定主体。
+  - 关键索引：`outbox_events(status, available_at)`、`outbox_events(status, created_at)`、`deliveries(recipient_principal_id, status, available_at)`、`deliveries(status, available_at)`、`inbox_entries(recipient_principal_id, status, created_at)`、`idempotency_records(principal_id, scope, key)` 唯一。
+  - 仅新增表/枚举/索引/外键，不修改既有表、不删列、不回填数据。
+- 不引入破坏性变更；`pnpm test:migration` 校验 28 张表、种子计数、`messages_immutable` 触发器、四条迁移记录与幂等重跑。
+- 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

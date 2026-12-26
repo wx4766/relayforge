@@ -46,21 +46,30 @@ function normalizePath(parts) {
 
 function parseController(file) {
   const source = readFileSync(file, 'utf8');
-  const classMatch = /@Controller\(([^)]*)\)\s*export class/.exec(source);
-  if (!classMatch) return [];
-  const controllerPrefix = extractStringLiteral(classMatch[1]);
+  // A controller file may declare several @Controller classes. Parse each class
+  // block independently so no route can silently escape the coverage manifest.
+  const classPattern = /@Controller\(([^)]*)\)\s*(?:export\s+)?class\s+\w+/g;
+  const classMatches = [...source.matchAll(classPattern)];
   const routes = [];
-  const decoratorPattern = /@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g;
-  let match;
-  let previousEnd = classMatch.index;
-  while ((match = decoratorPattern.exec(source)) !== null) {
-    const method = HTTP_METHOD[match[1]];
-    const routePath = extractStringLiteral(match[2]);
-    const between = source.slice(previousEnd, match.index);
-    const isPublic = between.includes('@Public(');
-    const fullPath = normalizePath([controllerPrefix, routePath].filter(Boolean));
-    routes.push({ method, path: fullPath, isPublic, file: path.relative(repoRoot, file) });
-    previousEnd = match.index + match[0].length;
+  for (let index = 0; index < classMatches.length; index += 1) {
+    const classMatch = classMatches[index];
+    const blockStart = classMatch.index;
+    const blockEnd =
+      index + 1 < classMatches.length ? classMatches[index + 1].index : source.length;
+    const block = source.slice(blockStart, blockEnd);
+    const controllerPrefix = extractStringLiteral(classMatch[1]);
+    const decoratorPattern = /@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g;
+    let match;
+    let previousEnd = 0;
+    while ((match = decoratorPattern.exec(block)) !== null) {
+      const method = HTTP_METHOD[match[1]];
+      const routePath = extractStringLiteral(match[2]);
+      const between = block.slice(previousEnd, match.index);
+      const isPublic = between.includes('@Public(');
+      const fullPath = normalizePath([controllerPrefix, routePath].filter(Boolean));
+      routes.push({ method, path: fullPath, isPublic, file: path.relative(repoRoot, file) });
+      previousEnd = match.index + match[0].length;
+    }
   }
   return routes;
 }

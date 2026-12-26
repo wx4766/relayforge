@@ -15,7 +15,9 @@
 | M0 工程基线（Monorepo、CI、AGENTS.md、ADR、测试基础设施） | ✅ 已完成 |
 | M1 ACK Foundation（Identity、Organization/Project/Team、Membership/RBAC/ACL、跨租户越权基线） | ✅ 已完成（M1-01 – M1-04） |
 | M2 ACK Collaboration（Agent Registry、Conversation、Channel/Announcement、Message/Thread） | ✅ 已完成（M2-01 – M2-04） |
-| M3–M9 | 见 `docs/roadmap/06-implementation-plan-and-engineering-backlog.md` |
+| M2.5 收口（契约元数据、文档与门禁缺口） | ✅ 已完成（A1–A4；待决设计事项见推进表 §6） |
+| M3 Reliable Delivery（Outbox/Inbox、Delivery/Receipt、Connector SDK、公告异步 Fan-out） | ✅ 核心薄切完成（补全项见推进表） |
+| M4–M9 | 见 `docs/development/milestone-tracker.md` 与 `docs/roadmap/06-implementation-plan-and-engineering-backlog.md` |
 
 ## 架构概览
 
@@ -55,23 +57,27 @@ pnpm bootstrap:admin -- \
 # 启动后端（http://localhost:3000/api/v1/health）
 pnpm dev:backend
 
+# 另开终端启动 Outbox Dispatcher / Delivery Worker（M3）
+pnpm dev:worker
+
 # 启动前端控制台（http://localhost:5173）
 pnpm dev:frontend
 ```
 
 后端在启动时强制要求 `AUTH_JWT_SECRET`（至少 32 个字符），缺失或过弱会立即失败退出。
-认证、授权与协作接口见 `packages/ack-api/openapi/openapi.yaml`（M2：Agent Registry、会话、频道/公告、消息/线程，共 77 条操作）；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌。
+认证、授权与协作接口见 `packages/ack-api/openapi/openapi.yaml`（M3：81 条操作，含 Agent Registry、会话、频道/公告、消息/线程、Delivery/Inbox/回执）；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌；参考 Agent 连接器见 `examples/connector-cli/`。
 
 ## 质量门禁
 
 ```bash
 pnpm check          # format + lint + typecheck + architecture + secrets + authz coverage + tests
 pnpm build          # 构建全部包与前后端
-pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（77 条路由）
+pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（81 条路由）
+pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查
 pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
 pnpm test:integration # 认证 / 组织 / 授权 / 协作（Agent Registry、会话、频道、消息）集成测试（需 TEST_DATABASE_URL）
-pnpm test:contract  # OpenAPI 契约测试（M1 + M2，需 TEST_DATABASE_URL）
-pnpm test:security  # 跨租户越权测试基线（77 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
+pnpm test:contract  # OpenAPI 契约测试（M1 + M2 + M3，需 TEST_DATABASE_URL）
+pnpm test:security  # 跨租户越权测试基线（81 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
 pnpm check:audit    # 依赖漏洞扫描
 ```
 
@@ -96,12 +102,18 @@ examples/    示例（后续里程碑补充）
 - 实施计划与任务分解：`docs/roadmap/06-implementation-plan-and-engineering-backlog.md`
 - 架构决策记录：`docs/decisions/README.md`
 - 文档勘误记录：`docs/development/doc-errata.md`
+- 文档索引：`docs/README.md`
+- 里程碑推进表：`docs/development/milestone-tracker.md`
+- 权限目录：`docs/development/permission-catalog.md`
+- 端点治理目录：`docs/api/endpoint-catalog.md`
 - 测试策略：`docs/development/testing-strategy.md`
 - 迁移策略：`docs/development/migration-policy.md`
 - M1 实施记录：`docs/development/m1-implementation-record.md`
 - M1 评审记录：`docs/development/m1-review.md`
 - M2 实施记录：`docs/development/m2-implementation-record.md`
 - M2 评审记录：`docs/development/m2-review.md`
+- M3 实施记录：`docs/development/m3-implementation-record.md`
+- M3 评审记录：`docs/development/m3-review.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

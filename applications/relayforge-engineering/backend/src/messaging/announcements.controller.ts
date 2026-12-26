@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import {
@@ -24,6 +34,7 @@ export class AnnouncementsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('channelId', UuidPipe) channelId: string,
     @Body() dto: PublishAnnouncementDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<PublishedAnnouncement> {
     return this.messages.publishAnnouncement(
@@ -32,6 +43,7 @@ export class AnnouncementsController {
       channelId,
       dto,
       getRequestContext(req),
+      idempotencyKey,
     );
   }
 
@@ -43,6 +55,7 @@ export class AnnouncementsController {
     @Param('channelId', UuidPipe) channelId: string,
     @Param('messageId', UuidPipe) messageId: string,
     @Body() dto: CorrectAnnouncementDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<PublishedAnnouncement> {
     return this.messages.correctAnnouncement(
@@ -52,6 +65,7 @@ export class AnnouncementsController {
       messageId,
       dto,
       getRequestContext(req),
+      idempotencyKey,
     );
   }
 
