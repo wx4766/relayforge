@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -53,6 +54,7 @@ export class MessagesController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('conversationId', UuidPipe) conversationId: string,
     @Body() dto: SendMessageDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<MessageView> {
     return this.messages.sendToConversation(
@@ -61,6 +63,7 @@ export class MessagesController {
       conversationId,
       dto,
       getRequestContext(req),
+      idempotencyKey,
     );
   }
 
@@ -88,9 +91,17 @@ export class MessagesController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('channelId', UuidPipe) channelId: string,
     @Body() dto: SendMessageDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<MessageView> {
-    return this.messages.sendToChannel(actor, projectId, channelId, dto, getRequestContext(req));
+    return this.messages.sendToChannel(
+      actor,
+      projectId,
+      channelId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Get('projects/:projectId/messages/:messageId')
@@ -121,8 +132,16 @@ export class MessagesController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('messageId', UuidPipe) messageId: string,
     @Body() dto: SendMessageDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<MessageView> {
-    return this.messages.reply(actor, projectId, messageId, dto, getRequestContext(req));
+    return this.messages.reply(
+      actor,
+      projectId,
+      messageId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 }

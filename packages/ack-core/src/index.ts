@@ -354,6 +354,11 @@ export const AUDIT_ACTIONS = {
   MESSAGE_SCHEMA_INVALID: 'message.schema.invalid',
   MESSAGE_CORRECTED: 'message.corrected',
   ANNOUNCEMENT_PUBLISHED: 'announcement.published',
+  DELIVERY_ACKNOWLEDGED: 'delivery.acknowledged',
+  DELIVERY_PROCESSED: 'delivery.processed',
+  DELIVERY_RETRY_SCHEDULED: 'delivery.retry_scheduled',
+  DELIVERY_DEAD_LETTERED: 'delivery.dead_lettered',
+  OUTBOX_EVENT_DEAD_LETTERED: 'outbox.event.dead_lettered',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -419,3 +424,25 @@ export const MAX_MESSAGE_ARTIFACT_REFS = 50;
 export function isPermissionKey(value: string): value is PermissionKey {
   return (ALL_PERMISSION_KEYS as readonly string[]).includes(value);
 }
+
+/** M3 delivery / outbox defaults (ADR-0016). Override per-row via maxAttempts. */
+export const DELIVERY_RETRY_DEFAULTS = {
+  maxAttempts: 5,
+  baseDelaySeconds: 5,
+  maxDelaySeconds: 300,
+} as const;
+
+export const OUTBOX_DEFAULTS = {
+  maxAttempts: 5,
+  leaseSeconds: 60,
+  batchSize: 25,
+} as const;
+
+/** Header values accepted for Idempotency-Key (1..128 safe ASCII characters). */
+export const IDEMPOTENCY_KEY_MAX_LENGTH = 128;
+export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export const IDEMPOTENCY_RECORD_TTL_SECONDS = 24 * 60 * 60;
+
+/** Inbox / delivery pagination defaults (mirrors message paging). */
+export const INBOX_PAGE_DEFAULT_LIMIT = 50;
+export const INBOX_PAGE_MAX_LIMIT = 100;

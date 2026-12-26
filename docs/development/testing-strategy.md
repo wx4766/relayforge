@@ -39,8 +39,9 @@
 | `AUTH_ACCESS_TOKEN_TTL_SECONDS` / `AUTH_REFRESH_TOKEN_TTL_SECONDS` | 令牌有效期覆盖（默认 900 / 2592000 秒） |
 | `AUTH_LOGIN_MAX_FAILURES` / `AUTH_LOGIN_LOCK_SECONDS` | 登录失败限流阈值与窗口（默认 5 / 900 秒） |
 | `MESSAGE_UNKNOWN_SCHEMA_POLICY` | 未知消息 Schema 策略：默认 `STORE_OPAQUE`；设为 `REJECT` 时拒绝并审计 |
+| `WORKER_POLL_INTERVAL_MS` / `WORKER_ID` | M3 Dispatcher Worker 轮询间隔（默认 1000ms）与工作进程标识 |
 
-无 `TEST_DATABASE_URL` 时，`tests/integration`、`tests/contract/m1-api.contract.test.ts` 与 `tests/contract/m2-api.contract.test.ts` 中的数据库用例显示为 skipped，不视为失败。
+无 `TEST_DATABASE_URL` 时，`tests/integration`、`tests/contract/m1-api.contract.test.ts`、`tests/contract/m2-api.contract.test.ts` 与 `tests/contract/m3-api.contract.test.ts` 中的数据库用例显示为 skipped，不视为失败；`tests/contract/endpoint-governance.contract.test.ts` 与 `pnpm check:api-docs` 为纯文件校验，始终执行。
 
 ## M1 测试基线明细
 
@@ -50,7 +51,7 @@
 | 工作区集成（10） | `tests/integration/workspace.integration.test.ts` | 组织/项目/团队 CRUD、禁用、列表作用域、团队与项目成员关系、`project_id` 绑定、Principal 创建、可选字段显式 `null` 统一 400 |
 | 授权集成（13） | `tests/integration/authorization.integration.test.ts` | 默认拒绝与 reason 码、角色权限正负向、撤权即时生效、角色变更即时生效、最后管理员保护（禁用主体不计入）、ACL 受限/ALLOW/DENY、团队 ACL 全端点一致覆盖、成员移除级联、Principal 管理拒绝码、Agent human-only 边界、审计查询与过滤 |
 | 跨租户安全（8） | `tests/security/cross-tenant.security.test.ts` | 清单 37 条受保护路由未认证 401；33 条跨租户端点拒绝并审计；伪造 ID/查询参数/跨租户 Principal 引用；同租户正向对照；租户状态零变更（含团队席位） |
-| 契约（12） | `tests/contract/*.contract.test.ts` | OpenAPI 文档与路由清单一致；公共/受保护安全声明；成功响应与 400/401/403/404/409/429 错误信封 Schema（M2 后清单为 77 条） |
+| 契约（12） | `tests/contract/*.contract.test.ts` | OpenAPI 文档与路由清单一致；公共/受保护安全声明；成功响应与 400/401/403/404/409/429 错误信封 Schema（M3 后清单为 81 条：4 公开 + 77 受保护，其中 66 条跨租户） |
 | 单元（23） | `tests/unit/` | `evaluateAcl` 语义、`TokenService`、密码策略与 Argon2id、`FailureTracker` 时间窗口与 key 上限、`loadAuthConfig`（含占位密钥拒绝）、架构边界 |
 
 ## M2 测试基线明细
@@ -74,3 +75,19 @@
 2. 在 `tests/security/authorization-manifest.json` 登记 `method`/`path`/`permission`/`crossTenant`，跨租户路由提供 `body` 模板。
 3. 在 `packages/ack-api/openapi/openapi.yaml` 增加路径、响应与错误 Schema。
 4. 运行 `pnpm check:authz`、`pnpm test:security`、`pnpm test:contract`；CI `authorization` job 失败阻止合并。
+
+
+## M3 测试基线明细
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| 可靠投递集成（6） | `tests/integration/delivery.integration.test.ts` | Outbox 与消息同事务、调度前无 Delivery/Inbox；公告按冻结受众快照 Fan-out 且调度时二次校验撤权/发送者排除；收件箱轮询/ack/process 回执链、幂等审计、跨 Agent 隔离、撤权后不可见与 403；注入失败 sink 的重试/指数退避/死信与恢复；陈旧租约回收与事件/重复 Outbox 幂等；Idempotency-Key 顺序/并发重放、不同请求体 409、非法 key 400 |
+| Connector 集成（2） | `tests/integration/connector.integration.test.ts` | 真实 HTTP 下 `AckConnector` 认证→轮询 Inbox→ack→process→幂等回复→心跳；Linux 子进程运行参考 CLI `heartbeat` 与 `inbox PENDING` |
+| SDK 单元（7） | `packages/ack-sdk/src/connector.test.ts` | 配置/目标校验、认证与查询参数、401 自动重认证、幂等头与错误映射、`pollOnce` 回执链、离线缓冲上限与同 key 重放、非可重试错误不缓冲 |
+| M3 单元（4） | `tests/unit/delivery.test.ts` | 退避指数增长/上限/边界、错误截断、幂等请求哈希稳定序列化 |
+| 端点治理契约（4） | `tests/contract/endpoint-governance.contract.test.ts` | 81 个操作均含 `x-ack-*` 六项元数据、合法枚举与一致性、权限与授权清单一致、目录与实际 operation 同步 |
+| M3 契约（1） | `tests/contract/m3-api.contract.test.ts` | Delivery 列表、Inbox 分页、ack/process 真实响应与 409/404 错误信封校验 OpenAPI |
+| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 81 条（4 公开 + 77 受保护，66 条 `crossTenant`）；状态零变更快照新增 Outbox/Delivery/Inbox/幂等记录表 |
+| 迁移门禁 | `scripts/migration-test.mjs` | 28 张表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑 |
+
+> 截至 M3 交付：带 `TEST_DATABASE_URL` 的全量测试为 28 个文件、165 条；`pnpm check` 无数据库时 70 passed / 95 skipped；OpenAPI 81 操作 / 58 path / 63 Schema / 20 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。

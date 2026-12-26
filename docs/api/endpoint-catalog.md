@@ -1,0 +1,164 @@
+# 端点治理目录
+
+> 由 `scripts/generate-endpoint-catalog.mjs` 从 `packages/ack-api/openapi/openapi.yaml` 生成，请勿手工编辑。
+
+每个操作在 OpenAPI 上携带 `x-ack-*` 治理元数据（主体、权限、项目/组织范围、幂等要求、审计事件、是否允许 Agent 调用）。
+
+## 约定
+
+- ** Actor **：`public`（无需令牌）、`human`（仅人类）、`agent`（仅 Agent）、`any`（已认证的人或 Agent，仍受角色权限和成员关系约束）。
+- ** Permission **：服务端 `PolicyService` 校验的权限码；`null` 表示自服务或公开端点，由成员关系/身份约束控制。
+- ** Scope **：资源作用域；`project` 表示所有查询均绑定 `projectId`，`organization` 表示共享组织/组织内作用域，`self` 表示仅当前主体，`deployment` 表示部署级只读元数据。
+- ** Idempotency **：`read-only`（GET）、`natural`（PUT/DELETE 或重复调用安全，天然幂等）、`none`（当前无幂等键语义）、`idempotency-key`（支持 `Idempotency-Key` 请求头）。
+- ** Audit **：成功或条件路径写入的审计动作；所有受保护端点在鉴权失败时还会写 `auth.token.rejected`，授权拒绝写 `authz.denied`。
+- ** Agent callable **：是否允许 Agent 主体调用（`human` 专属操作返回 403 `HUMAN_REQUIRED`）。
+
+## 端点清单
+
+### 认证
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/agent/auth` | `agentAuth` | agent | yes | — | public | none | `auth.agent.exchanged`, `auth.agent.exchange_denied` |
+| POST | `/api/v1/auth/login` | `login` | human | no | — | public | none | `auth.login.succeeded`, `auth.login.failed` |
+| POST | `/api/v1/auth/logout` | `logout` | any | yes | — | self | none | `auth.logout` |
+| POST | `/api/v1/auth/refresh` | `refreshToken` | human | no | — | public | none | `auth.token.refreshed`, `auth.refresh.reuse_detected` |
+
+### Agent Registry
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/agents/{agentId}/resume` | `resumeAgent` | human | no | `ack.agent.manage` | organization | none | `agent.resumed` |
+| POST | `/api/v1/agents/{agentId}/revoke` | `revokeAgent` | human | no | `ack.agent.manage` | organization | none | `agent.revoked` |
+| POST | `/api/v1/agents/{agentId}/suspend` | `suspendAgent` | human | no | `ack.agent.manage` | organization | none | `agent.suspended` |
+| POST | `/api/v1/agents/me/heartbeat` | `recordAgentHeartbeat` | agent | yes | `ack.agent.read` | self | none | — |
+| GET | `/api/v1/agents/me/registration` | `getOwnAgentRegistration` | agent | yes | `ack.agent.read` | self | read-only | — |
+| PATCH | `/api/v1/agents/me/registration` | `updateOwnAgentRegistration` | agent | yes | `ack.agent.read` | self | none | `agent.registration.updated` |
+| GET | `/api/v1/projects/{projectId}/agents` | `listProjectAgents` | any | yes | `ack.agent.read` | project | read-only | — |
+| GET | `/api/v1/projects/{projectId}/agents/{agentId}` | `getProjectAgent` | any | yes | `ack.agent.read` | project | read-only | — |
+
+### delivery
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/agents/me/inbox` | `listInboxEntries` | agent | yes | `ack.agent.read` | self | read-only | — |
+| POST | `/api/v1/agents/me/inbox/{entryId}/acknowledge` | `acknowledgeInboxEntry` | agent | yes | `ack.agent.read` | self | natural | `delivery.acknowledged` |
+| POST | `/api/v1/agents/me/inbox/{entryId}/process` | `processInboxEntry` | agent | yes | `ack.agent.read` | self | natural | `delivery.processed` |
+| GET | `/api/v1/projects/{projectId}/messages/{messageId}/deliveries` | `listMessageDeliveries` | any | yes | `ack.message.read` | project | read-only | — |
+
+### 系统
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/health` | `getHealth` | public | yes | — | public | read-only | — |
+
+### 消息与线程
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/message-schemas` | `listMessageSchemas` | any | yes | — | deployment | read-only | — |
+| GET | `/api/v1/projects/{projectId}/channels/{channelId}/messages` | `listChannelMessages` | any | yes | `ack.message.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/messages` | `sendChannelMessage` | any | yes | `ack.message.send` | project | idempotency-key | `message.sent`, `message.schema.unrecognized`, `message.schema.invalid` |
+| GET | `/api/v1/projects/{projectId}/conversations/{conversationId}/messages` | `listConversationMessages` | any | yes | `ack.message.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/conversations/{conversationId}/messages` | `sendConversationMessage` | any | yes | `ack.message.send` | project | idempotency-key | `message.sent`, `message.schema.unrecognized`, `message.schema.invalid` |
+| GET | `/api/v1/projects/{projectId}/messages/{messageId}` | `getMessage` | any | yes | `ack.message.read` | project | read-only | — |
+| GET | `/api/v1/projects/{projectId}/messages/{messageId}/replies` | `listMessageReplies` | any | yes | `ack.message.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/messages/{messageId}/replies` | `replyToMessage` | any | yes | `ack.message.send` | project | idempotency-key | `message.sent`, `message.schema.unrecognized`, `message.schema.invalid` |
+
+### 组织
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/organizations` | `listMyOrganizations` | any | yes | — | organization | read-only | — |
+| POST | `/api/v1/organizations` | `createOrganization` | human | no | — | organization | none | `organization.created` |
+| GET | `/api/v1/organizations/{organizationId}` | `getOrganization` | any | yes | `ack.org.read` | organization | read-only | — |
+| PATCH | `/api/v1/organizations/{organizationId}` | `updateOrganization` | human | no | `ack.org.update` | organization | none | `organization.updated` |
+| GET | `/api/v1/organizations/{organizationId}/audit-events` | `listAuditEvents` | any | yes | `ack.audit.read` | organization | read-only | — |
+| POST | `/api/v1/organizations/{organizationId}/disable` | `disableOrganization` | human | no | `ack.org.disable` | organization | none | `organization.disabled` |
+| GET | `/api/v1/organizations/{organizationId}/members` | `listOrganizationMembers` | any | yes | `ack.membership.read` | organization | read-only | — |
+| POST | `/api/v1/organizations/{organizationId}/members` | `addOrganizationMember` | human | no | `ack.membership.manage` | organization | none | `organization.membership.granted` |
+| DELETE | `/api/v1/organizations/{organizationId}/members/{principalId}` | `removeOrganizationMember` | human | no | `ack.membership.manage` | organization | natural | `organization.membership.revoked` |
+| PATCH | `/api/v1/organizations/{organizationId}/members/{principalId}` | `updateOrganizationMember` | human | no | `ack.membership.manage` | organization | none | `organization.membership.updated` |
+
+### Principal
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/organizations/{organizationId}/principals` | `listOrganizationPrincipals` | any | yes | `ack.principal.read` | organization | read-only | — |
+| POST | `/api/v1/organizations/{organizationId}/principals` | `createPrincipal` | human | no | `ack.principal.manage` | organization | none | `principal.created` |
+| GET | `/api/v1/principals/{principalId}` | `getPrincipal` | any | yes | `ack.principal.read` | organization | read-only | — |
+| POST | `/api/v1/principals/{principalId}/credential-rotations` | `rotatePrincipalCredential` | human | no | `ack.principal.manage` | organization | none | `agent.credential.rotated` |
+| POST | `/api/v1/principals/{principalId}/disable` | `disablePrincipal` | human | no | `ack.principal.manage` | organization | none | `principal.disabled` |
+| GET | `/api/v1/principals/me` | `getCurrentPrincipal` | any | yes | — | self | read-only | — |
+
+### 项目与成员
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/organizations/{organizationId}/projects` | `listOrganizationProjects` | any | yes | `ack.org.read` | organization | read-only | — |
+| POST | `/api/v1/organizations/{organizationId}/projects` | `createProject` | human | no | `ack.project.create` | organization | none | `project.created` |
+| GET | `/api/v1/projects/{projectId}` | `getProject` | any | yes | `ack.project.read` | project | read-only | — |
+| PATCH | `/api/v1/projects/{projectId}` | `updateProject` | any | yes | `ack.project.update` | project | none | `project.updated` |
+| POST | `/api/v1/projects/{projectId}/disable` | `disableProject` | human | no | `ack.project.disable` | project | none | `project.disabled` |
+| GET | `/api/v1/projects/{projectId}/members` | `listProjectMembers` | any | yes | `ack.membership.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/members` | `addProjectMember` | human | no | `ack.membership.manage` | project | none | `project.membership.granted` |
+| DELETE | `/api/v1/projects/{projectId}/members/{principalId}` | `removeProjectMember` | human | no | `ack.membership.manage` | project | natural | `project.membership.revoked` |
+| PATCH | `/api/v1/projects/{projectId}/members/{principalId}` | `updateProjectMember` | human | no | `ack.membership.manage` | project | none | `project.membership.updated` |
+
+### 资源 ACL
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/acl` | `listAclEntries` | human | no | `ack.acl.manage` | project | read-only | — |
+| PUT | `/api/v1/projects/{projectId}/acl` | `upsertAclEntry` | human | no | `ack.acl.manage` | project | natural | `acl.entry.upserted` |
+| DELETE | `/api/v1/projects/{projectId}/acl/{aclId}` | `deleteAclEntry` | human | no | `ack.acl.manage` | project | natural | `acl.entry.deleted` |
+
+### 频道与订阅
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/channels` | `listChannels` | any | yes | `ack.channel.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/channels` | `createChannel` | human | no | `ack.channel.manage` | project | none | `channel.created` |
+| GET | `/api/v1/projects/{projectId}/channels/{channelId}` | `getChannel` | any | yes | `ack.channel.read` | project | read-only | — |
+| PATCH | `/api/v1/projects/{projectId}/channels/{channelId}` | `updateChannel` | human | no | `ack.channel.manage` | project | none | `channel.updated` |
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/disable` | `disableChannel` | human | no | `ack.channel.manage` | project | none | `channel.disabled` |
+| GET | `/api/v1/projects/{projectId}/channels/{channelId}/members` | `listChannelMembers` | any | yes | `ack.channel.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/members` | `addChannelMember` | human | no | `ack.channel.manage` | project | none | `channel.member.added` |
+| DELETE | `/api/v1/projects/{projectId}/channels/{channelId}/members/{principalId}` | `removeChannelMember` | human | no | `ack.channel.manage` | project | natural | `channel.member.removed` |
+| GET | `/api/v1/projects/{projectId}/channels/{channelId}/subscriptions` | `listChannelSubscriptions` | any | yes | `ack.channel.read` | project | read-only | — |
+| DELETE | `/api/v1/projects/{projectId}/channels/{channelId}/subscriptions/me` | `unsubscribeFromChannel` | any | yes | `ack.channel.read` | project | natural | `channel.subscription.deleted` |
+| PUT | `/api/v1/projects/{projectId}/channels/{channelId}/subscriptions/me` | `subscribeToChannel` | any | yes | `ack.channel.read` | project | natural | `channel.subscription.created` |
+
+### 公告
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/announcements` | `publishAnnouncement` | any | yes | `ack.channel.publish` | project | idempotency-key | `announcement.published`, `message.schema.unrecognized`, `message.schema.invalid` |
+| GET | `/api/v1/projects/{projectId}/channels/{channelId}/announcements/{messageId}/audience` | `getAnnouncementAudience` | any | yes | `ack.message.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/announcements/{messageId}/corrections` | `correctAnnouncement` | any | yes | `ack.channel.publish` | project | idempotency-key | `message.corrected`, `message.schema.unrecognized`, `message.schema.invalid` |
+
+### 会话
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/conversations` | `listConversations` | any | yes | `ack.conversation.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/conversations` | `createConversation` | any | yes | `ack.conversation.manage` | project | none | `conversation.created` |
+| GET | `/api/v1/projects/{projectId}/conversations/{conversationId}` | `getConversation` | any | yes | `ack.conversation.read` | project | read-only | — |
+| GET | `/api/v1/projects/{projectId}/conversations/{conversationId}/members` | `listConversationMembers` | any | yes | `ack.conversation.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/conversations/{conversationId}/members` | `addConversationMember` | any | yes | `ack.conversation.manage` | project | none | `conversation.member.added` |
+| DELETE | `/api/v1/projects/{projectId}/conversations/{conversationId}/members/{principalId}` | `removeConversationMember` | any | yes | `ack.conversation.manage` | project | natural | `conversation.member.removed` |
+
+### 团队
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/teams` | `listTeams` | any | yes | `ack.team.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/teams` | `createTeam` | any | yes | `ack.team.manage` | project | none | `team.created` |
+| GET | `/api/v1/projects/{projectId}/teams/{teamId}` | `getTeam` | any | yes | `ack.team.read` | project | read-only | — |
+| PATCH | `/api/v1/projects/{projectId}/teams/{teamId}` | `updateTeam` | any | yes | `ack.team.manage` | project | none | `team.updated` |
+| POST | `/api/v1/projects/{projectId}/teams/{teamId}/disable` | `disableTeam` | any | yes | `ack.team.manage` | project | none | `team.disabled` |
+| GET | `/api/v1/projects/{projectId}/teams/{teamId}/members` | `listTeamMembers` | any | yes | `ack.team.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/teams/{teamId}/members` | `addTeamMember` | any | yes | `ack.team.manage` | project | none | `team.member.added` |
+| DELETE | `/api/v1/projects/{projectId}/teams/{teamId}/members/{principalId}` | `removeTeamMember` | any | yes | `ack.team.manage` | project | natural | `team.member.removed` |
+
+> 共 81 个操作。

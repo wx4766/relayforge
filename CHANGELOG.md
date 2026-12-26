@@ -80,6 +80,30 @@
   - 频道空 PATCH 变为无操作（不写库、不写审计）；Agent 列表增加稳定次序；跨租户状态快照覆盖全部 M2 子表；`.env.example` 补充 `MESSAGE_UNKNOWN_SCHEMA_POLICY`（R2-07 – R2-10）
   - 新增评审记录：`docs/development/m2-review.md`；全量测试 136 → 141 条
 
+### Added — M3 Reliable Delivery (thin slice)
+
+- **M3-01 Outbox / Inbox / Dispatcher / Idempotency**
+  - 迁移 `20261226030000_m3_reliable_delivery`：`outbox_events`、`deliveries`、`inbox_entries`、`idempotency_records` 及关键索引
+  - 5 个消息/公告写接口在同一事务写入业务数据、审计与 Outbox 事件；`Idempotency-Key` 支持（顺序/并发重放、请求体冲突 409、非法 key 400）
+  - `SELECT ... FOR UPDATE SKIP LOCKED` 认领 + 60s 租约回收；`worker.ts` Dispatcher 进程与 `WORKER_POLL_INTERVAL_MS` / `WORKER_ID`
+- **M3-02 Delivery / Receipt**
+  - 每接收方 `PENDING → DISPATCHING → DELIVERED → ACKNOWLEDGED → PROCESSED` 状态机；失败 `RETRY`（指数退避 5s–300s，上限 5 次） / `DEAD_LETTER`（审计与失败原因）
+  - `GET /projects/:projectId/messages/:messageId/deliveries`；Agent 回执接口 `GET /agents/me/inbox`、`POST .../acknowledge`、`POST .../process`
+  - 收件箱按当前会话/频道访问权过滤；撤权后列表隐藏、回执 403；跨 Agent entryId 404
+- **M3-03 Agent Connector SDK 与参考 CLI**
+  - `@relayforge/ack-sdk` 新增 `AckConnector`：凭证换取、401 自动重认证、Inbox 轮询/ack/process、带幂等键的发送/回复、心跳、有界离线缓冲与同 key 重放
+  - `examples/connector-cli/relayforge-agent.mjs` 参考 CLI（仅出站 HTTP）
+- **M3-04 公告异步 Fan-out**
+  - 公告/更正仅在同一事务写消息、快照与 Outbox；Dispatcher 按冻结快照异步批量创建 Delivery，调度时二次校验授权
+- **M2.5 收口与契约治理**
+  - OpenAPI 81 个操作全部补齐 `x-ack-actor/permission/scope/idempotency/agent-callable/audit` 元数据；`docs/api/endpoint-catalog.md` 自动生成并纳入 `pnpm check`
+  - `scripts/check-authz-coverage.mjs` 支持同文件多个控制器解析
+  - 新增权限目录文档 `docs/development/permission-catalog.md`、文档索引与前端过期文案修正
+- **测试与契约**
+  - 全量测试 165 条（28 个文件）：新增 M3 集成 8、SDK 单元 7、M3 单元 4、端点治理契约 4、M3 契约 1
+  - 授权清单 81 条路由（4 公开 + 77 受保护，66 条跨租户）；迁移门禁 28 张表、4 条迁移记录
+  - 实施与评审记录：`docs/development/m3-implementation-record.md`、`docs/development/m3-review.md`、`docs/development/milestone-tracker.md`
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

@@ -554,6 +554,30 @@
       "path": "/api/v1/projects/:projectId/channels/:channelId/announcements/:messageId/audience",
       "permission": "ack.message.read",
       "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/me/inbox",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/me/inbox/:entryId/acknowledge",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/me/inbox/:entryId/process",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/messages/:messageId/deliveries",
+      "permission": "ack.message.read",
+      "crossTenant": true
     }
   ]
 }

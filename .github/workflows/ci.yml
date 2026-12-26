@@ -29,6 +29,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:arch
       - run: pnpm check:secrets
+      - run: pnpm check:authz
+      - run: pnpm check:api-docs
       - run: pnpm build
       - run: pnpm test
 

@@ -5,6 +5,8 @@ import type {
   ChannelMember,
   Conversation,
   ConversationMember,
+  Delivery,
+  InboxEntry,
   Message,
   OrganizationMembership,
   Principal,
@@ -304,5 +306,44 @@ export function toAudienceDetail(
   return {
     ...toAudienceSummary(snapshot),
     members: members.map((entry) => toPublicPrincipal(entry.principal)),
+  };
+}
+
+export function toDelivery(delivery: Delivery, recipient?: Principal) {
+  return {
+    id: delivery.id,
+    projectId: delivery.projectId,
+    messageId: delivery.messageId,
+    recipientPrincipalId: delivery.recipientPrincipalId,
+    status: delivery.status,
+    attemptCount: delivery.attemptCount,
+    maxAttempts: delivery.maxAttempts,
+    availableAt: delivery.availableAt.toISOString(),
+    deliveredAt: iso(delivery.deliveredAt),
+    acknowledgedAt: iso(delivery.acknowledgedAt),
+    processedAt: iso(delivery.processedAt),
+    deadLetteredAt: iso(delivery.deadLetteredAt),
+    lastError: delivery.lastError,
+    createdAt: delivery.createdAt.toISOString(),
+    updatedAt: delivery.updatedAt.toISOString(),
+    ...(recipient ? { recipient: toPublicPrincipal(recipient) } : {}),
+  };
+}
+
+export function toInboxEntry(
+  entry: InboxEntry & { message: Message & { artifacts?: { artifactId: string }[] } },
+) {
+  return {
+    id: entry.id,
+    projectId: entry.projectId,
+    deliveryId: entry.deliveryId,
+    messageId: entry.messageId,
+    recipientPrincipalId: entry.recipientPrincipalId,
+    status: entry.status,
+    acknowledgedAt: iso(entry.acknowledgedAt),
+    processedAt: iso(entry.processedAt),
+    createdAt: entry.createdAt.toISOString(),
+    updatedAt: entry.updatedAt.toISOString(),
+    message: toMessage(entry.message),
   };
 }

@@ -37,10 +37,18 @@ tags:
     description: Append-only messages, replies and threads
   - name: announcements
     description: Announcement publishing, audience snapshots and corrections
+  - name: delivery
+    description: Durable inbox, per-recipient deliveries and receipt states
 paths:
   /health:
     get:
       operationId: getHealth
+      x-ack-actor: public
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Service health probe
       tags:
         - system
@@ -67,6 +75,14 @@ paths:
   /auth/login:
     post:
       operationId: login
+      x-ack-actor: human
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - auth.login.succeeded
+        - auth.login.failed
       summary: Authenticate a human principal with email and password
       tags:
         - auth
@@ -102,6 +118,14 @@ paths:
   /auth/refresh:
     post:
       operationId: refreshToken
+      x-ack-actor: human
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - auth.token.refreshed
+        - auth.refresh.reuse_detected
       summary: Rotate a refresh token; reuse revokes the session family
       tags:
         - auth
@@ -132,6 +156,13 @@ paths:
   /auth/logout:
     post:
       operationId: logout
+      x-ack-actor: any
+      x-ack-permission: null
+      x-ack-scope: self
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - auth.logout
       summary: Sign the principal out, revoking all refresh tokens and outstanding access tokens
       tags:
         - auth
@@ -157,6 +188,14 @@ paths:
   /agent/auth:
     post:
       operationId: agentAuth
+      x-ack-actor: agent
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - auth.agent.exchanged
+        - auth.agent.exchange_denied
       summary: Exchange a one-time agent credential for an access token
       tags:
         - auth
@@ -187,6 +226,12 @@ paths:
   /principals/me:
     get:
       operationId: getCurrentPrincipal
+      x-ack-actor: any
+      x-ack-permission: null
+      x-ack-scope: self
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read the authenticated principal profile
       tags:
         - principals
@@ -210,6 +255,12 @@ paths:
   /principals/{principalId}:
     get:
       operationId: getPrincipal
+      x-ack-actor: any
+      x-ack-permission: ack.principal.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a principal profile within a shared organization
       tags:
         - principals
@@ -245,6 +296,12 @@ paths:
   /organizations/{organizationId}/principals:
     get:
       operationId: listOrganizationPrincipals
+      x-ack-actor: any
+      x-ack-permission: ack.principal.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active principals of an organization
       tags:
         - principals
@@ -281,6 +338,13 @@ paths:
               schema: *id001
     post:
       operationId: createPrincipal
+      x-ack-actor: human
+      x-ack-permission: ack.principal.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - principal.created
       summary: Create a HUMAN or AGENT principal in the organization
       tags:
         - principals
@@ -327,6 +391,13 @@ paths:
   /principals/{principalId}/credential-rotations:
     post:
       operationId: rotatePrincipalCredential
+      x-ack-actor: human
+      x-ack-permission: ack.principal.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - agent.credential.rotated
       summary: Rotate an agent credential (previous secret and tokens are revoked)
       tags:
         - principals
@@ -367,6 +438,13 @@ paths:
   /principals/{principalId}/disable:
     post:
       operationId: disablePrincipal
+      x-ack-actor: human
+      x-ack-permission: ack.principal.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - principal.disabled
       summary: Disable a principal, revoking credentials and tokens
       tags:
         - principals
@@ -407,6 +485,12 @@ paths:
   /organizations:
     get:
       operationId: listMyOrganizations
+      x-ack-actor: any
+      x-ack-permission: null
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active organizations the caller belongs to
       tags:
         - organizations
@@ -426,6 +510,13 @@ paths:
               schema: *id001
     post:
       operationId: createOrganization
+      x-ack-actor: human
+      x-ack-permission: null
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.created
       summary: Create an organization; the human caller becomes ORG_ADMIN
       tags:
         - organizations
@@ -465,6 +556,12 @@ paths:
   /organizations/{organizationId}:
     get:
       operationId: getOrganization
+      x-ack-actor: any
+      x-ack-permission: ack.org.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read an organization
       tags:
         - organizations
@@ -499,6 +596,13 @@ paths:
               schema: *id001
     patch:
       operationId: updateOrganization
+      x-ack-actor: human
+      x-ack-permission: ack.org.update
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.updated
       summary: Update organization profile (human org admin only)
       tags:
         - organizations
@@ -540,6 +644,13 @@ paths:
   /organizations/{organizationId}/disable:
     post:
       operationId: disableOrganization
+      x-ack-actor: human
+      x-ack-permission: ack.org.disable
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.disabled
       summary: Disable an organization (human org admin only)
       tags:
         - organizations
@@ -575,6 +686,12 @@ paths:
   /organizations/{organizationId}/members:
     get:
       operationId: listOrganizationMembers
+      x-ack-actor: any
+      x-ack-permission: ack.membership.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List organization memberships
       tags:
         - organizations
@@ -611,6 +728,13 @@ paths:
               schema: *id001
     post:
       operationId: addOrganizationMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.membership.granted
       summary: Add or re-activate an organization membership (human only)
       tags:
         - organizations
@@ -657,6 +781,13 @@ paths:
   /organizations/{organizationId}/members/{principalId}:
     patch:
       operationId: updateOrganizationMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.membership.updated
       summary: Change an organization membership role (human only)
       tags:
         - organizations
@@ -703,6 +834,13 @@ paths:
               schema: *id001
     delete:
       operationId: removeOrganizationMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: organization
+      x-ack-idempotency: natural
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - organization.membership.revoked
       summary: Revoke an organization membership (human only)
       tags:
         - organizations
@@ -744,6 +882,12 @@ paths:
   /organizations/{organizationId}/audit-events:
     get:
       operationId: listAuditEvents
+      x-ack-actor: any
+      x-ack-permission: ack.audit.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Query audit events for an organization
       tags:
         - organizations
@@ -784,6 +928,12 @@ paths:
   /organizations/{organizationId}/projects:
     get:
       operationId: listOrganizationProjects
+      x-ack-actor: any
+      x-ack-permission: ack.org.read
+      x-ack-scope: organization
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List projects in the organization that the caller can access
       tags:
         - projects
@@ -820,6 +970,13 @@ paths:
               schema: *id001
     post:
       operationId: createProject
+      x-ack-actor: human
+      x-ack-permission: ack.project.create
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - project.created
       summary: Create a project; the human caller becomes PROJECT_ADMIN
       tags:
         - projects
@@ -866,6 +1023,12 @@ paths:
   /projects/{projectId}:
     get:
       operationId: getProject
+      x-ack-actor: any
+      x-ack-permission: ack.project.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a project
       tags:
         - projects
@@ -900,6 +1063,13 @@ paths:
               schema: *id001
     patch:
       operationId: updateProject
+      x-ack-actor: any
+      x-ack-permission: ack.project.update
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - project.updated
       summary: Update a project
       tags:
         - projects
@@ -941,6 +1111,13 @@ paths:
   /projects/{projectId}/disable:
     post:
       operationId: disableProject
+      x-ack-actor: human
+      x-ack-permission: ack.project.disable
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - project.disabled
       summary: Disable a project (human project admin only)
       tags:
         - projects
@@ -976,6 +1153,12 @@ paths:
   /projects/{projectId}/members:
     get:
       operationId: listProjectMembers
+      x-ack-actor: any
+      x-ack-permission: ack.membership.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List project memberships
       tags:
         - projects
@@ -1012,6 +1195,13 @@ paths:
               schema: *id001
     post:
       operationId: addProjectMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - project.membership.granted
       summary: Add or re-activate a project membership (human only)
       tags:
         - projects
@@ -1058,6 +1248,13 @@ paths:
   /projects/{projectId}/members/{principalId}:
     patch:
       operationId: updateProjectMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - project.membership.updated
       summary: Change a project membership role (human only)
       tags:
         - projects
@@ -1104,6 +1301,13 @@ paths:
               schema: *id001
     delete:
       operationId: removeProjectMember
+      x-ack-actor: human
+      x-ack-permission: ack.membership.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - project.membership.revoked
       summary: Revoke a project membership and its team memberships (human only)
       tags:
         - projects
@@ -1145,6 +1349,12 @@ paths:
   /projects/{projectId}/teams:
     get:
       operationId: listTeams
+      x-ack-actor: any
+      x-ack-permission: ack.team.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List teams in a project
       tags:
         - teams
@@ -1181,6 +1391,13 @@ paths:
               schema: *id001
     post:
       operationId: createTeam
+      x-ack-actor: any
+      x-ack-permission: ack.team.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - team.created
       summary: Create a team in a project
       tags:
         - teams
@@ -1227,6 +1444,12 @@ paths:
   /projects/{projectId}/teams/{teamId}:
     get:
       operationId: getTeam
+      x-ack-actor: any
+      x-ack-permission: ack.team.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a team
       tags:
         - teams
@@ -1262,6 +1485,13 @@ paths:
               schema: *id001
     patch:
       operationId: updateTeam
+      x-ack-actor: any
+      x-ack-permission: ack.team.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - team.updated
       summary: Update a team
       tags:
         - teams
@@ -1304,6 +1534,13 @@ paths:
   /projects/{projectId}/teams/{teamId}/disable:
     post:
       operationId: disableTeam
+      x-ack-actor: any
+      x-ack-permission: ack.team.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - team.disabled
       summary: Disable a team
       tags:
         - teams
@@ -1340,6 +1577,12 @@ paths:
   /projects/{projectId}/teams/{teamId}/members:
     get:
       operationId: listTeamMembers
+      x-ack-actor: any
+      x-ack-permission: ack.team.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List team memberships
       tags:
         - teams
@@ -1377,6 +1620,13 @@ paths:
               schema: *id001
     post:
       operationId: addTeamMember
+      x-ack-actor: any
+      x-ack-permission: ack.team.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - team.member.added
       summary: Add a project member to a team
       tags:
         - teams
@@ -1424,6 +1674,13 @@ paths:
   /projects/{projectId}/teams/{teamId}/members/{principalId}:
     delete:
       operationId: removeTeamMember
+      x-ack-actor: any
+      x-ack-permission: ack.team.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - team.member.removed
       summary: Remove a principal from a team
       tags:
         - teams
@@ -1457,6 +1714,12 @@ paths:
   /projects/{projectId}/acl:
     get:
       operationId: listAclEntries
+      x-ack-actor: human
+      x-ack-permission: ack.acl.manage
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: false
+      x-ack-audit: []
       summary: List resource ACL entries for a project
       tags:
         - acl
@@ -1495,6 +1758,13 @@ paths:
               schema: *id001
     put:
       operationId: upsertAclEntry
+      x-ack-actor: human
+      x-ack-permission: ack.acl.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - acl.entry.upserted
       summary: Create or update a resource ACL entry (human only)
       tags:
         - acl
@@ -1541,6 +1811,13 @@ paths:
   /projects/{projectId}/acl/{aclId}:
     delete:
       operationId: deleteAclEntry
+      x-ack-actor: human
+      x-ack-permission: ack.acl.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - acl.entry.deleted
       summary: Delete a resource ACL entry (human only)
       tags:
         - acl
@@ -1573,6 +1850,12 @@ paths:
   /agents/me/registration:
     get:
       operationId: getOwnAgentRegistration
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read the authenticated agent registration and computed presence
       tags:
         - agents
@@ -1603,6 +1886,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     patch:
       operationId: updateOwnAgentRegistration
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - agent.registration.updated
       summary: Update the authenticated agent runtime metadata
       tags:
         - agents
@@ -1646,6 +1936,12 @@ paths:
   /agents/me/heartbeat:
     post:
       operationId: recordAgentHeartbeat
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Record an agent heartbeat and refresh online presence
       tags:
         - agents
@@ -1677,6 +1973,13 @@ paths:
   /agents/{agentId}/suspend:
     post:
       operationId: suspendAgent
+      x-ack-actor: human
+      x-ack-permission: ack.agent.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - agent.suspended
       summary: Suspend an agent (invalidates existing tokens immediately)
       tags:
         - agents
@@ -1722,6 +2025,13 @@ paths:
   /agents/{agentId}/resume:
     post:
       operationId: resumeAgent
+      x-ack-actor: human
+      x-ack-permission: ack.agent.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - agent.resumed
       summary: Resume a suspended agent registration
       tags:
         - agents
@@ -1767,6 +2077,13 @@ paths:
   /agents/{agentId}/revoke:
     post:
       operationId: revokeAgent
+      x-ack-actor: human
+      x-ack-permission: ack.agent.manage
+      x-ack-scope: organization
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - agent.revoked
       summary: Permanently revoke an agent and all of its credentials
       tags:
         - agents
@@ -1812,6 +2129,12 @@ paths:
   /projects/{projectId}/agents:
     get:
       operationId: listProjectAgents
+      x-ack-actor: any
+      x-ack-permission: ack.agent.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active agents registered in the project
       tags:
         - agents
@@ -1853,6 +2176,12 @@ paths:
   /projects/{projectId}/agents/{agentId}:
     get:
       operationId: getProjectAgent
+      x-ack-actor: any
+      x-ack-permission: ack.agent.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read one agent registration within the project
       tags:
         - agents
@@ -1893,6 +2222,12 @@ paths:
   /projects/{projectId}/conversations:
     get:
       operationId: listConversations
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List conversations where the caller holds an active membership
       tags:
         - conversations
@@ -1933,6 +2268,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: createConversation
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - conversation.created
       summary: Create a GROUP or DIRECT conversation
       tags:
         - conversations
@@ -1984,6 +2326,12 @@ paths:
   /projects/{projectId}/conversations/{conversationId}:
     get:
       operationId: getConversation
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a conversation as an active member
       tags:
         - conversations
@@ -2024,6 +2372,12 @@ paths:
   /projects/{projectId}/conversations/{conversationId}/members:
     get:
       operationId: listConversationMembers
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active members of a conversation
       tags:
         - conversations
@@ -2065,6 +2419,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: addConversationMember
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - conversation.member.added
       summary: Add a project member to a GROUP conversation (owner only)
       tags:
         - conversations
@@ -2117,6 +2478,13 @@ paths:
   /projects/{projectId}/conversations/{conversationId}/members/{principalId}:
     delete:
       operationId: removeConversationMember
+      x-ack-actor: any
+      x-ack-permission: ack.conversation.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - conversation.member.removed
       summary: Remove a member from a GROUP conversation (owner only)
       tags:
         - conversations
@@ -2160,6 +2528,12 @@ paths:
   /projects/{projectId}/channels:
     get:
       operationId: listChannels
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active channels visible to the caller
       tags:
         - channels
@@ -2200,6 +2574,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: createChannel
+      x-ack-actor: human
+      x-ack-permission: ack.channel.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - channel.created
       summary: Create a public, private or announcement channel
       tags:
         - channels
@@ -2251,6 +2632,12 @@ paths:
   /projects/{projectId}/channels/{channelId}:
     get:
       operationId: getChannel
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a channel visible to the caller
       tags:
         - channels
@@ -2290,6 +2677,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     patch:
       operationId: updateChannel
+      x-ack-actor: human
+      x-ack-permission: ack.channel.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - channel.updated
       summary: Update a channel name or description
       tags:
         - channels
@@ -2336,6 +2730,13 @@ paths:
   /projects/{projectId}/channels/{channelId}/disable:
     post:
       operationId: disableChannel
+      x-ack-actor: human
+      x-ack-permission: ack.channel.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - channel.disabled
       summary: Disable a channel; all further access is rejected
       tags:
         - channels
@@ -2376,6 +2777,12 @@ paths:
   /projects/{projectId}/channels/{channelId}/members:
     get:
       operationId: listChannelMembers
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List active channel members
       tags:
         - channels
@@ -2417,6 +2824,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: addChannelMember
+      x-ack-actor: human
+      x-ack-permission: ack.channel.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - channel.member.added
       summary: Add a project member to a channel
       tags:
         - channels
@@ -2469,6 +2883,13 @@ paths:
   /projects/{projectId}/channels/{channelId}/members/{principalId}:
     delete:
       operationId: removeChannelMember
+      x-ack-actor: human
+      x-ack-permission: ack.channel.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - channel.member.removed
       summary: Remove a channel member and their channel subscriptions
       tags:
         - channels
@@ -2506,6 +2927,13 @@ paths:
   /projects/{projectId}/channels/{channelId}/subscriptions/me:
     put:
       operationId: subscribeToChannel
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - channel.subscription.created
       summary: Subscribe the caller to a visible channel (idempotent)
       tags:
         - channels
@@ -2545,6 +2973,13 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       operationId: unsubscribeFromChannel
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - channel.subscription.deleted
       summary: Remove the caller subscription from a channel
       tags:
         - channels
@@ -2581,6 +3016,12 @@ paths:
   /projects/{projectId}/channels/{channelId}/subscriptions:
     get:
       operationId: listChannelSubscriptions
+      x-ack-actor: any
+      x-ack-permission: ack.channel.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List subscriptions for a visible channel
       tags:
         - channels
@@ -2623,6 +3064,12 @@ paths:
   /message-schemas:
     get:
       operationId: listMessageSchemas
+      x-ack-actor: any
+      x-ack-permission: null
+      x-ack-scope: deployment
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List message schemas registered in this deployment
       tags:
         - messaging
@@ -2642,6 +3089,12 @@ paths:
   /projects/{projectId}/conversations/{conversationId}/messages:
     get:
       operationId: listConversationMessages
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List conversation timeline messages visible to the caller
       tags:
         - messaging
@@ -2696,12 +3149,22 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: sendConversationMessage
+      x-ack-actor: any
+      x-ack-permission: ack.message.send
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - message.sent
+        - message.schema.unrecognized
+        - message.schema.invalid
       summary: Send a message to a conversation
       tags:
         - messaging
       parameters:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -2742,6 +3205,12 @@ paths:
   /projects/{projectId}/channels/{channelId}/messages:
     get:
       operationId: listChannelMessages
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List channel timeline messages visible to the caller
       tags:
         - messaging
@@ -2796,12 +3265,22 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: sendChannelMessage
+      x-ack-actor: any
+      x-ack-permission: ack.message.send
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - message.sent
+        - message.schema.unrecognized
+        - message.schema.invalid
       summary: Send a message to a non-announcement channel
       tags:
         - messaging
       parameters:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ChannelId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -2848,6 +3327,12 @@ paths:
   /projects/{projectId}/messages/{messageId}:
     get:
       operationId: getMessage
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read a single message within the caller scope
       tags:
         - messaging
@@ -2888,6 +3373,12 @@ paths:
   /projects/{projectId}/messages/{messageId}/replies:
     get:
       operationId: listMessageReplies
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: List thread replies for a root message
       tags:
         - messaging
@@ -2948,12 +3439,22 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: replyToMessage
+      x-ack-actor: any
+      x-ack-permission: ack.message.send
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - message.sent
+        - message.schema.unrecognized
+        - message.schema.invalid
       summary: Reply to a root message (threads are one level deep)
       tags:
         - messaging
       parameters:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/MessageId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -3000,12 +3501,22 @@ paths:
   /projects/{projectId}/channels/{channelId}/announcements:
     post:
       operationId: publishAnnouncement
+      x-ack-actor: any
+      x-ack-permission: ack.channel.publish
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - announcement.published
+        - message.schema.unrecognized
+        - message.schema.invalid
       summary: Publish an announcement and freeze its audience snapshot
       tags:
         - announcements
       parameters:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ChannelId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -3052,6 +3563,15 @@ paths:
   /projects/{projectId}/channels/{channelId}/announcements/{messageId}/corrections:
     post:
       operationId: correctAnnouncement
+      x-ack-actor: any
+      x-ack-permission: ack.channel.publish
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - message.corrected
+        - message.schema.unrecognized
+        - message.schema.invalid
       summary: Publish a correction as a new announcement with a re-resolved audience
       tags:
         - announcements
@@ -3059,6 +3579,7 @@ paths:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ChannelId'
         - $ref: '#/components/parameters/MessageId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -3105,6 +3626,12 @@ paths:
   /projects/{projectId}/channels/{channelId}/announcements/{messageId}/audience:
     get:
       operationId: getAnnouncementAudience
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
       summary: Read the frozen audience snapshot of an announcement
       tags:
         - announcements
@@ -3144,6 +3671,214 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /agents/me/inbox:
+    get:
+      operationId: listInboxEntries
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Poll the authenticated agent durable inbox
+      tags:
+        - delivery
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter by receipt state
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - ACKNOWLEDGED
+              - PROCESSED
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, maximum 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: Inbox page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboxPage'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (agent-only endpoint)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/me/inbox/{entryId}/acknowledge:
+    post:
+      operationId: acknowledgeInboxEntry
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - delivery.acknowledged
+      summary: Acknowledge receipt of an inbox entry (idempotent)
+      tags:
+        - delivery
+      parameters:
+        - $ref: '#/components/parameters/EntryId'
+      responses:
+        '200':
+          description: Inbox entry acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboxEntry'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (agent-only endpoint)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Inbox entry not found for this agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/me/inbox/{entryId}/process:
+    post:
+      operationId: processInboxEntry
+      x-ack-actor: agent
+      x-ack-permission: ack.agent.read
+      x-ack-scope: self
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - delivery.processed
+      summary: Mark an acknowledged inbox entry as processed (idempotent)
+      tags:
+        - delivery
+      parameters:
+        - $ref: '#/components/parameters/EntryId'
+      responses:
+        '200':
+          description: Inbox entry processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboxEntry'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (agent-only endpoint)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Inbox entry not found for this agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Inbox entry must be acknowledged before processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/messages/{messageId}/deliveries:
+    get:
+      operationId: listMessageDeliveries
+      x-ack-actor: any
+      x-ack-permission: ack.message.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List per-recipient delivery and receipt states for a message
+      tags:
+        - delivery
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: Message deliveries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageDeliveryList'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3151,6 +3886,23 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    EntryId:
+      name: entryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-supplied idempotency key for safe retries (1..128 chars of [A-Za-z0-9._:-])
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
     OrganizationId:
       name: organizationId
       in: path
@@ -4762,3 +5514,165 @@ components:
       required:
         - message
         - audience
+    InboxEntry:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        deliveryId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        recipientPrincipalId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - PENDING
+            - ACKNOWLEDGED
+            - PROCESSED
+        acknowledgedAt:
+          type: string
+          format: date-time
+          nullable: true
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        message:
+          $ref: '#/components/schemas/Message'
+      required:
+        - id
+        - projectId
+        - deliveryId
+        - messageId
+        - recipientPrincipalId
+        - status
+        - acknowledgedAt
+        - processedAt
+        - createdAt
+        - updatedAt
+        - message
+    InboxPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InboxEntry'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - limit
+        - offset
+        - total
+    MessageDelivery:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        recipientPrincipalId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - PENDING
+            - DISPATCHING
+            - DELIVERED
+            - ACKNOWLEDGED
+            - PROCESSED
+            - RETRY
+            - DEAD_LETTER
+        attemptCount:
+          type: integer
+        maxAttempts:
+          type: integer
+        availableAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledgedAt:
+          type: string
+          format: date-time
+          nullable: true
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+        deadLetteredAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        recipient:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - projectId
+        - messageId
+        - recipientPrincipalId
+        - status
+        - attemptCount
+        - maxAttempts
+        - availableAt
+        - deliveredAt
+        - acknowledgedAt
+        - processedAt
+        - deadLetteredAt
+        - lastError
+        - createdAt
+        - updatedAt
+        - recipient
+    MessageDeliveryList:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageDelivery'
+        total:
+          type: integer
+      required:
+        - items
+        - total

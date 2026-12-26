@@ -162,6 +162,10 @@ async function main() {
       'message_artifacts',
       'audience_snapshots',
       'audience_snapshot_members',
+      'outbox_events',
+      'deliveries',
+      'inbox_entries',
+      'idempotency_records',
     ];
     for (const table of expectedTables) {
       const exists = await query(client, `select to_regclass('public.${table}') as name`);
@@ -201,6 +205,10 @@ async function main() {
     assert(
       names.includes('20261226020000_m2_collaboration'),
       'migration 20261226020000_m2_collaboration recorded as applied',
+    );
+    assert(
+      names.includes('20261226030000_m3_reliable_delivery'),
+      'migration 20261226030000_m3_reliable_delivery recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

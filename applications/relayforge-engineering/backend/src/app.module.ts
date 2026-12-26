@@ -5,6 +5,7 @@ import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ChannelsModule } from './channels/channels.module';
 import { ConversationsModule } from './conversations/conversations.module';
+import { DeliveryModule } from './delivery/delivery.module';
 import { HealthModule } from './health/health.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -30,6 +31,7 @@ import { TeamsModule } from './teams/teams.module';
     ConversationsModule,
     ChannelsModule,
     MessagingModule,
+    DeliveryModule,
   ],
 })
 export class AppModule {}

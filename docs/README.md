@@ -7,10 +7,15 @@
 | `architecture/` | `04-relayforge-technical-architecture.md` | V0.2 | 技术选型、数据模型、API、安全、测试、ADR 清单 |
 | `architecture/` | `05-ack-domain-pack-extension-spec.md` | V0.2 | Domain Pack 扩展契约、Manifest、版本兼容 |
 | `development/` | `03-agent-native-engineering.md` | V0.2 | Agent-Native 研发体系、角色、门禁、Eval |
+| `development/` | `milestone-tracker.md` | — | 里程碑推进表（当前状态、下一步、待决事项） |
 | `development/` | `migration-policy.md` | — | 数据库迁移与回滚规则 |
 | `development/` | `testing-strategy.md` | — | 测试分层与门禁 |
+| `development/` | `permission-catalog.md` | — | 权限目录、角色映射与变更流程 |
+| `development/` | `m1-implementation-record.md` / `m1-review.md` | — | M1 实施记录与评审记录 |
+| `development/` | `m2-implementation-record.md` / `m2-review.md` | — | M2 实施记录与评审记录 |
+| `development/` | `m3-implementation-record.md` / `m3-review.md` | — | M3 可靠投递实施记录与评审记录 |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |
 | `decisions/` | `ADR-0001` – `ADR-0017` | — | 架构决策记录（见 `decisions/README.md`） |
 | `specifications/` | — | — | 里程碑级接口/领域规格（随 M1+ 补充） |
-| `api/` | — | — | API 文档（OpenAPI 单一事实源在 `packages/ack-api/openapi/openapi.yaml`） |
+| `api/` | `endpoint-catalog.md` | — | 端点治理目录（主体/权限/范围/幂等/审计/Agent 可用性） |

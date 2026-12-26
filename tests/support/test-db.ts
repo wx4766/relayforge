@@ -8,6 +8,10 @@ export type TestDatabase = PrismaService;
 /** Mutable tables truncated between tests; seeded role/permission reference tables stay intact. */
 const MUTABLE_TABLES = [
   'audit_events',
+  'inbox_entries',
+  'deliveries',
+  'outbox_events',
+  'idempotency_records',
   'audience_snapshot_members',
   'audience_snapshots',
   'message_artifacts',
