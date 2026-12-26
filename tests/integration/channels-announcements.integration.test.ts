@@ -353,21 +353,20 @@ describe.skipIf(!testDatabaseUrl)('M2-03 Channels and announcements', () => {
       }),
     ).toBe(1);
 
-    // Concurrent first-time subscriptions are idempotent: both callers get the
+    // Concurrent first-time subscriptions are idempotent: every caller gets the
     // same row and only one creation audit event is written.
-    const [raceA, raceB] = await Promise.all([
-      api(app)
-        .put(`${channelPath(publicId)}/subscriptions/me`)
-        .set('x-request-id', 'sub-race-a')
-        .set(bearer(tenant.agent.token)),
-      api(app)
-        .put(`${channelPath(publicId)}/subscriptions/me`)
-        .set('x-request-id', 'sub-race-b')
-        .set(bearer(tenant.agent.token)),
-    ]);
-    expect(raceA.status).toBe(200);
-    expect(raceB.status).toBe(200);
-    expect(raceA.body.id).toBe(raceB.body.id);
+    const race = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        api(app)
+          .put(`${channelPath(publicId)}/subscriptions/me`)
+          .set('x-request-id', `sub-race-${index}`)
+          .set(bearer(tenant.agent.token)),
+      ),
+    );
+    for (const response of race) {
+      expect(response.status).toBe(200);
+    }
+    expect(new Set(race.map((response) => response.body.id)).size).toBe(1);
     expect(
       await prisma.auditEvent.count({
         where: {

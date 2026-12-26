@@ -598,4 +598,37 @@ describe.skipIf(!testDatabaseUrl)('M4 Workflow and Decision', () => {
       .set(bearer(tenant.outsider.token));
     expect(outsider.status).toBe(403);
   });
+
+  it('resolves a decision exactly once under ten concurrent approvals', async () => {
+    const itemId = await createWorkItem('Decision race');
+    const requested = await api(app).post(decisionsPath()).set(bearer(tenant.agent.token)).send({
+      resourceType: 'work_item',
+      resourceId: itemId,
+      action: 'ack.work_item.complete',
+      workItemId: itemId,
+      title: 'Race approval',
+      reason: 'Concurrent approvals',
+    });
+    expect(requested.status).toBe(201);
+    const decisionId = requested.body.id as string;
+
+    const approvals = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        api(app)
+          .post(`${decisionsPath()}/${decisionId}/approve`)
+          .set(bearer(tenant.admin.token))
+          .set('x-request-id', `race-decision-${index}`)
+          .send({ note: `approval-${index}` }),
+      ),
+    );
+    expect(approvals.filter((response) => response.status === 200)).toHaveLength(1);
+    expect(approvals.filter((response) => response.status === 409)).toHaveLength(9);
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: decisionId, action: AUDIT_ACTIONS.DECISION_APPROVED },
+      }),
+    ).toBe(1);
+    const stored = await prisma.decision.findUniqueOrThrow({ where: { id: decisionId } });
+    expect(stored.status).toBe('APPROVED');
+  });
 });

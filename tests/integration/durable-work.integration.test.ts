@@ -640,4 +640,50 @@ describe.skipIf(!testDatabaseUrl)('M4 Durable work (work items, executions, sess
       .send({ title: 'Bad outsider', participantPrincipalIds: [tenant.outsider.principalId] });
     expect(outsiderCreate.status).toBe(409);
   });
+
+  it('serializes concurrent lease starts and work item transitions with a single winner', async () => {
+    const control = await createControlAgent('race-control');
+    const racedItem = await createWorkItem({ title: 'Lease race item' });
+    expect(racedItem.status).toBe(201);
+    const racedId = racedItem.body.id as string;
+
+    // Ten agents race for the same work item: the row lock plus partial unique
+    // index must allow exactly one ACTIVE lease and reject the other nine.
+    const starts = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        api(app)
+          .post(`${workItemsPath()}/${racedId}/executions`)
+          .set(bearer(index % 2 === 0 ? tenant.agent.token : control.token))
+          .send({ leaseTtlSeconds: 60 }),
+      ),
+    );
+    expect(starts.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(starts.filter((response) => response.status === 409)).toHaveLength(9);
+    expect(await prisma.execution.count({ where: { workItemId: racedId } })).toBe(1);
+    expect(await prisma.lease.count({ where: { workItemId: racedId, status: 'ACTIVE' } })).toBe(1);
+
+    // Ten concurrent state transitions from the same stale read: only the first
+    // conditional update wins, the rest are rejected as conflicts.
+    const transitionItem = await createWorkItem({ title: 'Transition race item' });
+    expect(transitionItem.status).toBe(201);
+    const transitionId = transitionItem.body.id as string;
+    const transitions = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        api(app)
+          .patch(`${workItemsPath()}/${transitionId}`)
+          .set(bearer(tenant.admin.token))
+          .set('x-request-id', `race-transition-${index}`)
+          .send({ status: 'IN_PROGRESS' }),
+      ),
+    );
+    expect(transitions.filter((response) => response.status === 200)).toHaveLength(1);
+    expect(transitions.filter((response) => response.status === 409)).toHaveLength(9);
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: transitionId, action: AUDIT_ACTIONS.WORK_ITEM_STATUS_CHANGED },
+      }),
+    ).toBe(1);
+    const stored = await prisma.workItem.findUniqueOrThrow({ where: { id: transitionId } });
+    expect(stored.status).toBe('IN_PROGRESS');
+  });
 });

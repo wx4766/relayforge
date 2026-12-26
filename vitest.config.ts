@@ -37,5 +37,60 @@ export default defineConfig({
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 15_000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary'],
+      reportsDirectory: './coverage',
+      include: [
+        'packages/*/src/**/*.ts',
+        'applications/*/backend/src/**/*.ts',
+        'applications/*/domain/src/**/*.ts',
+        'applications/*/integrations/src/**/*.ts',
+      ],
+      exclude: [
+        '**/*.test.ts',
+        '**/dist/**',
+        '**/generated/**',
+        '**/*.d.ts',
+        '**/src/main.ts',
+        '**/src/worker.ts',
+        'tests/**',
+      ],
+      // Baseline recorded by test-hardening on a migrated TEST_DATABASE_URL
+      // (full 33 files / 182 tests): lines 92.2%, statements 90.9%,
+      // functions 96.9%, branches 80.6%. Thresholds sit just below baseline so
+      // regressions fail while normal churn stays green.
+      thresholds: {
+        lines: 90,
+        statements: 89,
+        functions: 95,
+        branches: 78,
+        'packages/ack-core/src/**': { lines: 97, statements: 97 },
+        'applications/*/backend/src/work/**': {
+          lines: 92,
+          statements: 91,
+          functions: 98,
+          branches: 78,
+        },
+        'applications/*/backend/src/policy/**': {
+          lines: 94,
+          statements: 93,
+          functions: 98,
+          branches: 88,
+        },
+        'applications/*/backend/src/messaging/**': {
+          lines: 95,
+          statements: 94,
+          functions: 98,
+          branches: 90,
+        },
+        'applications/*/backend/src/delivery/**': {
+          lines: 84,
+          statements: 81,
+          functions: 91,
+          branches: 69,
+        },
+      },
+    },
   },
 });

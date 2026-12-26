@@ -80,6 +80,18 @@
   - 频道空 PATCH 变为无操作（不写库、不写审计）；Agent 列表增加稳定次序；跨租户状态快照覆盖全部 M2 子表；`.env.example` 补充 `MESSAGE_UNKNOWN_SCHEMA_POLICY`（R2-07 – R2-10）
   - 新增评审记录：`docs/development/m2-review.md`；全量测试 136 → 141 条
 
+### Added — Test hardening (post-M4)
+
+- **覆盖率门禁**：接入 `@vitest/coverage-v8`（`pnpm test:coverage` / `pnpm test:ci`），覆盖 `packages/*/src` 与 `applications/*/{backend,domain,integrations}/src`；全局阈值 lines 90 / statements 89 / functions 95 / branches 78，并为 `ack-core`、`work`、`policy`、`messaging`、`delivery` 设置目录阈值。全量基线：lines 92.32%、statements 91.04%、functions 97.04%、branches 80.73%
+- **防跳过门禁**：`scripts/check-test-results.mjs` 解析 Vitest JSON 报告，存在 skipped 或 failed 即失败；本地部分运行需显式 `ALLOW_SKIPPED_TESTS=1`；`pnpm test:ci` 串联覆盖率与防跳过
+- **Worker 进程级测试**：`tests/integration/worker-process.integration.test.ts` 编译并启动真实 `dist/worker.js`，覆盖 outbox 排空、SIGTERM 优雅退出、双 worker 并发零重复投递
+- **并发强化**：refresh 轮换 10 并发、频道订阅 12 并发、幂等键 12 并发；新增租约启动 10 并发、工作项状态转换 10 并发、决策审批 10 并发（仅 1 成功且审计 1 条）
+- CI `quality` job 增加 PostgreSQL 服务并执行 `pnpm test:ci`；新增 `docs/development/test-hardening.md`，同步 `testing-strategy.md` 与 `milestone-tracker.md`
+
+### Fixed — Test hardening
+
+- **F-01**：`pnpm dev:backend` / `pnpm dev:worker` 以 `tsx` 启动时无法解析 Nest 依赖注入（esbuild 不发射 `emitDecoratorMetadata`）。按 ADR-0001 改为 `tsc -p tsconfig.json && node dist/main.js` / `node dist/worker.js`
+
 ### Added — M4 Durable Work (thin slice)
 
 - **M4-01 WorkItem**

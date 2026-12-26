@@ -8,8 +8,10 @@
 |---|---|---|---|
 | Unit Tests | 各包 `src/**/*.test.ts`、`tests/unit/` | `pnpm test`（含） | 必需 |
 | API Contract Tests | `tests/contract/` | `pnpm test:contract` | 必需 |
-| Module Integration | 各包/后端模块内或 `tests/integration/` | `pnpm test`（无 DB 自动跳过）| 必需（CI migration job 提供 DB） |
-| System Integration | `tests/integration/`（M1+ 扩展） | `pnpm test` | 必需 |
+| Module Integration | 各包/后端模块内或 `tests/integration/` | `pnpm test`（无 DB 自动跳过）| 必需（CI `quality` job 提供 DB） |
+| System Integration | `tests/integration/`（M1+ 扩展，含 worker 真实进程测试） | `pnpm test` / `pnpm test:integration` | 必需 |
+| Coverage Gate | `vitest.config.ts`（v8，后端与包源码范围） | `pnpm test:coverage` | 必需（CI `quality` 通过 `pnpm test:ci` 执行） |
+| Skip Guard | `scripts/check-test-results.mjs`（解析 Vitest JSON 报告） | `pnpm test:ci` | 必需（CI `quality`） |
 | Migration Tests | `scripts/migration-test.mjs` | `pnpm test:migration` | 必需 |
 | E2E Tests | `tests/e2e/`（M2+） | 里程碑内执行 | 里程碑验收 |
 | Reliability Tests | `tests/reliability/`（M3+） | 里程碑内执行 | M8 门禁 |
@@ -28,6 +30,8 @@
 - 禁止以 Agent 自我声明“测试通过”代替命令输出与 CI 证据。
 - 测试必须确定性、可离线复跑；不得依赖外部网络与真实凭证。
 - 每个受保护端点必须有跨项目/跨租户越权用例（M1-04 起）。
+- **完整套件禁止跳过**：`pnpm test:ci` 的 `scripts/check-test-results.mjs` 在任何用例被跳过时失败；本地无数据库的部分运行需显式 `ALLOW_SKIPPED_TESTS=1`（仅警告）。CI 的 `quality` job 必须带 PostgreSQL 跑全量。
+- **覆盖率不得回退**：`vitest.config.ts` 的全局阈值（lines 90 / statements 89 / functions 95 / branches 78）与目录阈值（`ack-core`、`work`、`policy`、`messaging`、`delivery`）随 `pnpm test:coverage` 强制校验；调整阈值需在 `docs/development/test-hardening.md` 记录基线理由。
 
 ## 环境变量
 
@@ -40,6 +44,8 @@
 | `AUTH_LOGIN_MAX_FAILURES` / `AUTH_LOGIN_LOCK_SECONDS` | 登录失败限流阈值与窗口（默认 5 / 900 秒） |
 | `MESSAGE_UNKNOWN_SCHEMA_POLICY` | 未知消息 Schema 策略：默认 `STORE_OPAQUE`；设为 `REJECT` 时拒绝并审计 |
 | `WORKER_POLL_INTERVAL_MS` / `WORKER_ID` | M3 Dispatcher Worker 轮询间隔（默认 1000ms）与工作进程标识 |
+| `ALLOW_SKIPPED_TESTS` | 设为 `1` 时 `scripts/check-test-results.mjs` 仅警告被跳过的用例（本地无数据库的部分运行）；CI 不得设置 |
+| `TEST_RESULTS_FILE` | `scripts/check-test-results.mjs` 读取的 Vitest JSON 报告路径（默认 `test-results/results.json`） |
 
 无 `TEST_DATABASE_URL` 时，`tests/integration`、`tests/contract/m1-api.contract.test.ts`、`tests/contract/m2-api.contract.test.ts`、`tests/contract/m3-api.contract.test.ts` 与 `tests/contract/m4-api.contract.test.ts` 中的数据库用例显示为 skipped，不视为失败；`tests/contract/endpoint-governance.contract.test.ts` 与 `pnpm check:api-docs` 为纯文件校验，始终执行。
 
@@ -97,11 +103,26 @@
 
 | 套件 | 位置 | 覆盖 |
 |---|---|---|
-| Durable Work 集成（3） | `tests/integration/durable-work.integration.test.ts` | 工作项创建/过滤/更新/状态机/空 PATCH/负责人校验/历史审计；单活跃租约、fencing token、续租、所有权、完成/失败/取消、过期惰性结算、Worker 批量过期、5 次尝试历史；会话参与者独立 ACL、facilitator 专属管理、成员重加历史隐藏、专属 conversation 成员保护、关闭后拒绝变更与发消息、会话列表过滤 |
-| Workflow & Decision 集成（2） | `tests/integration/workflow-decisions.integration.test.ts` | 决策请求/过滤/审批/拒绝、Agent 禁止审批（`HUMAN_REQUIRED`）、成员缺权限、请求人自批禁止（`SELF_APPROVAL_FORBIDDEN`）、独立审批人；过期惰性/Worker 批量与审计；事件门与审批门工作流、等待释放创建者租约并允许新执行、批准/拒绝/过期/取消与决策联动、取消幂等与锁序 |
+| Durable Work 集成（4） | `tests/integration/durable-work.integration.test.ts` | 工作项创建/过滤/更新/状态机/空 PATCH/负责人校验/历史审计；单活跃租约、fencing token、续租、所有权、完成/失败/取消、过期惰性结算、Worker 批量过期、5 次尝试历史；会话参与者独立 ACL、facilitator 专属管理、成员重加历史隐藏、专属 conversation 成员保护、关闭后拒绝变更与发消息、会话列表过滤；**10 并发租约启动仅 1 成功、10 并发状态转换仅 1 成功且审计 1 条** |
+| Workflow & Decision 集成（3） | `tests/integration/workflow-decisions.integration.test.ts` | 决策请求/过滤/审批/拒绝、Agent 禁止审批（`HUMAN_REQUIRED`）、成员缺权限、请求人自批禁止（`SELF_APPROVAL_FORBIDDEN`）、独立审批人；过期惰性/Worker 批量与审计；事件门与审批门工作流、等待释放创建者租约并允许新执行、批准/拒绝/过期/取消与决策联动、取消幂等与锁序；**10 并发审批仅 1 成功、`decision.approved` 审计 1 条** |
 | M4 单元（6） | `tests/unit/m4-components.test.ts` | 36 权限/72 角色映射与 M4 映射；人类专属边界（决策审批专属、执行/工作流/会话可 Agent）；WorkflowRegistry 内置定义/重复注册/自定义注册；标识符与 JSON 预算校验 |
 | M4 契约（1） | `tests/contract/m4-api.contract.test.ts` | WorkItem/Execution/Lease/Session/SessionParticipant/WorkflowDefinition/WorkflowInstance/Decision 真实响应、数组、204 与 409 错误信封对照 OpenAPI |
+| Worker 进程级（2） | `tests/integration/worker-process.integration.test.ts` | 编译真实 `dist/worker.js` 后在子进程启动（`tsc` + Node，符合 ADR-0001 的装饰器元数据要求）；验证 outbox 排空与 inbox 落库、SIGTERM 优雅退出（exit 0 + `Delivery worker stopped`）；双 worker 同时轮询同一队列 12 条消息，断言零重复投递、零重试、无残留 `locked_by`、inbox 与 delivery 一一对应 |
 | 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 111 条（4 公开 + 107 受保护，96 条 `crossTenant`）；状态零变更快照新增 7 张 M4 表；夹具新增 M4 资源（工作项、会话+专属会话、执行+租约、工作流、决策） |
 | 迁移门禁 | `scripts/migration-test.mjs` | 35 张表、36/5/72 种子、`messages_immutable` 触发器、5 条迁移记录、幂等重跑 |
 
 > 截至 M4 交付：带 `TEST_DATABASE_URL` 的全量测试为 32 个文件、178 条；`pnpm check` 无数据库时 76 passed / 102 skipped；OpenAPI 111 操作 / 81 path / 84 Schema / 25 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。
+
+## 测试加固明细（M4 后，2026-12-26）
+
+> 记录与前后对比见 `docs/development/test-hardening.md`。
+
+| 项 | 位置 | 门禁与实测 |
+|---|---|---|
+| 覆盖率 | `vitest.config.ts`（`@vitest/coverage-v8`），范围：`packages/*/src` 与 `applications/*/{backend,domain,integrations}/src`；排除测试、`dist`、`main.ts`、`worker.ts` | 全量基线（带 DB，33 文件 / 182 条）：lines **92.32%**（2357/2553）、statements **91.04%**（2441/2681）、functions **97.04%**（592/610）、branches **80.73%**（1362/1687）；阈值 lines 90 / statements 89 / functions 95 / branches 78，另有 `ack-core`、`work`、`policy`、`messaging`、`delivery` 目录阈值 |
+| 防跳过 | `scripts/check-test-results.mjs` + `pnpm test:ci` | 读取 `test-results/results.json`；存在 skipped 或 failed 即失败；本地部分运行需 `ALLOW_SKIPPED_TESTS=1`（仅警告） |
+| 并发强化 | 5 个集成测试文件 | refresh 轮换 10 并发；频道订阅 12 并发；`Idempotency-Key` 12 并发；租约启动 10 并发；工作项状态转换 10 并发；决策审批 10 并发 |
+| Worker 进程级 | `tests/integration/worker-process.integration.test.ts` | 真实 `node dist/worker.js` 子进程；发现并修复 `dev`/`worker` 脚本用 `tsx` 无法解析 Nest DI 的缺陷 |
+| CI 调整 | `.github/workflows/ci.yml` | `quality` job 增加 PostgreSQL service，先迁移再跑 `pnpm test:ci`（全量 + 覆盖率阈值 + 防跳过）；`migration` job 专注 `pnpm test:migration`；`authorization` job 保留集成与跨租户安全专项 |
+
+> 截至测试加固：带 `TEST_DATABASE_URL` 的全量测试为 **33 个文件 / 182 条**；`pnpm check` 无数据库时为 **76 passed / 106 skipped**（16 文件通过、17 文件跳过）。

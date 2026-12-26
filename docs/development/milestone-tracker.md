@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-26
-> **当前分支**：`feat/m4-durable-work`
-> **当前阶段**：M3 已合入 `main` → M4 Durable Work 核心薄切完成（深度评审修复完成；权限模型扩展待人类批准后合入 `main`）
+> **当前分支**：`feat/test-hardening`（基于 `feat/m4-durable-work`；M4 与测试加固均待批准合入 `main`）
+> **当前阶段**：M3 已合入 `main` → M4 Durable Work 核心薄切与深度评审完成 → 测试加固完成（覆盖率 / 防跳过 / worker 进程级 / 并发强化）
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -23,14 +23,15 @@
 | **M2 ACK Collaboration** | Agent Registry、会话、频道/公告、消息/线程 | ✅ | 提交 `7f66333` + `8d7074e`；合入 `main` `2dab08d`；全量 141 条测试 | — |
 | **M2.5 收口** | 审计发现的契约/文档/门禁缺口 | ✅ | 81 操作 `x-ack-*` 元数据 + 端点目录；授权脚本支持多控制器；权限目录/索引/前端文案修正 | — |
 | **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | ✅ | 28 文件 166 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑；合入 `main` `fcb60ff` | 补全项见 §4 |
-| **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | 🟡 | 32 文件 178 条测试；迁移 5 条/35 表；OpenAPI 111 操作；权限模型扩展待批准 | 评审修复完成，等待批准权限扩展并合入 `main` |
+| **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | 🟡 | 33 文件 182 条测试（含加固）；迁移 5 条/35 表；OpenAPI 111 操作；权限模型扩展待批准 | 评审修复完成，等待批准权限扩展并合入 `main` |
+| **测试加固（M4 后）** | 覆盖率门禁、防跳过门禁、worker 进程级测试、10–12 并发强化、修复 dev/worker 启动脚本 | ✅ | 33 文件 182 条；覆盖率 lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%；`pnpm test:ci` 0 skipped；`feat/test-hardening` | 与 M4 一并待合入 `main` |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL | ⬜ | — | 待 M4 后启动 |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性 | ⬜ | 仅 `domain` 常量基线 | — |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-26 M4 实跑）**：`pnpm check` 通过（76 passed / 102 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（35 表、36/5/72 种子、`messages_immutable` 触发器、5 条迁移记录、幂等重跑）；全量测试 `32 files / 178 tests passed`；`pnpm build`、`pnpm check:audit` 通过。
+**全局门禁基线（2026-12-26 M4 + 测试加固实跑）**：`pnpm check` 通过（无 DB：76 passed / 106 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（35 表、36/5/72 种子、`messages_immutable` 触发器、5 条迁移记录、幂等重跑）；全量 `pnpm test:ci` 通过（`33 files / 182 tests passed`，0 skipped；覆盖率 lines 92.32%、statements 91.04%、functions 97.04%、branches 80.73%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm build`、`pnpm check:audit` 通过。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -45,6 +46,8 @@
 | B2 | Idempotency-Key 幂等键 | ✅ | 消息/公告 5 个写接口支持；顺序/并发重放、请求体冲突 409；其余写接口待扩展 |
 | B3 | 公告异步 Fan-out（按 AudienceSnapshot） | ✅ | 请求线程不等待受众；调度时二次校验；撤权主体不产生 Delivery |
 | B4 | Reference Connector CLI 与金色路径 E2E | ✅ | 真实 HTTP 下完成 认证→轮询 Inbox→ack→process→发消息→心跳；CLI 子进程验证；离线缓冲与本地重放由 SDK 单测覆盖 |
+| C1 | M4 Durable Work 核心薄切（WorkItem / Execution-Lease / Session / Workflow-Decision） | ✅ | 111 操作、35 表、36/5/72；深度评审 R4-01–R4-06 修复；M4 集成 7 / 契约 1 / 单元 6 |
+| C2 | 测试加固（覆盖率、防跳过、worker 进程级、并发强化） | ✅ | `pnpm test:ci`：33 文件 182 条、0 skipped、覆盖率达标；修复 F-01 `dev`/`worker` 启动脚本；详见 `docs/development/test-hardening.md` |
 
 ## 3. M0–M2 已完成清单（验收留痕）
 
@@ -125,7 +128,7 @@
 | D-01 | M4 Collaboration Session 与消息的关联方式 | 已采用默认方案：Session 绑定专属 GROUP Conversation，参与者即会话成员；不修改 `messages` 表结构 | ✅ 已落地 |
 | D-02 | Schema 命名/版本约定差异（AGENTS §6 `relayforge.<domain>.<thing>.vN` vs 信封 `schema + schemaVersion`） | 信封 canonical 标识采用 `schema + schemaVersion`；内置 `ack.*`；M6 前以 ADR 明确 `.vN` 与 `schemaVersion` 映射 | ⛔ 待确认（进入 M6 前） |
 | D-03 | 前端最小控制台排期 | 建议 M4 后立即启动最小控制台（项目/工作项/协作房间/审批/审计），不等待 M8 | ⛔ 待确认 |
-| D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已在 `feat/m4-durable-work` 实现并通过 178 条测试；按 AGENTS.md §9 需老汪批准权限扩展后才能合入 `main` | ⛔ 待批准合并 |
+| D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已在 `feat/m4-durable-work` 实现并通过全量 182 条测试（含 `feat/test-hardening`）；按 AGENTS.md §9 需老汪批准权限扩展后才能合入 `main` | ⛔ 待批准合并 |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -144,3 +147,4 @@
 | 2026-12-26 | 创建推进表；M0–M2 标注完成；启动 M2.5 收口与 M3 薄切 | 本分支 |
 | 2026-12-26 | M2.5 A1–A4 完成；M3 核心薄切完成（Outbox/Delivery/Inbox/幂等/Fan-out/Connector/CLI），166 条测试通过；随后完成 M3 深度评审修复（租约栅栏/幂等重放/过期键）并合入 main | 本分支 |
 | 2026-12-26 | M4 Durable Work 核心薄切完成（WorkItem、Execution/Lease/Fencing、Session、Workflow/Decision）；深度评审修复 R4-01–R4-06；178 条测试通过；权限模型扩展提案待批准后合入 main | `feat/m4-durable-work` |
+| 2026-12-26 | 测试加固完成：覆盖率门禁（lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%）、防跳过门禁、worker 真实进程测试、10–12 并发强化；修复 F-01（`dev`/`worker` 的 `tsx` 启动无法解析 Nest DI，改为 tsc 构建后 node 运行）；182 条测试 0 skipped | `feat/test-hardening` |
