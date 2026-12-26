@@ -6,8 +6,8 @@
   "license": "Apache-2.0",
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.json",
-    "dev": "tsx watch src/main.ts",
-    "worker": "tsx src/worker.ts",
+    "dev": "tsc -p tsconfig.json && node dist/main.js",
+    "worker": "tsc -p tsconfig.json && node dist/worker.js",
     "start:worker": "node dist/worker.js",
     "start": "node dist/main.js",
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
