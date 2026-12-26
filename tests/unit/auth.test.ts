@@ -20,6 +20,14 @@ describe('auth config (ADR-0007 fail-fast)', () => {
     expect(() => loadAuthConfig({})).toThrow(/AUTH_JWT_SECRET/);
     expect(() => loadAuthConfig({ AUTH_JWT_SECRET: 'too-short' })).toThrow(/AUTH_JWT_SECRET/);
     expect(() => loadAuthConfig({ AUTH_JWT_SECRET: 'x'.repeat(31) })).toThrow(/AUTH_JWT_SECRET/);
+    expect(() =>
+      loadAuthConfig({
+        AUTH_JWT_SECRET: 'replace-with-at-least-32-characters-of-random-secret',
+      }),
+    ).toThrow(/placeholder/);
+    expect(() => loadAuthConfig({ AUTH_JWT_SECRET: `change-me-${'x'.repeat(32)}` })).toThrow(
+      /placeholder/,
+    );
   });
 
   it('uses documented TTL and throttle defaults and parses overrides', () => {
@@ -265,6 +273,23 @@ describe('FailureTracker', () => {
     expect(tracker.isLocked('a@example.test')).toBe(false);
     tracker.recordFailure('a@example.test');
     expect(tracker.isLocked('a@example.test')).toBe(false);
+  });
+
+  it('bounds tracked keys under key spraying by evicting the oldest entry', () => {
+    const now = 1_000;
+    const tracker = new FailureTracker({
+      maxFailures: 2,
+      lockSeconds: 60,
+      now: () => now,
+      maxKeys: 2,
+    });
+    tracker.recordFailure('a@example.test');
+    tracker.recordFailure('b@example.test');
+    tracker.recordFailure('c@example.test');
+    expect(tracker.isLocked('a@example.test')).toBe(false);
+    tracker.recordFailure('b@example.test');
+    expect(tracker.isLocked('b@example.test')).toBe(true);
+    expect(tracker.isLocked('c@example.test')).toBe(false);
   });
 
   it('drops failures that fall outside the lock window when recording new ones', () => {

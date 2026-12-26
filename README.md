@@ -97,6 +97,7 @@ examples/    示例（后续里程碑补充）
 - 测试策略：`docs/development/testing-strategy.md`
 - 迁移策略：`docs/development/migration-policy.md`
 - M1 实施记录：`docs/development/m1-implementation-record.md`
+- M1 评审记录：`docs/development/m1-review.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

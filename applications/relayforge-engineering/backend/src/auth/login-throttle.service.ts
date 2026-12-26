@@ -4,7 +4,11 @@ export interface LoginThrottleOptions {
   maxFailures: number;
   lockSeconds: number;
   now: () => number;
+  /** Upper bound on tracked keys; expired entries are swept before evicting. */
+  maxKeys?: number;
 }
+
+const DEFAULT_MAX_KEYS = 10_000;
 
 function envPositiveInt(value: string | undefined, fallback: number): number {
   if (!value) return fallback;
@@ -22,11 +26,13 @@ export class FailureTracker {
   private readonly maxFailures: number;
   private readonly lockSeconds: number;
   private readonly now: () => number;
+  private readonly maxKeys: number;
 
   constructor(options: LoginThrottleOptions) {
     this.maxFailures = options.maxFailures;
     this.lockSeconds = options.lockSeconds;
     this.now = options.now;
+    this.maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
   }
 
   private recent(key: string): number[] {
@@ -37,13 +43,33 @@ export class FailureTracker {
     return list;
   }
 
+  /** Drops keys whose failures have all aged out; bounds memory under key spraying. */
+  private sweep(now: number): void {
+    const cutoff = now - this.lockSeconds * 1000;
+    for (const [key, timestamps] of this.failures) {
+      if (!timestamps.some((timestamp) => timestamp > cutoff)) {
+        this.failures.delete(key);
+      }
+    }
+  }
+
   isLocked(key: string): boolean {
     return this.recent(key).length >= this.maxFailures;
   }
 
   recordFailure(key: string): void {
+    const now = this.now();
+    if (!this.failures.has(key) && this.failures.size >= this.maxKeys) {
+      this.sweep(now);
+      // If the map is still full (many live keys), evict the oldest tracked key.
+      while (this.failures.size >= this.maxKeys) {
+        const oldest = this.failures.keys().next();
+        if (oldest.done) break;
+        this.failures.delete(oldest.value);
+      }
+    }
     const list = this.recent(key);
-    list.push(this.now());
+    list.push(now);
     this.failures.set(key, list);
   }
 

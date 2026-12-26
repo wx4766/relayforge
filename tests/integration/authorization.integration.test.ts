@@ -795,4 +795,349 @@ describe.skipIf(!testDatabaseUrl)('M1-03 membership / RBAC / ACL enforcement', (
       .expect(400);
     expect(invalidQuery.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('applies team-level ACLs consistently to listings, reads and management operations', async () => {
+    const projectPath = `/api/v1/projects/${tenant.projectId}`;
+    const teamsPath = `${projectPath}/teams`;
+    const teamPath = `${teamsPath}/${tenant.teamId}`;
+    const aclPath = `${projectPath}/acl`;
+
+    // Any entry for ack.team.read restricts the team: without an explicit ALLOW
+    // nobody sees it in listings, reads or member listings — including admins.
+    await api(app)
+      .put(aclPath)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.member.principalId,
+        permission: 'ack.team.read',
+        effect: 'DENY',
+      })
+      .expect(200);
+
+    const memberList = await api(app).get(teamsPath).set(bearer(tenant.member.token)).expect(200);
+    expect(memberList.body.map((team: { id: string }) => team.id)).not.toContain(tenant.teamId);
+    const adminList = await api(app).get(teamsPath).set(bearer(tenant.admin.token)).expect(200);
+    expect(adminList.body.map((team: { id: string }) => team.id)).not.toContain(tenant.teamId);
+
+    const memberTeamMembers = await api(app)
+      .get(`${teamPath}/members`)
+      .set('x-request-id', 'req-authz-team-acl-members')
+      .set(bearer(tenant.member.token))
+      .expect(403);
+    expect(memberTeamMembers.body.error.code).toBe('FORBIDDEN');
+    expect((await deniedEvent('req-authz-team-acl-members'))?.metadata).toMatchObject({
+      permission: 'ack.team.read',
+      reason: 'ACL_DENIED',
+    });
+
+    // Explicit ALLOW restores visibility for that principal only.
+    await api(app)
+      .put(aclPath)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.admin.principalId,
+        permission: 'ack.team.read',
+        effect: 'ALLOW',
+      })
+      .expect(200);
+    const adminVisible = await api(app).get(teamsPath).set(bearer(tenant.admin.token)).expect(200);
+    expect(adminVisible.body.map((team: { id: string }) => team.id)).toContain(tenant.teamId);
+    const memberStillHidden = await api(app)
+      .get(teamsPath)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(memberStillHidden.body.map((team: { id: string }) => team.id)).not.toContain(
+      tenant.teamId,
+    );
+
+    // Management is gated by the same team ACL: DENY beats the fixture ALLOW.
+    await api(app)
+      .put(aclPath)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.admin.principalId,
+        permission: 'ack.team.manage',
+        effect: 'DENY',
+      })
+      .expect(200);
+
+    const deniedCalls: {
+      method: 'patch' | 'post' | 'delete';
+      path: string;
+      body?: Record<string, unknown>;
+      requestId: string;
+    }[] = [
+      {
+        method: 'patch',
+        path: teamPath,
+        body: { name: 'ACL Blocked' },
+        requestId: 'req-authz-team-acl-update',
+      },
+      {
+        method: 'post',
+        path: `${teamPath}/disable`,
+        requestId: 'req-authz-team-acl-disable',
+      },
+      {
+        method: 'post',
+        path: `${teamPath}/members`,
+        body: { principalId: tenant.member.principalId },
+        requestId: 'req-authz-team-acl-add-member',
+      },
+      {
+        method: 'delete',
+        path: `${teamPath}/members/${tenant.member.principalId}`,
+        requestId: 'req-authz-team-acl-remove-member',
+      },
+    ];
+    for (const call of deniedCalls) {
+      const request = api(app)
+        [call.method](call.path)
+        .set('x-request-id', call.requestId)
+        .set(bearer(tenant.admin.token));
+      const response = await (call.body ? request.send(call.body) : request);
+      expect(response.status, call.requestId).toBe(403);
+      expect(response.body.error.code).toBe('FORBIDDEN');
+      expect((await deniedEvent(call.requestId))?.metadata, call.requestId).toMatchObject({
+        permission: 'ack.team.manage',
+        reason: 'ACL_DENIED',
+      });
+    }
+
+    const team = await prisma.team.findUniqueOrThrow({ where: { id: tenant.teamId } });
+    expect(team.status).toBe('ACTIVE');
+    expect(team.name).toBe('Core Team');
+    expect(
+      await prisma.teamMembership.count({
+        where: { teamId: tenant.teamId, principalId: tenant.member.principalId },
+      }),
+    ).toBe(0);
+  });
+
+  it('does not let disabled principals satisfy last-admin protection and revokes their grants', async () => {
+    const orgPath = `/api/v1/organizations/${tenant.organizationId}`;
+    const projectPath = `/api/v1/projects/${tenant.projectId}`;
+
+    // Give the member admin roles plus a team seat and a team ACL grant.
+    await api(app)
+      .post(`${projectPath}/teams/${tenant.teamId}/members`)
+      .set(bearer(tenant.admin.token))
+      .send({ principalId: tenant.member.principalId })
+      .expect(201);
+    await api(app)
+      .put(`${projectPath}/acl`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.member.principalId,
+        permission: 'ack.team.read',
+        effect: 'ALLOW',
+      })
+      .expect(200);
+    await api(app)
+      .patch(`${orgPath}/members/${tenant.member.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ roleKey: 'ORG_ADMIN' })
+      .expect(200);
+    await api(app)
+      .patch(`${projectPath}/members/${tenant.member.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ roleKey: 'PROJECT_ADMIN' })
+      .expect(200);
+
+    const disabled = await api(app)
+      .post(`/api/v1/principals/${tenant.member.principalId}/disable`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(disabled.body.status).toBe('DISABLED');
+
+    // Memberships, team seats and ACL grants were revoked with the identity.
+    const orgMembership = await prisma.organizationMembership.findUniqueOrThrow({
+      where: {
+        organizationId_principalId: {
+          organizationId: tenant.organizationId,
+          principalId: tenant.member.principalId,
+        },
+      },
+    });
+    expect(orgMembership.status).toBe('REVOKED');
+    const projectMembership = await prisma.projectMembership.findUniqueOrThrow({
+      where: {
+        projectId_principalId: {
+          projectId: tenant.projectId,
+          principalId: tenant.member.principalId,
+        },
+      },
+    });
+    expect(projectMembership.status).toBe('REVOKED');
+    expect(
+      await prisma.teamMembership.count({ where: { principalId: tenant.member.principalId } }),
+    ).toBe(0);
+    expect(
+      await prisma.resourceAcl.count({ where: { principalId: tenant.member.principalId } }),
+    ).toBe(0);
+
+    const principals = await api(app)
+      .get(`${orgPath}/principals`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(principals.body.map((p: { id: string }) => p.id)).not.toContain(
+      tenant.member.principalId,
+    );
+
+    // The disabled admin no longer counts, so the active admin is the last one.
+    const demoteOrg = await api(app)
+      .patch(`${orgPath}/members/${tenant.admin.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ roleKey: 'ORG_MEMBER' })
+      .expect(409);
+    expect(demoteOrg.body.error.code).toBe('CONFLICT');
+    const demoteProject = await api(app)
+      .patch(`${projectPath}/members/${tenant.admin.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ roleKey: 'PROJECT_MEMBER' })
+      .expect(409);
+    expect(demoteProject.body.error.code).toBe('CONFLICT');
+  });
+
+  it('cascades membership removal to team seats and ACL grants without restoring them on re-join', async () => {
+    const orgPath = `/api/v1/organizations/${tenant.organizationId}`;
+    const projectPath = `/api/v1/projects/${tenant.projectId}`;
+    const teamsPath = `${projectPath}/teams`;
+
+    // Viewer: project member with a team seat and an explicit ACL grant.
+    await api(app)
+      .post(`${teamsPath}/${tenant.teamId}/members`)
+      .set(bearer(tenant.admin.token))
+      .send({ principalId: tenant.viewer.principalId })
+      .expect(201);
+    await api(app)
+      .put(`${projectPath}/acl`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.viewer.principalId,
+        permission: 'ack.team.read',
+        effect: 'ALLOW',
+      })
+      .expect(200);
+
+    const removed = await api(app)
+      .delete(`${orgPath}/members/${tenant.viewer.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(removed.body.status).toBe('REVOKED');
+
+    const projectMembership = await prisma.projectMembership.findUniqueOrThrow({
+      where: {
+        projectId_principalId: {
+          projectId: tenant.projectId,
+          principalId: tenant.viewer.principalId,
+        },
+      },
+    });
+    expect(projectMembership.status).toBe('REVOKED');
+    expect(
+      await prisma.teamMembership.count({ where: { principalId: tenant.viewer.principalId } }),
+    ).toBe(0);
+    expect(
+      await prisma.resourceAcl.count({
+        where: { projectId: tenant.projectId, principalId: tenant.viewer.principalId },
+      }),
+    ).toBe(0);
+    const revokeEvent = await prisma.auditEvent.findFirst({
+      where: {
+        action: AUDIT_ACTIONS.ORGANIZATION_MEMBERSHIP_REVOKED,
+        organizationId: tenant.organizationId,
+        resourceId: tenant.viewer.principalId,
+      },
+    });
+    expect(revokeEvent?.metadata).toMatchObject({ revokedProjectMemberships: 1 });
+
+    // Re-joining the organization must not silently restore project access.
+    await api(app)
+      .post(`${orgPath}/members`)
+      .set(bearer(tenant.admin.token))
+      .send({ principalId: tenant.viewer.principalId, roleKey: 'ORG_MEMBER' })
+      .expect(201);
+    const projectAfterRejoin = await api(app)
+      .get(projectPath)
+      .set('x-request-id', 'req-authz-rejoin-project')
+      .set(bearer(tenant.viewer.token))
+      .expect(403);
+    expect(projectAfterRejoin.body.error.code).toBe('FORBIDDEN');
+    expect((await deniedEvent('req-authz-rejoin-project'))?.metadata).toMatchObject({
+      reason: 'PROJECT_MEMBERSHIP_MISSING',
+    });
+
+    // Project-level removal also clears ACL grants for that principal.
+    await api(app)
+      .put(`${projectPath}/acl`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'team',
+        resourceId: tenant.teamId,
+        principalId: tenant.member.principalId,
+        permission: 'ack.team.read',
+        effect: 'ALLOW',
+      })
+      .expect(200);
+    expect(
+      await prisma.resourceAcl.count({
+        where: { projectId: tenant.projectId, principalId: tenant.member.principalId },
+      }),
+    ).toBe(1);
+    await api(app)
+      .delete(`${projectPath}/members/${tenant.member.principalId}`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(
+      await prisma.resourceAcl.count({
+        where: { projectId: tenant.projectId, principalId: tenant.member.principalId },
+      }),
+    ).toBe(0);
+  });
+
+  it('returns precise denial reasons on principal management endpoints', async () => {
+    const memberRotate = await api(app)
+      .post(`/api/v1/principals/${tenant.agent.principalId}/credential-rotations`)
+      .set('x-request-id', 'req-authz-member-rotate-agent')
+      .set(bearer(tenant.member.token))
+      .expect(403);
+    expect(memberRotate.body.error.code).toBe('FORBIDDEN');
+    expect((await deniedEvent('req-authz-member-rotate-agent'))?.metadata).toMatchObject({
+      permission: 'ack.principal.manage',
+      reason: 'ROLE_PERMISSION_MISSING',
+    });
+
+    const agentRotate = await api(app)
+      .post(`/api/v1/principals/${tenant.agent.principalId}/credential-rotations`)
+      .set('x-request-id', 'req-authz-agent-rotate-agent')
+      .set(bearer(tenant.agent.token))
+      .expect(403);
+    expect(agentRotate.body.error.code).toBe('FORBIDDEN');
+    expect((await deniedEvent('req-authz-agent-rotate-agent'))?.metadata).toMatchObject({
+      permission: 'ack.principal.manage',
+      reason: 'HUMAN_REQUIRED',
+    });
+
+    const memberDisable = await api(app)
+      .post(`/api/v1/principals/${tenant.agent.principalId}/disable`)
+      .set('x-request-id', 'req-authz-member-disable-agent')
+      .set(bearer(tenant.member.token))
+      .expect(403);
+    expect(memberDisable.body.error.code).toBe('FORBIDDEN');
+    expect((await deniedEvent('req-authz-member-disable-agent'))?.metadata).toMatchObject({
+      permission: 'ack.principal.manage',
+      reason: 'ROLE_PERMISSION_MISSING',
+    });
+  });
 });

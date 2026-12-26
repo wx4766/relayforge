@@ -286,7 +286,14 @@ export class ProjectsService {
 
   private async guardLastProjectAdmin(projectId: string): Promise<void> {
     const adminCount = await this.prisma.projectMembership.count({
-      where: { projectId, roleKey: SYSTEM_ROLES.PROJECT_ADMIN, status: 'ACTIVE' },
+      where: {
+        projectId,
+        roleKey: SYSTEM_ROLES.PROJECT_ADMIN,
+        status: 'ACTIVE',
+        // A disabled principal cannot administer the project; do not let such
+        // a stale membership satisfy the last-admin guard.
+        principal: { status: 'ACTIVE' },
+      },
     });
     if (adminCount <= 1) {
       throw apiError(
@@ -370,6 +377,9 @@ export class ProjectsService {
         include: { principal: true },
       });
       await tx.teamMembership.deleteMany({ where: { projectId, principalId } });
+      // Revoke project-scoped resource grants so a later re-addition does not
+      // resurrect ACL entries the admin never intended to restore.
+      await tx.resourceAcl.deleteMany({ where: { projectId, principalId } });
       return revoked;
     });
     await this.audit.record({

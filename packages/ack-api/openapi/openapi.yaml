@@ -120,7 +120,7 @@ paths:
   /auth/logout:
     post:
       operationId: logout
-      summary: Revoke the refresh token and invalidate outstanding access tokens
+      summary: Sign the principal out, revoking all refresh tokens and outstanding access tokens
       tags:
         - auth
       requestBody:
@@ -131,7 +131,7 @@ paths:
               $ref: '#/components/schemas/LogoutRequest'
       responses:
         '204':
-          description: Logged out; access tokens for the principal are invalidated
+          description: Principal-wide logout; every refresh token is revoked and outstanding access tokens are rejected
         '400':
           description: Validation error (unified envelope)
           content:

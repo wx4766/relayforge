@@ -153,20 +153,7 @@ export class AuthService {
     // A rotated token presented again indicates replay: revoke every session
     // of that principal and invalidate outstanding access tokens.
     if (credential.status === 'ROTATED') {
-      await this.prisma.$transaction(async (tx) => {
-        await this.credentials.revokeCredentials(tx, credential.principalId, {
-          types: ['REFRESH_TOKEN'],
-          reason: 'reuse_detected',
-        });
-        await this.credentials.bumpTokenVersion(tx, credential.principalId);
-      });
-      await this.audit.record({
-        action: AUDIT_ACTIONS.AUTH_REFRESH_REUSE_DETECTED,
-        outcome: 'DENIED',
-        actorPrincipalId: credential.principalId,
-        requestId: ctx.requestId,
-        metadata: { credentialId: credential.id },
-      });
+      await this.handleRefreshReuse(credential.principalId, credential.id, ctx);
       throw apiError(HttpStatus.UNAUTHORIZED, ERROR_CODES.UNAUTHORIZED, 'Invalid refresh token');
     }
 
@@ -210,9 +197,12 @@ export class AuthService {
       throw apiError(HttpStatus.UNAUTHORIZED, ERROR_CODES.UNAUTHORIZED, 'Invalid refresh token');
     }
 
+    // Consume the presented token atomically: only one concurrent request can
+    // move it from ACTIVE to ROTATED. A loser is treated exactly like replay of
+    // a rotated token so parallel reuse cannot mint extra refresh tokens.
     const newRefresh = await this.prisma.$transaction(async (tx) => {
-      await tx.credential.update({
-        where: { id: credential.id },
+      const claimed = await tx.credential.updateMany({
+        where: { id: credential.id, status: 'ACTIVE' },
         data: {
           status: 'ROTATED',
           revokedAt: new Date(),
@@ -220,12 +210,17 @@ export class AuthService {
           lastUsedAt: new Date(),
         },
       });
+      if (claimed.count !== 1) return null;
       return this.credentials.issueRefreshToken(
         tx,
         principal.id,
         this.config.refreshTokenTtlSeconds,
       );
     });
+    if (!newRefresh) {
+      await this.handleRefreshReuse(principal.id, credential.id, ctx);
+      throw apiError(HttpStatus.UNAUTHORIZED, ERROR_CODES.UNAUTHORIZED, 'Invalid refresh token');
+    }
     const access = await this.tokens.signAccessToken({
       principalId: principal.id,
       kind: principal.kind,
@@ -250,20 +245,41 @@ export class AuthService {
     };
   }
 
-  async logout(actor: AuthenticatedPrincipal, dto: LogoutDto, ctx: RequestContext): Promise<void> {
+  /**
+   * Handles refresh-token replay (sequential or concurrent): revoke every
+   * refresh token of the principal and bump tokenVersion so outstanding access
+   * tokens are rejected on the next request.
+   */
+  private async handleRefreshReuse(
+    principalId: string,
+    credentialId: string,
+    ctx: RequestContext,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      if (dto.refreshToken) {
-        const hash = this.credentials.sha256(dto.refreshToken);
-        await tx.credential.updateMany({
-          where: {
-            principalId: actor.principalId,
-            type: 'REFRESH_TOKEN',
-            status: 'ACTIVE',
-            secretHash: hash,
-          },
-          data: { status: 'REVOKED', revokedAt: new Date(), revokedReason: 'logout' },
-        });
-      }
+      await this.credentials.revokeCredentials(tx, principalId, {
+        types: ['REFRESH_TOKEN'],
+        reason: 'reuse_detected',
+      });
+      await this.credentials.bumpTokenVersion(tx, principalId);
+    });
+    await this.audit.record({
+      action: AUDIT_ACTIONS.AUTH_REFRESH_REUSE_DETECTED,
+      outcome: 'DENIED',
+      actorPrincipalId: principalId,
+      requestId: ctx.requestId,
+      metadata: { credentialId },
+    });
+  }
+
+  async logout(actor: AuthenticatedPrincipal, _dto: LogoutDto, ctx: RequestContext): Promise<void> {
+    // There is no per-session identifier in the access token, so logout is
+    // principal-wide: revoke every refresh token and bump tokenVersion so all
+    // outstanding access tokens and refresh tokens stop working immediately.
+    await this.prisma.$transaction(async (tx) => {
+      await this.credentials.revokeCredentials(tx, actor.principalId, {
+        types: ['REFRESH_TOKEN'],
+        reason: 'logout',
+      });
       await this.credentials.bumpTokenVersion(tx, actor.principalId);
     });
     await this.audit.record({

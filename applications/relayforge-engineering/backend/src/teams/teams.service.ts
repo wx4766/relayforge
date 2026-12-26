@@ -99,7 +99,16 @@ export class TeamsService {
       where: { projectId },
       orderBy: { createdAt: 'asc' },
     });
-    return teams.map(toTeam);
+    // Team-scoped `ack.team.read` ACL entries restrict individual teams; filter
+    // them out of the collection exactly as the single-team endpoint denies them.
+    const visibleIds = await this.policy.filterAllowedResources(
+      projectId,
+      'team',
+      teams.map((team) => team.id),
+      PERMISSIONS.TEAM_READ,
+      actor.principalId,
+    );
+    return teams.filter((team) => visibleIds.has(team.id)).map(toTeam);
   }
 
   async get(
@@ -170,7 +179,9 @@ export class TeamsService {
     teamId: string,
     ctx: RequestContext,
   ): Promise<TeamView> {
-    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx);
+    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx, {
+      resource: { type: 'team', id: teamId },
+    });
     const team = await this.requireTeamInProject(
       actor,
       scope,
@@ -202,7 +213,9 @@ export class TeamsService {
     teamId: string,
     ctx: RequestContext,
   ): Promise<TeamMemberView[]> {
-    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_READ, ctx);
+    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_READ, ctx, {
+      resource: { type: 'team', id: teamId },
+    });
     await this.requireTeamInProject(actor, scope, teamId, PERMISSIONS.TEAM_READ, ctx);
     const memberships = await this.prisma.teamMembership.findMany({
       where: { teamId, projectId },
@@ -219,7 +232,9 @@ export class TeamsService {
     dto: AddTeamMemberDto,
     ctx: RequestContext,
   ): Promise<TeamMemberView> {
-    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx);
+    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx, {
+      resource: { type: 'team', id: teamId },
+    });
     const team = await this.requireTeamInProject(
       actor,
       scope,
@@ -295,7 +310,9 @@ export class TeamsService {
     principalId: string,
     ctx: RequestContext,
   ): Promise<void> {
-    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx);
+    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.TEAM_MANAGE, ctx, {
+      resource: { type: 'team', id: teamId },
+    });
     await this.requireTeamInProject(actor, scope, teamId, PERMISSIONS.TEAM_MANAGE, ctx);
     const membership = await this.prisma.teamMembership.findUnique({
       where: { teamId_principalId: { teamId, principalId } },

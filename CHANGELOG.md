@@ -32,6 +32,19 @@
   - 集成测试：认证 17 条、工作区 9 条、授权 9 条；单元测试覆盖 ACL 评估、令牌、密码策略与限流窗口
   - 本地 `.env` 自动加载（`src/env.ts`）；`.env.example` 增加 `AUTH_*` 变量
 
+### Fixed / Security — M1 review
+
+  - 团队级 `ack.team.read` / `ack.team.manage` 资源 ACL 现覆盖禁用、成员列表与增删，并过滤 `GET /teams` 受限团队（R-01）
+  - 刷新令牌轮换改为事务内条件更新，并发重放与顺序重放同样触发全家撤销与 `tokenVersion++`（R-02）
+  - 最后管理员保护只统计活跃主体；禁用主体在同一事务撤销组织/项目成员关系、团队席位与 ACL，并保护其作为最后管理员的活跃组织/项目（R-03）
+  - 登出改为主体级：撤销该主体全部刷新令牌并失效全部访问令牌；OpenAPI 描述同步（R-04）
+  - Principal 管理接口区分 `ORGANIZATION_MEMBERSHIP_MISSING` / `ROLE_PERMISSION_MISSING` / `HUMAN_REQUIRED`，审计作用域不再写入目标组织（R-05）
+  - 移除组织/项目成员级联撤销项目成员关系、团队席位与 ACL，重新加入不会恢复旧权限（R-06）
+  - ACL 写入改为自然键原子 `upsert`；可 ACL 控制权限集合改为复用 `ack-core` 定义（R-07、R-08）
+  - `AUTH_JWT_SECRET` 拒绝示例占位值；登录限流跟踪 key 数设置上限（R-09、R-10）
+  - 授权清单脚本补充 `permission` 字段校验；跨租户快照纳入 `team_memberships`；修正实施记录中的多组织规则描述（R-11、R-13、R-12）
+  - 新增评审记录：`docs/development/m1-review.md`
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

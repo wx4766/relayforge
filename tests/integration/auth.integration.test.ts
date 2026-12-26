@@ -147,6 +147,55 @@ describe.skipIf(!testDatabaseUrl)('M1-01 identity & authentication', () => {
     await api(app).get('/api/v1/principals/me').set(bearer(refreshed.body.accessToken)).expect(401);
   });
 
+  it('rejects concurrent replay of one refresh token and revokes the session family', async () => {
+    const login = await loginHuman(app, ADMIN_EMAIL);
+    const [first, second] = await Promise.all([
+      api(app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken }),
+      api(app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken }),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 401]);
+    const success = first.status === 200 ? first : second;
+
+    // The loser is treated as reuse: the winner token is revoked as well.
+    await api(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: success.body.refreshToken })
+      .expect(401);
+    await api(app).get('/api/v1/principals/me').set(bearer(success.body.accessToken)).expect(401);
+
+    const reuseAudit = await prisma.auditEvent.findFirst({
+      where: {
+        action: AUDIT_ACTIONS.AUTH_REFRESH_REUSE_DETECTED,
+        actorPrincipalId: login.principalId,
+      },
+    });
+    expect(reuseAudit?.outcome).toBe('DENIED');
+    const activeRefreshTokens = await prisma.credential.count({
+      where: { principalId: login.principalId, type: 'REFRESH_TOKEN', status: 'ACTIVE' },
+    });
+    expect(activeRefreshTokens).toBe(0);
+  });
+
+  it('revokes refresh tokens from every session of the principal on logout', async () => {
+    const first = await loginHuman(app, ADMIN_EMAIL);
+    const second = await loginHuman(app, ADMIN_EMAIL);
+    await api(app)
+      .post('/api/v1/auth/logout')
+      .set(bearer(first.accessToken))
+      .send({ refreshToken: first.refreshToken })
+      .expect(204);
+
+    await api(app).get('/api/v1/principals/me').set(bearer(second.accessToken)).expect(401);
+    await api(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: second.refreshToken })
+      .expect(401);
+    const activeRefreshTokens = await prisma.credential.count({
+      where: { principalId: first.principalId, type: 'REFRESH_TOKEN', status: 'ACTIVE' },
+    });
+    expect(activeRefreshTokens).toBe(0);
+  });
+
   it('rejects expired, tampered and malformed access tokens', async () => {
     const login = await loginHuman(app, ADMIN_EMAIL);
     const [header, payload, signature] = login.accessToken.split('.');

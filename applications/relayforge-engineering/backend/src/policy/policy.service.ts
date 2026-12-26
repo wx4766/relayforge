@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  ACL_CONTROLLABLE_PERMISSIONS,
   AUDIT_ACTIONS,
   HUMAN_ONLY_PERMISSIONS,
   type AuthorizationDenyReason,
@@ -57,6 +58,7 @@ export interface OutOfScopeInput {
 }
 
 const HUMAN_ONLY = new Set<string>(HUMAN_ONLY_PERMISSIONS);
+const ACL_CONTROLLABLE = new Set<string>(ACL_CONTROLLABLE_PERMISSIONS);
 
 /**
  * Central server-side policy decision point (ADR-0008).
@@ -327,12 +329,49 @@ export class PolicyService {
   }
 
   private isAclControllable(permission: string): boolean {
-    return (
-      permission === 'ack.project.read' ||
-      permission === 'ack.project.update' ||
-      permission === 'ack.team.read' ||
-      permission === 'ack.team.manage'
-    );
+    return ACL_CONTROLLABLE.has(permission);
+  }
+
+  /**
+   * Batch ACL filter for collection endpoints: given candidate resource ids of
+   * one type inside a project, returns the subset the principal may access for
+   * `permission` after applying the same `evaluateAcl` semantics as single
+   * resource checks (restricted when any entry exists, explicit ALLOW needed,
+   * DENY wins, unrestricted when no entries exist).
+   */
+  async filterAllowedResources(
+    projectId: string,
+    resourceType: string,
+    resourceIds: readonly string[],
+    permission: string,
+    principalId: string,
+  ): Promise<Set<string>> {
+    if (resourceIds.length === 0) return new Set();
+    if (!this.isAclControllable(permission)) return new Set(resourceIds);
+    const entries = await this.prisma.resourceAcl.findMany({
+      where: {
+        projectId,
+        resourceType,
+        resourceId: { in: [...resourceIds] },
+        permissionKey: permission,
+      },
+      select: { resourceId: true, principalId: true, permissionKey: true, effect: true },
+    });
+    const byResource = new Map<
+      string,
+      { principalId: string; permissionKey: string; effect: 'ALLOW' | 'DENY' }[]
+    >();
+    for (const entry of entries) {
+      const bucket = byResource.get(entry.resourceId) ?? [];
+      bucket.push(entry);
+      byResource.set(entry.resourceId, bucket);
+    }
+    const allowed = new Set<string>();
+    for (const resourceId of resourceIds) {
+      const decision = evaluateAcl(byResource.get(resourceId) ?? [], principalId, permission);
+      if (decision.allowed) allowed.add(resourceId);
+    }
+    return allowed;
   }
 
   /**

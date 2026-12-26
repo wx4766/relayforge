@@ -110,31 +110,29 @@ export class AclService {
       );
     }
 
-    const existing = await this.prisma.resourceAcl.findFirst({
+    // Atomic upsert on the natural key so concurrent identical grants cannot
+    // race into a unique-constraint conflict.
+    const entry = await this.prisma.resourceAcl.upsert({
       where: {
+        projectId_resourceType_resourceId_principalId_permissionKey: {
+          projectId,
+          resourceType: dto.resourceType,
+          resourceId: dto.resourceId,
+          principalId: dto.principalId,
+          permissionKey: dto.permission,
+        },
+      },
+      create: {
         projectId,
         resourceType: dto.resourceType,
         resourceId: dto.resourceId,
         principalId: dto.principalId,
         permissionKey: dto.permission,
+        effect: dto.effect,
+        createdByPrincipalId: actor.principalId,
       },
+      update: { effect: dto.effect },
     });
-    const entry = existing
-      ? await this.prisma.resourceAcl.update({
-          where: { id: existing.id },
-          data: { effect: dto.effect },
-        })
-      : await this.prisma.resourceAcl.create({
-          data: {
-            projectId,
-            resourceType: dto.resourceType,
-            resourceId: dto.resourceId,
-            principalId: dto.principalId,
-            permissionKey: dto.permission,
-            effect: dto.effect,
-            createdByPrincipalId: actor.principalId,
-          },
-        });
     await this.audit.record({
       organizationId: scope.organization.id,
       projectId,

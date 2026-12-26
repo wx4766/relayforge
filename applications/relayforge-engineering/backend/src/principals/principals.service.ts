@@ -201,37 +201,51 @@ export class PrincipalsService {
         .filter((membership) => membership.status === 'ACTIVE')
         .map((membership) => membership.organizationId),
     );
-    if (actor.kind === 'AGENT') {
-      const orgId = [...targetActiveOrgs][0] ?? null;
-      await this.policy.deny(actor, {
+    const actorMemberships = await this.prisma.organizationMembership.findMany({
+      where: { principalId: actor.principalId, status: 'ACTIVE' },
+      include: { organization: true },
+    });
+    const sharedMemberships = actorMemberships.filter(
+      (membership) =>
+        membership.organization.status === 'ACTIVE' &&
+        targetActiveOrgs.has(membership.organizationId),
+    );
+    if (sharedMemberships.length === 0) {
+      const actorOrgId =
+        actorMemberships.find((membership) => membership.organization.status === 'ACTIVE')
+          ?.organizationId ?? null;
+      return await this.policy.deny(actor, {
         permission: PERMISSIONS.PRINCIPAL_MANAGE,
-        reason: 'HUMAN_REQUIRED',
-        organizationId: orgId,
+        reason: 'ORGANIZATION_MEMBERSHIP_MISSING',
+        organizationId: actorOrgId,
         resourceType: 'principal',
         resourceId: target.id,
         requestId: ctx.requestId,
       });
     }
-    const actorMemberships = await this.prisma.organizationMembership.findMany({
-      where: { principalId: actor.principalId, status: 'ACTIVE' },
-      include: { organization: true },
-    });
-    for (const membership of actorMemberships) {
-      if (membership.organization.status !== 'ACTIVE') continue;
-      if (!targetActiveOrgs.has(membership.organizationId)) continue;
+    if (actor.kind === 'AGENT') {
+      return await this.policy.deny(actor, {
+        permission: PERMISSIONS.PRINCIPAL_MANAGE,
+        reason: 'HUMAN_REQUIRED',
+        organizationId: sharedMemberships[0]?.organizationId ?? null,
+        resourceType: 'principal',
+        resourceId: target.id,
+        requestId: ctx.requestId,
+      });
+    }
+    for (const membership of sharedMemberships) {
       if (await this.policy.roleHasPermission(membership.roleKey, PERMISSIONS.PRINCIPAL_MANAGE)) {
         return membership.organizationId;
       }
     }
-    await this.policy.deny(actor, {
+    return await this.policy.deny(actor, {
       permission: PERMISSIONS.PRINCIPAL_MANAGE,
-      reason: 'ORGANIZATION_MEMBERSHIP_MISSING',
-      organizationId: [...targetActiveOrgs][0] ?? null,
+      reason: 'ROLE_PERMISSION_MISSING',
+      organizationId: sharedMemberships[0]?.organizationId ?? null,
       resourceType: 'principal',
       resourceId: target.id,
       requestId: ctx.requestId,
     });
-    throw new Error('unreachable');
   }
 
   private async findTarget(principalId: string) {
@@ -307,7 +321,8 @@ export class PrincipalsService {
     const target = await this.findTarget(principalId);
     const organizationId = await this.requireSharedAdminOrganization(actor, target, ctx);
 
-    // Protect each organization from losing its last active admin.
+    // Protect each organization and active project from losing its last
+    // effective (active, non-disabled) administrator.
     const adminMemberships = target.organizationMemberships.filter(
       (membership) =>
         membership.status === 'ACTIVE' && membership.roleKey === SYSTEM_ROLES.ORG_ADMIN,
@@ -318,6 +333,7 @@ export class PrincipalsService {
           organizationId: membership.organizationId,
           roleKey: SYSTEM_ROLES.ORG_ADMIN,
           status: 'ACTIVE',
+          principal: { status: 'ACTIVE' },
         },
       });
       if (adminCount <= 1) {
@@ -325,6 +341,32 @@ export class PrincipalsService {
           HttpStatus.CONFLICT,
           ERROR_CODES.CONFLICT,
           'Cannot disable the last active organization admin',
+        );
+      }
+    }
+    const projectAdminMemberships = await this.prisma.projectMembership.findMany({
+      where: {
+        principalId,
+        status: 'ACTIVE',
+        roleKey: SYSTEM_ROLES.PROJECT_ADMIN,
+        project: { status: 'ACTIVE' },
+      },
+      select: { projectId: true },
+    });
+    for (const membership of projectAdminMemberships) {
+      const adminCount = await this.prisma.projectMembership.count({
+        where: {
+          projectId: membership.projectId,
+          roleKey: SYSTEM_ROLES.PROJECT_ADMIN,
+          status: 'ACTIVE',
+          principal: { status: 'ACTIVE' },
+        },
+      });
+      if (adminCount <= 1) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'Cannot disable the last active project admin',
         );
       }
     }
@@ -342,6 +384,18 @@ export class PrincipalsService {
           data: { status: 'REVOKED', revokedAt: new Date() },
         });
       }
+      // A disabled principal must not keep dormant memberships, team seats or
+      // ACL grants around; revoke them atomically with the identity.
+      await tx.organizationMembership.updateMany({
+        where: { principalId, status: 'ACTIVE' },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+      });
+      await tx.projectMembership.updateMany({
+        where: { principalId, status: 'ACTIVE' },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+      });
+      await tx.teamMembership.deleteMany({ where: { principalId } });
+      await tx.resourceAcl.deleteMany({ where: { principalId } });
       await this.audit.record({
         client: tx,
         organizationId,

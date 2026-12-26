@@ -112,6 +112,15 @@ for (const [key, entry] of [...publicEntries, ...protectedEntries]) {
     if (typeof entry.crossTenant !== 'boolean') {
       violations.push(`protected entry ${key} must declare crossTenant (boolean)`);
     }
+    if (
+      !Object.prototype.hasOwnProperty.call(entry, 'permission') ||
+      (entry.permission !== null &&
+        (typeof entry.permission !== 'string' || entry.permission.length === 0))
+    ) {
+      violations.push(
+        `protected entry ${key} must declare a permission string (or explicit null for self-scoped routes)`,
+      );
+    }
     const route = codeMap.get(key);
     if (route?.isPublic) {
       violations.push(`protected entry ${key} is marked @Public() in code`);

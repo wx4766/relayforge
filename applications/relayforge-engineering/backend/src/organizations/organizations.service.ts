@@ -197,7 +197,7 @@ export class OrganizationsService {
   ): Promise<PublicPrincipal[]> {
     await this.policy.requireOrganization(actor, organizationId, PERMISSIONS.PRINCIPAL_READ, ctx);
     const memberships = await this.prisma.organizationMembership.findMany({
-      where: { organizationId, status: 'ACTIVE' },
+      where: { organizationId, status: 'ACTIVE', principal: { status: 'ACTIVE' } },
       include: { principal: true },
       orderBy: { createdAt: 'asc' },
     });
@@ -284,6 +284,9 @@ export class OrganizationsService {
         organizationId,
         roleKey: SYSTEM_ROLES.ORG_ADMIN,
         status: 'ACTIVE',
+        // Disabled principals cannot exercise admin rights, so they must not
+        // count towards keeping the organization administrable.
+        principal: { status: 'ACTIVE' },
       },
     });
     if (adminCount <= 1) {
@@ -357,10 +360,35 @@ export class OrganizationsService {
       throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Organization member not found');
     }
     await this.guardLastAdmin(organizationId, membership.roleKey);
-    const updated = await this.prisma.organizationMembership.update({
-      where: { id: membership.id },
-      data: { status: 'REVOKED', revokedAt: new Date() },
-      include: { principal: true },
+    // Revoking the organization membership must also revoke every project-scoped
+    // grant derived from it, otherwise re-adding the principal later would
+    // silently resurrect old project memberships, team seats and ACL entries.
+    const { updated, revokedProjectMemberships } = await this.prisma.$transaction(async (tx) => {
+      const revokedMembership = await tx.organizationMembership.update({
+        where: { id: membership.id },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+        include: { principal: true },
+      });
+      const projects = await tx.project.findMany({
+        where: { organizationId },
+        select: { id: true },
+      });
+      const projectIds = projects.map((project) => project.id);
+      let revokedCount = 0;
+      if (projectIds.length > 0) {
+        const revokedProjects = await tx.projectMembership.updateMany({
+          where: { principalId, status: 'ACTIVE', projectId: { in: projectIds } },
+          data: { status: 'REVOKED', revokedAt: new Date() },
+        });
+        revokedCount = revokedProjects.count;
+        await tx.teamMembership.deleteMany({
+          where: { principalId, projectId: { in: projectIds } },
+        });
+        await tx.resourceAcl.deleteMany({
+          where: { principalId, projectId: { in: projectIds } },
+        });
+      }
+      return { updated: revokedMembership, revokedProjectMemberships: revokedCount };
     });
     await this.audit.record({
       organizationId,
@@ -371,6 +399,7 @@ export class OrganizationsService {
       resourceId: principalId,
       outcome: 'SUCCESS',
       requestId: ctx.requestId,
+      metadata: { revokedProjectMemberships },
     });
     return this.serializeMember(updated, updated.principal);
   }

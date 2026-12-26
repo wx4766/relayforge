@@ -81,49 +81,62 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   const crossTenantEndpoints = protectedEndpoints.filter((e) => e.crossTenant);
 
   async function snapshotTenantState(): Promise<string> {
-    const [organizations, projects, teams, orgMemberships, projectMemberships, acl, principals] =
-      await Promise.all([
-        prisma.organization.findMany({
-          orderBy: { slug: 'asc' },
-          select: { id: true, slug: true, name: true, status: true },
-        }),
-        prisma.project.findMany({
-          orderBy: { id: 'asc' },
-          select: { id: true, organizationId: true, slug: true, name: true, status: true },
-        }),
-        prisma.team.findMany({
-          orderBy: { id: 'asc' },
-          select: { id: true, projectId: true, slug: true, name: true, status: true },
-        }),
-        prisma.organizationMembership.findMany({
-          orderBy: { id: 'asc' },
-          select: {
-            id: true,
-            organizationId: true,
-            principalId: true,
-            roleKey: true,
-            status: true,
-          },
-        }),
-        prisma.projectMembership.findMany({
-          orderBy: { id: 'asc' },
-          select: { id: true, projectId: true, principalId: true, roleKey: true, status: true },
-        }),
-        prisma.resourceAcl.findMany({
-          orderBy: { id: 'asc' },
-          select: { id: true, projectId: true, resourceId: true, principalId: true, effect: true },
-        }),
-        prisma.principal.findMany({
-          orderBy: { id: 'asc' },
-          select: { id: true, kind: true, email: true, status: true },
-        }),
-      ]);
+    const [
+      organizations,
+      projects,
+      teams,
+      orgMemberships,
+      projectMemberships,
+      teamMemberships,
+      acl,
+      principals,
+    ] = await Promise.all([
+      prisma.organization.findMany({
+        orderBy: { slug: 'asc' },
+        select: { id: true, slug: true, name: true, status: true },
+      }),
+      prisma.project.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, organizationId: true, slug: true, name: true, status: true },
+      }),
+      prisma.team.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, slug: true, name: true, status: true },
+      }),
+      prisma.organizationMembership.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          organizationId: true,
+          principalId: true,
+          roleKey: true,
+          status: true,
+        },
+      }),
+      prisma.projectMembership.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, principalId: true, roleKey: true, status: true },
+      }),
+      prisma.teamMembership.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, teamId: true, projectId: true, principalId: true },
+      }),
+      prisma.resourceAcl.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, resourceId: true, principalId: true, effect: true },
+      }),
+      prisma.principal.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, kind: true, email: true, status: true },
+      }),
+    ]);
     return JSON.stringify({
       organizations,
       projects,
       teams,
       orgMemberships,
       projectMemberships,
+      teamMemberships,
       acl,
       principals,
     });

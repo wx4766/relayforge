@@ -22,6 +22,11 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
   if (!jwtSecret || jwtSecret.length < 32) {
     throw new Error('AUTH_JWT_SECRET must be set to a strong value of at least 32 characters');
   }
+  if (/^replace-with/i.test(jwtSecret) || /^change[-_ ]?me/i.test(jwtSecret)) {
+    throw new Error(
+      'AUTH_JWT_SECRET still uses the example placeholder; generate a random secret (e.g. openssl rand -hex 32)',
+    );
+  }
   return {
     jwtSecret,
     accessTokenTtlSeconds: positiveInt(env.AUTH_ACCESS_TOKEN_TTL_SECONDS, 900),
