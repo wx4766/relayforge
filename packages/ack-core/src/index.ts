@@ -133,6 +133,17 @@ export const PERMISSIONS = {
   CHANNEL_PUBLISH: 'ack.channel.publish',
   MESSAGE_READ: 'ack.message.read',
   MESSAGE_SEND: 'ack.message.send',
+  WORK_ITEM_READ: 'ack.work_item.read',
+  WORK_ITEM_MANAGE: 'ack.work_item.manage',
+  EXECUTION_READ: 'ack.execution.read',
+  EXECUTION_MANAGE: 'ack.execution.manage',
+  SESSION_READ: 'ack.session.read',
+  SESSION_MANAGE: 'ack.session.manage',
+  WORKFLOW_READ: 'ack.workflow.read',
+  WORKFLOW_MANAGE: 'ack.workflow.manage',
+  DECISION_READ: 'ack.decision.read',
+  DECISION_REQUEST: 'ack.decision.request',
+  DECISION_DECIDE: 'ack.decision.decide',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -217,6 +228,17 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.CHANNEL_PUBLISH,
       PERMISSIONS.MESSAGE_READ,
       PERMISSIONS.MESSAGE_SEND,
+      PERMISSIONS.WORK_ITEM_READ,
+      PERMISSIONS.WORK_ITEM_MANAGE,
+      PERMISSIONS.EXECUTION_READ,
+      PERMISSIONS.EXECUTION_MANAGE,
+      PERMISSIONS.SESSION_READ,
+      PERMISSIONS.SESSION_MANAGE,
+      PERMISSIONS.WORKFLOW_READ,
+      PERMISSIONS.WORKFLOW_MANAGE,
+      PERMISSIONS.DECISION_READ,
+      PERMISSIONS.DECISION_REQUEST,
+      PERMISSIONS.DECISION_DECIDE,
     ],
   },
   {
@@ -236,6 +258,16 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.CHANNEL_READ,
       PERMISSIONS.MESSAGE_READ,
       PERMISSIONS.MESSAGE_SEND,
+      PERMISSIONS.WORK_ITEM_READ,
+      PERMISSIONS.WORK_ITEM_MANAGE,
+      PERMISSIONS.EXECUTION_READ,
+      PERMISSIONS.EXECUTION_MANAGE,
+      PERMISSIONS.SESSION_READ,
+      PERMISSIONS.SESSION_MANAGE,
+      PERMISSIONS.WORKFLOW_READ,
+      PERMISSIONS.WORKFLOW_MANAGE,
+      PERMISSIONS.DECISION_READ,
+      PERMISSIONS.DECISION_REQUEST,
     ],
   },
   {
@@ -249,6 +281,11 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.CONVERSATION_READ,
       PERMISSIONS.CHANNEL_READ,
       PERMISSIONS.MESSAGE_READ,
+      PERMISSIONS.WORK_ITEM_READ,
+      PERMISSIONS.EXECUTION_READ,
+      PERMISSIONS.SESSION_READ,
+      PERMISSIONS.WORKFLOW_READ,
+      PERMISSIONS.DECISION_READ,
     ],
   },
 ];
@@ -269,6 +306,7 @@ export const HUMAN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.ORG_DISABLE,
   PERMISSIONS.AGENT_MANAGE,
   PERMISSIONS.CHANNEL_MANAGE,
+  PERMISSIONS.DECISION_DECIDE,
 ];
 
 /** Permissions whose access can be narrowed/granted by resource ACL entries in M1. */
@@ -298,6 +336,11 @@ export const AUTHORIZATION_DENY_REASONS = [
   'HISTORY_NOT_VISIBLE',
   'CHANNEL_MEMBERSHIP_MISSING',
   'CHANNEL_DISABLED',
+  'SESSION_MEMBERSHIP_MISSING',
+  'SESSION_FACILITATOR_REQUIRED',
+  'SESSION_CLOSED',
+  'EXECUTION_OWNER_REQUIRED',
+  'SELF_APPROVAL_FORBIDDEN',
 ] as const;
 
 export type AuthorizationDenyReason = (typeof AUTHORIZATION_DENY_REASONS)[number];
@@ -359,6 +402,30 @@ export const AUDIT_ACTIONS = {
   DELIVERY_RETRY_SCHEDULED: 'delivery.retry_scheduled',
   DELIVERY_DEAD_LETTERED: 'delivery.dead_lettered',
   OUTBOX_EVENT_DEAD_LETTERED: 'outbox.event.dead_lettered',
+  WORK_ITEM_CREATED: 'work_item.created',
+  WORK_ITEM_UPDATED: 'work_item.updated',
+  WORK_ITEM_STATUS_CHANGED: 'work_item.status_changed',
+  EXECUTION_STARTED: 'execution.started',
+  EXECUTION_LEASE_RENEWED: 'execution.lease_renewed',
+  EXECUTION_COMPLETED: 'execution.completed',
+  EXECUTION_FAILED: 'execution.failed',
+  EXECUTION_CANCELLED: 'execution.cancelled',
+  EXECUTION_LEASE_EXPIRED: 'execution.lease_expired',
+  EXECUTION_WAITING: 'execution.waiting',
+  SESSION_CREATED: 'session.created',
+  SESSION_PARTICIPANT_ADDED: 'session.participant.added',
+  SESSION_PARTICIPANT_REMOVED: 'session.participant.removed',
+  SESSION_CLOSED: 'session.closed',
+  WORKFLOW_CREATED: 'workflow.created',
+  WORKFLOW_EVENT_RECEIVED: 'workflow.event_received',
+  WORKFLOW_COMPLETED: 'workflow.completed',
+  WORKFLOW_FAILED: 'workflow.failed',
+  WORKFLOW_CANCELLED: 'workflow.cancelled',
+  DECISION_REQUESTED: 'decision.requested',
+  DECISION_APPROVED: 'decision.approved',
+  DECISION_REJECTED: 'decision.rejected',
+  DECISION_EXPIRED: 'decision.expired',
+  DECISION_CANCELLED: 'decision.cancelled',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -446,3 +513,65 @@ export const IDEMPOTENCY_RECORD_TTL_SECONDS = 24 * 60 * 60;
 /** Inbox / delivery pagination defaults (mirrors message paging). */
 export const INBOX_PAGE_DEFAULT_LIMIT = 50;
 export const INBOX_PAGE_MAX_LIMIT = 100;
+
+/** M4 Durable Work enums mirrored by the Prisma schema. */
+export const WORK_ITEM_STATUSES = ['OPEN', 'IN_PROGRESS', 'WAITING', 'DONE', 'CANCELLED'] as const;
+export type WorkItemStatus = (typeof WORK_ITEM_STATUSES)[number];
+export const WORK_ITEM_PRIORITIES = ['LOW', 'NORMAL', 'HIGH', 'URGENT'] as const;
+export type WorkItemPriority = (typeof WORK_ITEM_PRIORITIES)[number];
+export const EXECUTION_STATUSES = [
+  'RUNNING',
+  'WAITING',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+] as const;
+export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
+export const LEASE_STATUSES = ['ACTIVE', 'RELEASED', 'EXPIRED'] as const;
+export type LeaseStatus = (typeof LEASE_STATUSES)[number];
+export const COLLABORATION_SESSION_STATUSES = ['OPEN', 'CLOSED'] as const;
+export type CollaborationSessionStatus = (typeof COLLABORATION_SESSION_STATUSES)[number];
+export const SESSION_PARTICIPANT_ROLES = ['FACILITATOR', 'PARTICIPANT'] as const;
+export type SessionParticipantRole = (typeof SESSION_PARTICIPANT_ROLES)[number];
+export const SESSION_PARTICIPANT_STATUSES = ['ACTIVE', 'REMOVED'] as const;
+export const WORKFLOW_INSTANCE_STATUSES = [
+  'RUNNING',
+  'WAITING_EVENT',
+  'WAITING_DECISION',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+] as const;
+export type WorkflowInstanceStatus = (typeof WORKFLOW_INSTANCE_STATUSES)[number];
+export const DECISION_STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'EXPIRED',
+  'CANCELLED',
+] as const;
+export type DecisionStatus = (typeof DECISION_STATUSES)[number];
+
+export const EXECUTION_LEASE_DEFAULTS = {
+  ttlSeconds: 300,
+  minTtlSeconds: 5,
+  maxTtlSeconds: 3600,
+} as const;
+
+export const MAX_SESSION_PARTICIPANTS = 50;
+export const MAX_CONTEXT_BYTES = 16384;
+export const MAX_DECISION_PAYLOAD_BYTES = 16384;
+
+/** Built-in ACK-generic workflow definitions (controlled step types, docs/architecture/05 §7.3). */
+export const WORKFLOW_DEFINITIONS = {
+  APPROVAL_GATE: { key: 'ack.workflow.approval-gate', version: '1.0' },
+  EVENT_GATE: { key: 'ack.workflow.event-gate', version: '1.0' },
+  EVENT_GATE_EVENT: 'ack.workflow.resume',
+  APPROVAL_ACTION: 'ack.workflow.complete',
+} as const;
+
+export const DECISION_TYPES = {
+  GENERIC: 'ack.decision.generic',
+  APPROVAL: 'ack.decision.approval',
+} as const;

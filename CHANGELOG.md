@@ -80,6 +80,26 @@
   - 频道空 PATCH 变为无操作（不写库、不写审计）；Agent 列表增加稳定次序；跨租户状态快照覆盖全部 M2 子表；`.env.example` 补充 `MESSAGE_UNKNOWN_SCHEMA_POLICY`（R2-07 – R2-10）
   - 新增评审记录：`docs/development/m2-review.md`；全量测试 136 → 141 条
 
+### Added — M4 Durable Work (thin slice)
+
+- **M4-01 WorkItem**
+  - 迁移 `20261226040000_m4_durable_work`：7 张表、9 个枚举、部分唯一活跃租约索引、36/72 权限与角色映射种子
+  - 通用工作项 CRUD、负责人校验、状态机（终态保护/条件更新）、优先级、`domainRef` 不透明引用（≤16KB）、审计事件历史
+- **M4-02 Execution / Lease / Fencing**
+  - Agent 执行启动（单活跃租约：行锁 + `leases_single_active_per_work_item`）、单调 `fencingToken`、租约续租（条件更新含 `expires_at`）、完成/失败/取消、过期惰性 + Worker 批量结算
+  - 执行取消仅限所属 Agent 或人类 `PROJECT_ADMIN`；执行历史按 attempt 升序可追踪
+- **M4-03 Collaboration Session**
+  - Session 绑定专属 GROUP Conversation（D-01 默认方案）；独立 Session ACL（仅 ACTIVE 参与者）；facilitator 专属成员管理与关闭；会话/对话成员同步、重加后历史隐藏、关闭后拒绝消息与成员变更、专属 conversation 成员受保护
+- **M4-04 Workflow / Decision**
+  - 代码注册受控工作流定义（`ack.workflow.approval-gate@1.0`、`ack.workflow.event-gate@1.0`）；实例持久化与版本递增；事件信号与取消；等待状态释放创建者自身执行租约
+  - 一等决策对象（绑定资源类型/ID 与动作）、人类专属审批（`ack.decision.decide`）、禁止自批、过期惰性/Worker 结算、与工作流状态联动
+- **权限与契约**
+  - 提案新增 11 项权限、26 条角色映射（36 权限 / 72 映射）、`ack.decision.decide` 人类专属、5 个拒绝原因、24 个审计动作（待人类批准合并）
+  - OpenAPI 111 操作 / 84 Schema；授权清单 107 条受保护路由（96 跨租户）；全部新操作带 `x-ack-*` 元数据
+- **测试与文档**
+  - 全量测试 178 条（32 个文件）：新增 Durable Work 集成 3、Workflow/Decision 集成 2、M4 单元 6、M4 契约 1
+  - 迁移门禁 35 张表、36/5/72 种子、5 条迁移记录；实施记录、评审记录（R4-01–R4-06）、权限目录、迁移/测试策略与推进表更新
+
 ### Added — M3 Reliable Delivery (thin slice)
 
 - **M3-01 Outbox / Inbox / Dispatcher / Idempotency**

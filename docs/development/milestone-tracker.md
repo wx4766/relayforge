@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-26
-> **当前分支**：`feat/m3-reliable-delivery`
-> **当前阶段**：M2.5 收口完成 → M3 Reliable Delivery 核心闭环完成（补全项待续）
+> **当前分支**：`feat/m4-durable-work`
+> **当前阶段**：M3 已合入 `main` → M4 Durable Work 核心薄切完成（深度评审修复完成；权限模型扩展待人类批准后合入 `main`）
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -22,15 +22,15 @@
 | **M1 ACK Foundation** | 身份认证、组织/项目/团队、成员与 RBAC/ACL、跨租户越权基线 | ✅ | 提交 `696ae87` + `6a39816`；全量 101 条测试（当时） | — |
 | **M2 ACK Collaboration** | Agent Registry、会话、频道/公告、消息/线程 | ✅ | 提交 `7f66333` + `8d7074e`；合入 `main` `2dab08d`；全量 141 条测试 | — |
 | **M2.5 收口** | 审计发现的契约/文档/门禁缺口 | ✅ | 81 操作 `x-ack-*` 元数据 + 端点目录；授权脚本支持多控制器；权限目录/索引/前端文案修正 | — |
-| **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | 🟡 | 28 文件 166 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑 | 补全项见 §4，随后准备 M4 |
-| **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | ⬜ | — | 待 M3 后启动 |
+| **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | ✅ | 28 文件 166 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑；合入 `main` `fcb60ff` | 补全项见 §4 |
+| **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | 🟡 | 32 文件 178 条测试；迁移 5 条/35 表；OpenAPI 111 操作；权限模型扩展待批准 | 评审修复完成，等待批准权限扩展并合入 `main` |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL | ⬜ | — | 待 M4 后启动 |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性 | ⬜ | 仅 `domain` 常量基线 | — |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-26 M3 提交前实跑）**：`pnpm check` 通过（70 passed / 96 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（28 表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑）；全量测试 `28 files / 166 tests passed`；`pnpm build`、`pnpm check:audit` 通过。
+**全局门禁基线（2026-12-26 M4 实跑）**：`pnpm check` 通过（76 passed / 102 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（35 表、36/5/72 种子、`messages_immutable` 触发器、5 条迁移记录、幂等重跑）；全量测试 `32 files / 178 tests passed`；`pnpm build`、`pnpm check:audit` 通过。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -88,6 +88,20 @@
 
 **M3 验收要点**：消息与 Outbox 同事务；Dispatcher 崩溃可恢复；重复事件不重复创建业务副作用；投递/接收/处理状态分别可见；超限进 DLQ；不能向未授权主体创建 Delivery；请求线程不等待全部受众；Connector 无需平台入站访问。
 
+## 4.1 M4 Durable Work（进行中）
+
+**设计决定**：D-01 采用默认方案（Session 绑定专属 GROUP Conversation）；权限扩展提案 11 项权限 / 26 条角色映射 / `ack.decision.decide` 人类专属（待批准）。
+
+| EPIC | 能力 | 已落地 | 后续/说明 | 状态 |
+|---|---|---|---|---|
+| M4-01 | WorkItem | 通用字段/优先级/负责人/`domainRef`（不透明 JSON）/状态机（终态保护、条件更新）/审计历史/过滤列表 | 列表分页、`Idempotency-Key` | ✅ |
+| M4-02 | Execution / Lease / Fencing | 仅 Agent 启动、单活跃租约（行锁 + 部分唯一索引）、单调 fencingToken、续租/完成/失败/取消、过期惰性 + Worker 批量结算、执行历史 | 更细粒度 Lease 审计导出 | ✅ |
+| M4-03 | Collaboration Session | 绑定专属 Conversation、独立 Session ACL（仅 ACTIVE 参与者）、facilitator 专属管理、成员/对话同步、关闭后拒消息与成员变更 | 更细粒度 Session 历史策略 | ✅ |
+| M4-04 | Workflow / Decision | 代码注册受控定义（approval-gate / event-gate）、实例持久化与版本、事件信号/取消、等待释放创建者租约；一等决策、人类专属审批、自批禁止、过期与工作流联动 | 领域工作流定义（M6–M7）、更复杂受控步骤 | ✅ |
+| M4-05 | 契约与测试 | OpenAPI 111 操作 / 84 Schema、端点治理元数据、授权清单 107 受保护（96 跨租户）、M4 集成 5 / 契约 1 / 单元 6、跨租户快照覆盖 7 张新表 | — | ✅ |
+
+**M4 验收要点对照**：WorkItem 不包含领域字段并可引用领域对象（`domainRef` 无外键）；同一任务仅一个有效执行权（部分唯一索引 + 行锁），过期租约旧写入被拒绝（fencing + `expires_at` 条件）；执行历史可追踪；一个 WorkItem 可有多个 Session，Session 仅含最小参与者且 ACL 独立；人工等待释放执行租约；Decision 绑定具体资源与动作、Agent 不能审批、请求人不可自批。
+
 ## 5. 端到端金色路径（所有里程碑的验收主线）
 
 > 目标：一个真实测试 Agent 与开发 Agent，经由 RelayForge 完成 `疑似问题 → 证据 → 多轮协作 → 定性 → Patch → 回归验证 → 人类合入审批`。
@@ -98,20 +112,20 @@
 | 2. Agent 认证、换取令牌、心跳 | M1 ✅ / M2 ✅ | ✅ 可用 |
 | 3. DIRECT/GROUP/频道/公告与消息收发 | M2 ✅ | ✅ 可用（API 层） |
 | 4. 消息可靠送达、离线 Inbox 拉取、回执 | M3 | ✅（核心闭环；补全项见 §4） |
-| 5. 疑似问题 WorkItem + 协作 Session | M4 | ⬜ |
+| 5. 疑似问题 WorkItem + 协作 Session + 执行/租约 + Decision | M4 | ✅（通用能力与审批闭环；领域 DefectCase 在 M6） |
 | 6. 证据 Artifact 上传/下载/溯源 | M5 | ⬜ |
 | 7. DefectCase 定性、Patch、验证 | M6–M7 | ⬜ |
-| 8. 人类审批合入 + 审计还原 | M4 / M7 | ⬜ |
+| 8. 人类审批合入 + 审计还原 | M4 / M7 | 🟡（M4 决策记录/人类审批/审计已落地；Git 合入审批在 M7） |
 | 9. 人类可在控制台完成第 1–8 步 | 前端最小控制台 | ⬜ |
 
 ## 6. 待决与需人类拍板
 
 | 编号 | 事项 | 建议方案 | 状态 |
 |---|---|---|---|
-| D-01 | M4 Collaboration Session 与消息的关联方式 | 优先「Session 绑定一个 Conversation」，避免 `messages` 增加 `sessionId` 破坏现有 CHECK 约束；若必须直邮 Session 再做 additive 迁移 | ⛔ 待确认 |
-| D-02 | Schema 命名/版本约定差异（AGENTS §6 `relayforge.<domain>.<thing>.vN` vs 信封 `schema + schemaVersion`） | 信封 canonical 标识采用 `schema + schemaVersion`；内置 `ack.*`；M6 前以 ADR 明确 `.vN` 与 `schemaVersion` 映射 | ⛔ 待确认 |
-| D-03 | 前端最小控制台排期 | 建议 M3 完成后与 M4 并行开最小控制台（协作房间/证据/审批），不等待 M8 | ⛔ 待确认 |
-| D-04 | M3 如需新增权限码/角色映射（权限模型变更） | 尽量复用现有 `ack.message.*` / `ack.channel.*`；确需新增时先提交方案等待批准 | ⛔ 待触发 |
+| D-01 | M4 Collaboration Session 与消息的关联方式 | 已采用默认方案：Session 绑定专属 GROUP Conversation，参与者即会话成员；不修改 `messages` 表结构 | ✅ 已落地 |
+| D-02 | Schema 命名/版本约定差异（AGENTS §6 `relayforge.<domain>.<thing>.vN` vs 信封 `schema + schemaVersion`） | 信封 canonical 标识采用 `schema + schemaVersion`；内置 `ack.*`；M6 前以 ADR 明确 `.vN` 与 `schemaVersion` 映射 | ⛔ 待确认（进入 M6 前） |
+| D-03 | 前端最小控制台排期 | 建议 M4 后立即启动最小控制台（项目/工作项/协作房间/审批/审计），不等待 M8 | ⛔ 待确认 |
+| D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已在 `feat/m4-durable-work` 实现并通过 178 条测试；按 AGENTS.md §9 需老汪批准权限扩展后才能合入 `main` | ⛔ 待批准合并 |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -129,3 +143,4 @@
 |---|---|---|
 | 2026-12-26 | 创建推进表；M0–M2 标注完成；启动 M2.5 收口与 M3 薄切 | 本分支 |
 | 2026-12-26 | M2.5 A1–A4 完成；M3 核心薄切完成（Outbox/Delivery/Inbox/幂等/Fan-out/Connector/CLI），166 条测试通过；随后完成 M3 深度评审修复（租约栅栏/幂等重放/过期键）并合入 main | 本分支 |
+| 2026-12-26 | M4 Durable Work 核心薄切完成（WorkItem、Execution/Lease/Fencing、Session、Workflow/Decision）；深度评审修复 R4-01–R4-06；178 条测试通过；权限模型扩展提案待批准后合入 main | `feat/m4-durable-work` |

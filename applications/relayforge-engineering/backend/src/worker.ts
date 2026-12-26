@@ -4,6 +4,8 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { loadLocalEnv } from './env';
 import { DeliveryService } from './delivery/delivery.service';
+import { DecisionsService } from './work/decisions.service';
+import { ExecutionsService } from './work/executions.service';
 
 /**
  * Outbox Dispatcher / delivery worker (M3-01 / M3-02 / M3-04, ADR-0004/0005).
@@ -17,6 +19,8 @@ async function bootstrap(): Promise<void> {
     logger: ['error', 'warn', 'log'],
   });
   const delivery = app.get(DeliveryService);
+  const executions = app.get(ExecutionsService);
+  const decisions = app.get(DecisionsService);
   const pollIntervalMs = Math.max(100, Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1000) || 1000);
   const workerId = process.env.WORKER_ID ?? `worker-${process.pid}`;
   let stopping = false;
@@ -30,14 +34,18 @@ async function bootstrap(): Promise<void> {
     while (!stopping) {
       try {
         const summary = await delivery.runOnce({ workerId });
+        const leasesExpired = await executions.expireDueLeases();
+        const decisionsExpired = await decisions.expireDueDecisions();
         if (
           summary.eventsProcessed > 0 ||
           summary.eventsFailed > 0 ||
           summary.deliveriesProcessed > 0 ||
-          summary.deliveriesFailed > 0
+          summary.deliveriesFailed > 0 ||
+          leasesExpired > 0 ||
+          decisionsExpired > 0
         ) {
           logger.log(
-            `dispatch events=${summary.eventsProcessed}/${summary.eventsClaimed} deliveries=${summary.deliveriesProcessed} failed=${summary.eventsFailed}/${summary.deliveriesFailed}`,
+            `dispatch events=${summary.eventsProcessed}/${summary.eventsClaimed} deliveries=${summary.deliveriesProcessed} failed=${summary.eventsFailed}/${summary.deliveriesFailed} leasesExpired=${leasesExpired} decisionsExpired=${decisionsExpired}`,
           );
         }
       } catch (error) {

@@ -3,18 +3,25 @@ import type {
   AudienceSnapshot,
   Channel,
   ChannelMember,
+  CollaborationSession,
   Conversation,
   ConversationMember,
+  Decision,
   Delivery,
+  Execution,
   InboxEntry,
+  Lease,
   Message,
   OrganizationMembership,
   Principal,
   Project,
   ProjectMembership,
+  SessionParticipant,
   Subscription,
   Team,
   TeamMembership,
+  WorkflowInstance,
+  WorkItem,
 } from '@prisma/client';
 import {
   AGENT_ONLINE_WINDOW_MULTIPLIER,
@@ -345,5 +352,131 @@ export function toInboxEntry(
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
     message: toMessage(entry.message),
+  };
+}
+
+export function toWorkItem(item: WorkItem) {
+  return {
+    id: item.id,
+    projectId: item.projectId,
+    title: item.title,
+    description: item.description,
+    status: item.status,
+    priority: item.priority,
+    assigneePrincipalId: item.assigneePrincipalId,
+    domainRef: item.domainRef ?? null,
+    createdByPrincipalId: item.createdByPrincipalId,
+    createdAt: item.createdAt.toISOString(),
+    updatedAt: item.updatedAt.toISOString(),
+    closedAt: iso(item.closedAt),
+  };
+}
+
+export function toLease(lease: Lease) {
+  return {
+    id: lease.id,
+    projectId: lease.projectId,
+    workItemId: lease.workItemId,
+    executionId: lease.executionId,
+    agentPrincipalId: lease.agentPrincipalId,
+    fencingToken: lease.fencingToken,
+    status: lease.status,
+    expiresAt: lease.expiresAt.toISOString(),
+    lastRenewedAt: iso(lease.lastRenewedAt),
+    createdAt: lease.createdAt.toISOString(),
+    updatedAt: lease.updatedAt.toISOString(),
+  };
+}
+
+export function toExecution(execution: Execution, lease?: Lease | null) {
+  return {
+    id: execution.id,
+    projectId: execution.projectId,
+    workItemId: execution.workItemId,
+    agentPrincipalId: execution.agentPrincipalId,
+    attemptNumber: execution.attemptNumber,
+    status: execution.status,
+    result: execution.result ?? null,
+    error: execution.error,
+    startedAt: execution.startedAt.toISOString(),
+    endedAt: iso(execution.endedAt),
+    createdAt: execution.createdAt.toISOString(),
+    updatedAt: execution.updatedAt.toISOString(),
+    lease: lease ? toLease(lease) : null,
+  };
+}
+
+export function toSession(session: CollaborationSession) {
+  return {
+    id: session.id,
+    projectId: session.projectId,
+    workItemId: session.workItemId,
+    title: session.title,
+    context: session.context ?? null,
+    conversationId: session.conversationId,
+    status: session.status,
+    createdByPrincipalId: session.createdByPrincipalId,
+    closedAt: iso(session.closedAt),
+    createdAt: session.createdAt.toISOString(),
+    updatedAt: session.updatedAt.toISOString(),
+  };
+}
+
+export function toSessionParticipant(participant: SessionParticipant, principal?: Principal) {
+  return {
+    id: participant.id,
+    projectId: participant.projectId,
+    sessionId: participant.sessionId,
+    principalId: participant.principalId,
+    role: participant.role,
+    status: participant.status,
+    joinedAt: participant.joinedAt.toISOString(),
+    removedAt: iso(participant.removedAt),
+    createdAt: participant.createdAt.toISOString(),
+    updatedAt: participant.updatedAt.toISOString(),
+    ...(principal ? { principal: toPublicPrincipal(principal) } : {}),
+  };
+}
+
+export function toWorkflowInstance(instance: WorkflowInstance) {
+  return {
+    id: instance.id,
+    projectId: instance.projectId,
+    workItemId: instance.workItemId,
+    definitionKey: instance.definitionKey,
+    definitionVersion: instance.definitionVersion,
+    status: instance.status,
+    state: instance.state ?? null,
+    waitingEventName: instance.waitingEventName,
+    waitingDecisionId: instance.waitingDecisionId,
+    version: instance.version,
+    createdByPrincipalId: instance.createdByPrincipalId,
+    completedAt: iso(instance.completedAt),
+    createdAt: instance.createdAt.toISOString(),
+    updatedAt: instance.updatedAt.toISOString(),
+  };
+}
+
+export function toDecision(decision: Decision) {
+  return {
+    id: decision.id,
+    projectId: decision.projectId,
+    workflowInstanceId: decision.workflowInstanceId,
+    workItemId: decision.workItemId,
+    decisionType: decision.decisionType,
+    title: decision.title,
+    resourceType: decision.resourceType,
+    resourceId: decision.resourceId,
+    action: decision.action,
+    requestedByPrincipalId: decision.requestedByPrincipalId,
+    reason: decision.reason,
+    payload: decision.payload ?? null,
+    status: decision.status,
+    resolutionNote: decision.resolutionNote,
+    resolvedByPrincipalId: decision.resolvedByPrincipalId,
+    resolvedAt: iso(decision.resolvedAt),
+    expiresAt: iso(decision.expiresAt),
+    createdAt: decision.createdAt.toISOString(),
+    updatedAt: decision.updatedAt.toISOString(),
   };
 }

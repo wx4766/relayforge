@@ -42,6 +42,11 @@ const UUID_PARAM_DEFAULTS = [
   'conversationId',
   'channelId',
   'messageId',
+  'workItemId',
+  'executionId',
+  'sessionId',
+  'workflowInstanceId',
+  'decisionId',
 ];
 
 function resolvePath(path: string, target: TenantFixture): string {
@@ -58,6 +63,11 @@ function resolvePath(path: string, target: TenantFixture): string {
     ':messageId',
     path.includes('/announcements/') ? target.channelMessageId : target.conversationMessageId,
   );
+  resolved = resolved.replace(':workItemId', target.workItemId);
+  resolved = resolved.replace(':executionId', target.executionId);
+  resolved = resolved.replace(':sessionId', target.sessionId);
+  resolved = resolved.replace(':workflowInstanceId', target.workflowInstanceId);
+  resolved = resolved.replace(':decisionId', target.decisionId);
   return resolved;
 }
 
@@ -121,6 +131,13 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       deliveries,
       inboxEntries,
       idempotencyRecords,
+      workItems,
+      executions,
+      leases,
+      collaborationSessions,
+      sessionParticipants,
+      workflowInstances,
+      decisions,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -274,6 +291,91 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
         orderBy: { id: 'asc' },
         select: { id: true, principalId: true, scope: true, key: true },
       }),
+      prisma.workItem.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          title: true,
+          status: true,
+          priority: true,
+          assigneePrincipalId: true,
+        },
+      }),
+      prisma.execution.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          workItemId: true,
+          agentPrincipalId: true,
+          attemptNumber: true,
+          status: true,
+        },
+      }),
+      prisma.lease.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          workItemId: true,
+          executionId: true,
+          fencingToken: true,
+          status: true,
+          expiresAt: true,
+        },
+      }),
+      prisma.collaborationSession.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          workItemId: true,
+          title: true,
+          status: true,
+          conversationId: true,
+        },
+      }),
+      prisma.sessionParticipant.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          sessionId: true,
+          principalId: true,
+          role: true,
+          status: true,
+          joinedAt: true,
+        },
+      }),
+      prisma.workflowInstance.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          workItemId: true,
+          definitionKey: true,
+          status: true,
+          waitingDecisionId: true,
+          waitingEventName: true,
+          version: true,
+        },
+      }),
+      prisma.decision.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          workflowInstanceId: true,
+          workItemId: true,
+          resourceType: true,
+          resourceId: true,
+          action: true,
+          status: true,
+          resolvedByPrincipalId: true,
+          resolvedAt: true,
+        },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -298,6 +400,13 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       deliveries,
       inboxEntries,
       idempotencyRecords,
+      workItems,
+      executions,
+      leases,
+      collaborationSessions,
+      sessionParticipants,
+      workflowInstances,
+      decisions,
     });
   }
 
@@ -317,8 +426,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(77);
-    expect(crossTenantEndpoints.length).toBe(66);
+    expect(protectedEndpoints.length).toBe(107);
+    expect(crossTenantEndpoints.length).toBe(96);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

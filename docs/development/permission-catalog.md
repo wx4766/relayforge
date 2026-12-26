@@ -2,9 +2,9 @@
 
 > 单一来源：`packages/ack-core/src/index.ts`（`PERMISSIONS`、`SYSTEM_ROLE_DEFINITIONS`、`HUMAN_ONLY_PERMISSIONS`）；数据库种子来自 `prisma/migrations/*/migration.sql`。本文件是面向评审与运维的只读说明，不一致时以代码与迁移为准。
 
-## 当前基线（M2 后）
+## 当前基线（M4 分支，待人类批准合并）
 
-- **权限 25 项**，**系统角色 5 个**，**角色权限映射 46 条**。
+- **权限 36 项**，**系统角色 5 个**，**角色权限映射 72 条**。
 - 授权执行点：`PolicyService`（默认拒绝、六步授权链）；每次拒绝写 `audit_events`（`authz.denied` + 稳定 `reason` 码）。
 - Agent 能力声明（`capabilities`）**不是权限**，任何授权路径都不得读取它。
 
@@ -37,8 +37,19 @@
 | `ack.channel.publish` | 发布公告与更正 | 否 |
 | `ack.message.read` | 读取消息、线程与公告受众 | 否 |
 | `ack.message.send` | 发送消息、回复与公告消息 | 否 |
+| `ack.work_item.read` | 读取工作项、任务历史与执行记录 | 否 |
+| `ack.work_item.manage` | 创建、更新、分配与流转工作项 | 否 |
+| `ack.execution.read` | 读取执行尝试与租约 | 否 |
+| `ack.execution.manage` | 启动执行、续租/完成/失败/取消租约 | 否 |
+| `ack.session.read` | 读取自己参与的协作会话 | 否 |
+| `ack.session.manage` | 创建、管理成员与关闭协作会话 | 否 |
+| `ack.workflow.read` | 读取工作流定义与实例 | 否 |
+| `ack.workflow.manage` | 创建实例、投递事件与取消工作流 | 否 |
+| `ack.decision.read` | 读取决策请求 | 否 |
+| `ack.decision.request` | 发起绑定资源与动作的决策请求 | 否 |
+| `ack.decision.decide` | 批准或拒绝待决决策 | **是** |
 
-> 注：`ack.channel.publish` 未列入 `HUMAN_ONLY_PERMISSIONS`；发布公告的权限仍受角色与频道类型校验。`ack.agent.manage` 另外在服务层按「共享活跃组织角色」判定，当前仅 `ORG_ADMIN` 实际通过（与 M1 Principal 管理一致）。
+> 注：`ack.channel.publish` 未列入 `HUMAN_ONLY_PERMISSIONS`；发布公告的权限仍受角色与频道类型校验。`ack.agent.manage` 另外在服务层按「共享活跃组织角色」判定，当前仅 `ORG_ADMIN` 实际通过（与 M1 Principal 管理一致）。执行取消另有服务层约束：仅执行所属 Agent 或人类 `PROJECT_ADMIN` 可取消（防止成员级 Agent 取消他人执行）。
 
 ## 角色映射
 
@@ -46,13 +57,13 @@
 |---|---|---|
 | `ORG_ADMIN` | ORGANIZATION | org.read/update/disable、principal.read/manage、membership.read/manage、project.create、audit.read、agent.read/manage |
 | `ORG_MEMBER` | ORGANIZATION | org.read、membership.read |
-| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send |
-| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send |
-| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read |
+| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request/decide |
+| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request |
+| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read、work_item.read、execution.read、session.read、workflow.read、decision.read |
 
 ## 人类专属权限（`HUMAN_ONLY_PERMISSIONS`）
 
-`ack.org.create`、`ack.org.update`、`ack.org.disable`、`ack.principal.manage`、`ack.membership.manage`、`ack.acl.manage`、`ack.project.create`、`ack.project.disable`、`ack.agent.manage`、`ack.channel.manage`。Agent 调用命中时返回 403 `HUMAN_REQUIRED` 并审计。
+`ack.org.create`、`ack.org.update`、`ack.org.disable`、`ack.principal.manage`、`ack.membership.manage`、`ack.acl.manage`、`ack.project.create`、`ack.project.disable`、`ack.agent.manage`、`ack.channel.manage`、`ack.decision.decide`。Agent 调用命中时返回 403 `HUMAN_REQUIRED` 并审计。
 
 ## 变更记录
 
@@ -60,6 +71,7 @@
 |---|---|---|
 | M1 | 建立 16 项权限 / 5 角色 / 25 条映射 | M1 交付合并（`696ae87`、`6a39816`） |
 | M2 | 新增 9 项权限（`ack.agent.*`、`ack.conversation.*`、`ack.channel.*`、`ack.message.*`），映射增至 46 条；`ack.agent.manage`、`ack.channel.manage` 加入人类专属；新增 6 个拒绝码与 20 个审计动作 | M2 交付合并（`7f66333`、`8d7074e` → `main` `2dab08d`），详见 `docs/development/m2-implementation-record.md` |
+| M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | **待人类批准**（M4 分支 `feat/m4-durable-work`；合并 `main` 前需批准本权限扩展），详见 `docs/development/m4-implementation-record.md` |
 
 ## 变更流程（必须遵守）
 

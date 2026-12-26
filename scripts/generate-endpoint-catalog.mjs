@@ -51,6 +51,12 @@ const groupTitles = {
   channels: '频道与订阅',
   messaging: '消息与线程',
   announcements: '公告',
+  delivery: '投递与收件箱',
+  'work-items': '工作项',
+  executions: '执行与租约',
+  sessions: '协作会话',
+  workflows: '工作流',
+  decisions: '决策',
 };
 const groups = new Map();
 for (const row of rows) {

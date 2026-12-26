@@ -104,6 +104,16 @@ export class MessagesService {
    * The mutation and its idempotency record commit in one transaction; a replay
    * with the same key returns the original response without side effects.
    */
+  private async assertSessionOpen(conversationId: string): Promise<void> {
+    const session = await this.prisma.collaborationSession.findUnique({
+      where: { conversationId },
+      select: { status: true },
+    });
+    if (session && session.status !== 'OPEN') {
+      throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Collaboration session is closed');
+    }
+  }
+
   private async writeWithIdempotency<T>(input: {
     actor: AuthenticatedPrincipal;
     scope: string;
@@ -318,6 +328,7 @@ export class MessagesService {
       ctx,
       { requireMember: true },
     );
+    await this.assertSessionOpen(conversationId);
     const prepared = await this.prepareEnvelope(
       actor,
       projectId,
@@ -582,6 +593,9 @@ export class MessagesService {
         ERROR_CODES.CONFLICT,
         'Announcement channels do not accept thread replies',
       );
+    }
+    if (root.conversationId) {
+      await this.assertSessionOpen(root.conversationId);
     }
     const prepared = await this.prepareEnvelope(
       actor,
