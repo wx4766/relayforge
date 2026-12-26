@@ -2,74 +2,3332 @@ openapi: 3.0.3
 info:
   title: RelayForge / ACK API
   version: 0.1.0
-  description: |
-    Baseline OpenAPI contract for RelayForge (ACK Collaboration Kernel + RelayForge
-    Engineering Pack). Phase 0 defines only the health probe; resource contracts are
-    added contract-first with each milestone (docs/architecture/04 §12).
+  description:
+    OpenAPI contract for RelayForge (ACK Collaboration Kernel + RelayForge Engineering Pack). M1 covers
+    identity & authentication (ADR-0007), organization/project/team, membership, RBAC + resource ACL (ADR-0008)
+    and audit queries. M2 adds Agent Registry (M2-01), conversations (M2-02), channels/channel announcements
+    (M2-03) and append-only messages/threads (M2-04). All errors use the unified envelope; cross-tenant
+    identifiers are reported as 404.
 servers:
   - url: /api/v1
+security:
+  - bearerAuth: []
 tags:
   - name: system
     description: Service health and operational endpoints
+  - name: auth
+    description: Human and agent authentication, token lifecycle
+  - name: principals
+    description: Principal profiles, creation and credential lifecycle
+  - name: organizations
+    description: Organizations, memberships, audit and project listing
+  - name: projects
+    description: Projects and project memberships
+  - name: teams
+    description: Project-scoped teams and team memberships
+  - name: acl
+    description: Project-scoped resource ACL entries
+  - name: agents
+    description: Agent Registry, presence, heartbeats and lifecycle operations
+  - name: conversations
+    description: DIRECT and GROUP conversations and their membership
+  - name: channels
+    description: Project channels, channel membership and subscriptions
+  - name: messaging
+    description: Append-only messages, replies and threads
+  - name: announcements
+    description: Announcement publishing, audience snapshots and corrections
 paths:
   /health:
     get:
       operationId: getHealth
       summary: Service health probe
+      tags:
+        - system
       description: Returns liveness information. Never requires authentication.
-      tags: [system]
+      security: []
       responses:
         '200':
           description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
           headers:
             x-request-id:
               description: Request correlation ID echoed by the server
               schema:
                 type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HealthResponse'
         default:
           description: Unexpected error envelope
           content:
             application/json:
+              schema: &id001
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/login:
+    post:
+      operationId: login
+      summary: Authenticate a human principal with email and password
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Token pair issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '429':
+          description: Too many attempts
+          content:
+            application/json:
+              schema: *id001
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      summary: Rotate a refresh token; reuse revokes the session family
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Token pair rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Sign the principal out, revoking all refresh tokens and outstanding access tokens
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Principal-wide logout; every refresh token is revoked and outstanding access tokens are rejected
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+  /agent/auth:
+    post:
+      operationId: agentAuth
+      summary: Exchange a one-time agent credential for an access token
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentAuthRequest'
+      responses:
+        '200':
+          description: Agent access token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentTokenResponse'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+  /principals/me:
+    get:
+      operationId: getCurrentPrincipal
+      summary: Read the authenticated principal profile
+      tags:
+        - principals
+      responses:
+        '200':
+          description: Caller profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPrincipal'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /principals/{principalId}:
+    get:
+      operationId: getPrincipal
+      summary: Read a principal profile within a shared organization
+      tags:
+        - principals
+      parameters:
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '200':
+          description: Principal profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPrincipal'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/principals:
+    get:
+      operationId: listOrganizationPrincipals
+      summary: List active principals of an organization
+      tags:
+        - principals
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Active principals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublicPrincipal'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: createPrincipal
+      summary: Create a HUMAN or AGENT principal in the organization
+      tags:
+        - principals
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePrincipalRequest'
+      responses:
+        '201':
+          description: Principal created; agent secrets are returned exactly once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatePrincipalResponse'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /principals/{principalId}/credential-rotations:
+    post:
+      operationId: rotatePrincipalCredential
+      summary: Rotate an agent credential (previous secret and tokens are revoked)
+      tags:
+        - principals
+      parameters:
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '201':
+          description: New one-time agent credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OneTimeCredential'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /principals/{principalId}/disable:
+    post:
+      operationId: disablePrincipal
+      summary: Disable a principal, revoking credentials and tokens
+      tags:
+        - principals
+      parameters:
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '200':
+          description: Principal disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPrincipal'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /organizations:
+    get:
+      operationId: listMyOrganizations
+      summary: List active organizations the caller belongs to
+      tags:
+        - organizations
+      responses:
+        '200':
+          description: Organizations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: createOrganization
+      summary: Create an organization; the human caller becomes ORG_ADMIN
+      tags:
+        - organizations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationRequest'
+      responses:
+        '201':
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}:
+    get:
+      operationId: getOrganization
+      summary: Read an organization
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    patch:
+      operationId: updateOrganization
+      summary: Update organization profile (human org admin only)
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationRequest'
+      responses:
+        '200':
+          description: Organization updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/disable:
+    post:
+      operationId: disableOrganization
+      summary: Disable an organization (human org admin only)
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Organization disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/members:
+    get:
+      operationId: listOrganizationMembers
+      summary: List organization memberships
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Organization memberships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrganizationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: addOrganizationMember
+      summary: Add or re-activate an organization membership (human only)
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddOrganizationMemberRequest'
+      responses:
+        '201':
+          description: Membership granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/members/{principalId}:
+    patch:
+      operationId: updateOrganizationMember
+      summary: Change an organization membership role (human only)
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/PrincipalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationMemberRequest'
+      responses:
+        '200':
+          description: Membership updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+    delete:
+      operationId: removeOrganizationMember
+      summary: Revoke an organization membership (human only)
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '200':
+          description: Membership revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: Query audit events for an organization
+      tags:
+        - organizations
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/AuditProjectId'
+        - $ref: '#/components/parameters/AuditAction'
+        - $ref: '#/components/parameters/AuditOutcome'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Audit events page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventList'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /organizations/{organizationId}/projects:
+    get:
+      operationId: listOrganizationProjects
+      summary: List projects in the organization that the caller can access
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      responses:
+        '200':
+          description: Projects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Project'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: createProject
+      summary: Create a project; the human caller becomes PROJECT_ADMIN
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}:
+    get:
+      operationId: getProject
+      summary: Read a project
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    patch:
+      operationId: updateProject
+      summary: Update a project
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: Project updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/disable:
+    post:
+      operationId: disableProject
+      summary: Disable a project (human project admin only)
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/members:
+    get:
+      operationId: listProjectMembers
+      summary: List project memberships
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project memberships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProjectMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: addProjectMember
+      summary: Add or re-activate a project membership (human only)
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddProjectMemberRequest'
+      responses:
+        '201':
+          description: Membership granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/members/{principalId}:
+    patch:
+      operationId: updateProjectMember
+      summary: Change a project membership role (human only)
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/PrincipalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectMemberRequest'
+      responses:
+        '200':
+          description: Membership updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+    delete:
+      operationId: removeProjectMember
+      summary: Revoke a project membership and its team memberships (human only)
+      tags:
+        - projects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '200':
+          description: Membership revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/teams:
+    get:
+      operationId: listTeams
+      summary: List teams in a project
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Teams
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Team'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: createTeam
+      summary: Create a team in a project
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeamRequest'
+      responses:
+        '201':
+          description: Team created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/teams/{teamId}:
+    get:
+      operationId: getTeam
+      summary: Read a team
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '200':
+          description: Team
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    patch:
+      operationId: updateTeam
+      summary: Update a team
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTeamRequest'
+      responses:
+        '200':
+          description: Team updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/teams/{teamId}/disable:
+    post:
+      operationId: disableTeam
+      summary: Disable a team
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '200':
+          description: Team disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/teams/{teamId}/members:
+    get:
+      operationId: listTeamMembers
+      summary: List team memberships
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '200':
+          description: Team memberships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TeamMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    post:
+      operationId: addTeamMember
+      summary: Add a project member to a team
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTeamMemberRequest'
+      responses:
+        '201':
+          description: Team membership created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/teams/{teamId}/members/{principalId}:
+    delete:
+      operationId: removeTeamMember
+      summary: Remove a principal from a team
+      tags:
+        - teams
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '204':
+          description: Team membership removed
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/acl:
+    get:
+      operationId: listAclEntries
+      summary: List resource ACL entries for a project
+      tags:
+        - acl
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/AclResourceType'
+        - $ref: '#/components/parameters/AclResourceId'
+      responses:
+        '200':
+          description: ACL entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AclEntry'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+    put:
+      operationId: upsertAclEntry
+      summary: Create or update a resource ACL entry (human only)
+      tags:
+        - acl
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertAclRequest'
+      responses:
+        '200':
+          description: ACL entry stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AclEntry'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema: *id001
+  /projects/{projectId}/acl/{aclId}:
+    delete:
+      operationId: deleteAclEntry
+      summary: Delete a resource ACL entry (human only)
+      tags:
+        - acl
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/AclId'
+      responses:
+        '204':
+          description: ACL entry deleted
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema: *id001
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema: *id001
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema: *id001
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema: *id001
+  /agents/me/registration:
+    get:
+      operationId: getOwnAgentRegistration
+      summary: Read the authenticated agent registration and computed presence
+      tags:
+        - agents
+      responses:
+        '200':
+          description: Agent registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateOwnAgentRegistration
+      summary: Update the authenticated agent runtime metadata
+      tags:
+        - agents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAgentRegistrationRequest'
+      responses:
+        '200':
+          description: Agent registration updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/me/heartbeat:
+    post:
+      operationId: recordAgentHeartbeat
+      summary: Record an agent heartbeat and refresh online presence
+      tags:
+        - agents
+      responses:
+        '200':
+          description: Heartbeat acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatAck'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/{agentId}/suspend:
+    post:
+      operationId: suspendAgent
+      summary: Suspend an agent (invalidates existing tokens immediately)
+      tags:
+        - agents
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Agent suspended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/{agentId}/resume:
+    post:
+      operationId: resumeAgent
+      summary: Resume a suspended agent registration
+      tags:
+        - agents
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Agent resumed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /agents/{agentId}/revoke:
+    post:
+      operationId: revokeAgent
+      summary: Permanently revoke an agent and all of its credentials
+      tags:
+        - agents
+      parameters:
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Agent revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/agents:
+    get:
+      operationId: listProjectAgents
+      summary: List active agents registered in the project
+      tags:
+        - agents
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project agents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/agents/{agentId}:
+    get:
+      operationId: getProjectAgent
+      summary: Read one agent registration within the project
+      tags:
+        - agents
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/AgentId'
+      responses:
+        '200':
+          description: Agent registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistration'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/conversations:
+    get:
+      operationId: listConversations
+      summary: List conversations where the caller holds an active membership
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Caller conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conversation'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createConversation
+      summary: Create a GROUP or DIRECT conversation
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationRequest'
+      responses:
+        '201':
+          description: Conversation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/conversations/{conversationId}:
+    get:
+      operationId: getConversation
+      summary: Read a conversation as an active member
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: Conversation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/conversations/{conversationId}/members:
+    get:
+      operationId: listConversationMembers
+      summary: List active members of a conversation
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: Conversation members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: addConversationMember
+      summary: Add a project member to a GROUP conversation (owner only)
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddConversationMemberRequest'
+      responses:
+        '201':
+          description: Member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/conversations/{conversationId}/members/{principalId}:
+    delete:
+      operationId: removeConversationMember
+      summary: Remove a member from a GROUP conversation (owner only)
+      tags:
+        - conversations
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '204':
+          description: Conversation membership removed
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels:
+    get:
+      operationId: listChannels
+      summary: List active channels visible to the caller
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Visible channels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Channel'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createChannel
+      summary: Create a public, private or announcement channel
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChannelRequest'
+      responses:
+        '201':
+          description: Channel created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}:
+    get:
+      operationId: getChannel
+      summary: Read a channel visible to the caller
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Channel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateChannel
+      summary: Update a channel name or description
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateChannelRequest'
+      responses:
+        '200':
+          description: Channel updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/disable:
+    post:
+      operationId: disableChannel
+      summary: Disable a channel; all further access is rejected
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Channel disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/members:
+    get:
+      operationId: listChannelMembers
+      summary: List active channel members
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Channel members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChannelMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: addChannelMember
+      summary: Add a project member to a channel
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddChannelMemberRequest'
+      responses:
+        '201':
+          description: Channel member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelMember'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/members/{principalId}:
+    delete:
+      operationId: removeChannelMember
+      summary: Remove a channel member and their channel subscriptions
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+        - $ref: '#/components/parameters/PrincipalId'
+      responses:
+        '204':
+          description: Channel member removed
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/subscriptions/me:
+    put:
+      operationId: subscribeToChannel
+      summary: Subscribe the caller to a visible channel (idempotent)
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: unsubscribeFromChannel
+      summary: Remove the caller subscription from a channel
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '204':
+          description: Subscription removed
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/subscriptions:
+    get:
+      operationId: listChannelSubscriptions
+      summary: List subscriptions for a visible channel
+      tags:
+        - channels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Channel subscriptions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Subscription'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /message-schemas:
+    get:
+      operationId: listMessageSchemas
+      summary: List message schemas registered in this deployment
+      tags:
+        - messaging
+      responses:
+        '200':
+          description: Registered message schemas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageSchemaList'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/conversations/{conversationId}/messages:
+    get:
+      operationId: listConversationMessages
+      summary: List conversation timeline messages visible to the caller
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, maximum 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: Message page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePage'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: sendConversationMessage
+      summary: Send a message to a conversation
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/messages:
+    get:
+      operationId: listChannelMessages
+      summary: List channel timeline messages visible to the caller
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, maximum 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: Message page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePage'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: sendChannelMessage
+      summary: Send a message to a non-announcement channel
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/messages/{messageId}:
+    get:
+      operationId: getMessage
+      summary: Read a single message within the caller scope
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: Message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/messages/{messageId}/replies:
+    get:
+      operationId: listMessageReplies
+      summary: List thread replies for a root message
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/MessageId'
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 50, maximum 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: Reply page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePage'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: replyToMessage
+      summary: Reply to a root message (threads are one level deep)
+      tags:
+        - messaging
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/MessageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Reply created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/announcements:
+    post:
+      operationId: publishAnnouncement
+      summary: Publish an announcement and freeze its audience snapshot
+      tags:
+        - announcements
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishAnnouncementRequest'
+      responses:
+        '201':
+          description: Announcement published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedAnnouncement'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/announcements/{messageId}/corrections:
+    post:
+      operationId: correctAnnouncement
+      summary: Publish a correction as a new announcement with a re-resolved audience
+      tags:
+        - announcements
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+        - $ref: '#/components/parameters/MessageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectAnnouncementRequest'
+      responses:
+        '201':
+          description: Correction published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedAnnouncement'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/channels/{channelId}/announcements/{messageId}/audience:
+    get:
+      operationId: getAnnouncementAudience
+      summary: Read the frozen audience snapshot of an announcement
+      tags:
+        - announcements
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ChannelId'
+        - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: Audience snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudienceSnapshotDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or human-only boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema: &id002
+        type: string
+        format: uuid
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: *id002
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      schema: *id002
+    PrincipalId:
+      name: principalId
+      in: path
+      required: true
+      schema: *id002
+    AclId:
+      name: aclId
+      in: path
+      required: true
+      schema: *id002
+    AuditProjectId:
+      name: projectId
+      in: query
+      required: false
+      schema: *id002
+    AuditAction:
+      name: action
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+    AuditOutcome:
+      name: outcome
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+          - SUCCESS
+          - DENIED
+          - FAILURE
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+    AclResourceType:
+      name: resourceType
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+          - project
+          - team
+    AclResourceId:
+      name: resourceId
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ChannelId:
+      name: channelId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MessageLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size (default 50, maximum 100)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    MessageOffset:
+      name: offset
+      in: query
+      required: false
+      description: Number of items to skip
+      schema:
+        type: integer
+        minimum: 0
   schemas:
     HealthResponse:
       type: object
       additionalProperties: false
-      required: [status, service, version, timestamp, requestId]
       properties:
         status:
           type: string
-          enum: [ok]
+          enum:
+            - ok
         service:
           type: string
           example: relayforge-engineering-backend
         version:
           type: string
           example: 0.1.0
-        timestamp:
+        timestamp: &id003
           type: string
           format: date-time
         requestId:
           type: string
-          example: 7f1d2c3b-4a5e-4f6a-8b9c-0d1e2f3a4b5c
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - requestId
     ErrorResponse:
       type: object
       additionalProperties: false
-      required: [error]
+      required:
+        - error
       properties:
         error:
           type: object
           additionalProperties: false
-          required: [code, message, requestId]
+          required:
+            - code
+            - message
+            - requestId
           properties:
             code:
               type: string
+              enum:
+                - VALIDATION_ERROR
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - NOT_FOUND
+                - CONFLICT
+                - TOO_MANY_REQUESTS
+                - INTERNAL_ERROR
               example: FORBIDDEN
             message:
               type: string
@@ -78,3 +3336,1429 @@ components:
             details:
               type: object
               additionalProperties: true
+    PublicPrincipal:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        kind:
+          type: string
+          enum:
+            - HUMAN
+            - AGENT
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        createdAt: *id003
+        updatedAt: *id003
+      required:
+        - id
+        - kind
+        - displayName
+        - email
+        - status
+        - createdAt
+        - updatedAt
+    Organization:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        slug:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        createdAt: *id003
+        updatedAt: *id003
+        disabledAt: &id004
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - slug
+        - name
+        - status
+        - createdAt
+        - updatedAt
+        - disabledAt
+    OrganizationMember:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        organizationId: *id002
+        principalId: *id002
+        roleKey:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - REVOKED
+        createdAt: *id003
+        updatedAt: *id003
+        revokedAt: *id004
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - organizationId
+        - principalId
+        - roleKey
+        - status
+        - createdAt
+        - updatedAt
+        - revokedAt
+        - principal
+    Project:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        organizationId: *id002
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        createdAt: *id003
+        updatedAt: *id003
+        disabledAt: *id004
+      required:
+        - id
+        - organizationId
+        - slug
+        - name
+        - description
+        - status
+        - createdAt
+        - updatedAt
+        - disabledAt
+    ProjectMember:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        projectId: *id002
+        principalId: *id002
+        roleKey:
+          type: string
+          enum:
+            - PROJECT_ADMIN
+            - PROJECT_MEMBER
+            - PROJECT_VIEWER
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - REVOKED
+        createdAt: *id003
+        updatedAt: *id003
+        revokedAt: *id004
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - projectId
+        - principalId
+        - roleKey
+        - status
+        - createdAt
+        - updatedAt
+        - revokedAt
+        - principal
+    Team:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        projectId: *id002
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        createdAt: *id003
+        updatedAt: *id003
+        disabledAt: *id004
+      required:
+        - id
+        - projectId
+        - slug
+        - name
+        - description
+        - status
+        - createdAt
+        - updatedAt
+        - disabledAt
+    TeamMember:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        teamId: *id002
+        projectId: *id002
+        principalId: *id002
+        createdAt: *id003
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - teamId
+        - projectId
+        - principalId
+        - createdAt
+        - principal
+    AclEntry:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        projectId: *id002
+        resourceType:
+          type: string
+          enum:
+            - project
+            - team
+        resourceId:
+          type: string
+        principalId: *id002
+        permissionKey:
+          type: string
+          enum:
+            - ack.project.read
+            - ack.project.update
+            - ack.team.read
+            - ack.team.manage
+        effect:
+          type: string
+          enum:
+            - ALLOW
+            - DENY
+        createdByPrincipalId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt: *id003
+        updatedAt: *id003
+      required:
+        - id
+        - projectId
+        - resourceType
+        - resourceId
+        - principalId
+        - permissionKey
+        - effect
+        - createdByPrincipalId
+        - createdAt
+        - updatedAt
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id002
+        organizationId:
+          type: string
+          format: uuid
+          nullable: true
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+        actorPrincipalId:
+          type: string
+          format: uuid
+          nullable: true
+        actorKind:
+          type: string
+          enum:
+            - HUMAN
+            - AGENT
+          nullable: true
+        action:
+          type: string
+        resourceType:
+          type: string
+          nullable: true
+        resourceId:
+          type: string
+          nullable: true
+        outcome:
+          type: string
+          enum:
+            - SUCCESS
+            - DENIED
+            - FAILURE
+        requestId:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+        createdAt: *id003
+      required:
+        - id
+        - organizationId
+        - projectId
+        - actorPrincipalId
+        - actorKind
+        - action
+        - resourceType
+        - resourceId
+        - outcome
+        - requestId
+        - metadata
+        - createdAt
+    AuditEventList:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        limit:
+          type: integer
+        offset:
+          type: integer
+      required:
+        - items
+        - limit
+        - offset
+    OneTimeCredential:
+      type: object
+      additionalProperties: false
+      properties:
+        credentialId: *id002
+        secret:
+          type: string
+      required:
+        - credentialId
+        - secret
+    CreatePrincipalResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+        credential:
+          $ref: '#/components/schemas/OneTimeCredential'
+      required:
+        - principal
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+        refreshToken:
+          type: string
+        refreshTokenExpiresIn:
+          type: integer
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - tokenType
+        - accessToken
+        - expiresIn
+        - refreshToken
+        - refreshTokenExpiresIn
+        - principal
+    AgentTokenResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - tokenType
+        - accessToken
+        - expiresIn
+        - principal
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+        - email
+        - password
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken:
+          type: string
+          minLength: 16
+          maxLength: 512
+      required:
+        - refreshToken
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken:
+          type: string
+          minLength: 16
+          maxLength: 512
+      required: []
+    AgentAuthRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        credentialId: *id002
+        secret:
+          type: string
+          minLength: 16
+          maxLength: 512
+      required:
+        - credentialId
+        - secret
+    CreatePrincipalRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - HUMAN
+            - AGENT
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+        agentName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        runtimeType:
+          type: string
+          minLength: 1
+          maxLength: 48
+          pattern: '^[a-z0-9][a-z0-9._-]{0,47}$'
+        version:
+          type: string
+          minLength: 1
+          maxLength: 32
+      required:
+        - kind
+        - displayName
+    CreateOrganizationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        slug:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required:
+        - slug
+        - name
+    UpdateOrganizationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required: []
+    AddOrganizationMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId: *id002
+        roleKey:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+      required:
+        - principalId
+        - roleKey
+    UpdateOrganizationMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        roleKey:
+          type: string
+          enum:
+            - ORG_ADMIN
+            - ORG_MEMBER
+      required:
+        - roleKey
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        slug:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+      required:
+        - slug
+        - name
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+      required: []
+    AddProjectMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId: *id002
+        roleKey:
+          type: string
+          enum:
+            - PROJECT_ADMIN
+            - PROJECT_MEMBER
+            - PROJECT_VIEWER
+      required:
+        - principalId
+        - roleKey
+    UpdateProjectMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        roleKey:
+          type: string
+          enum:
+            - PROJECT_ADMIN
+            - PROJECT_MEMBER
+            - PROJECT_VIEWER
+      required:
+        - roleKey
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        slug:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{1,62}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+      required:
+        - slug
+        - name
+    UpdateTeamRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+      required: []
+    AddTeamMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId: *id002
+      required:
+        - principalId
+    UpsertAclRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        resourceType:
+          type: string
+          enum:
+            - project
+            - team
+        resourceId:
+          type: string
+          minLength: 1
+          maxLength: 100
+        principalId: *id002
+        permission:
+          type: string
+          enum:
+            - ack.project.read
+            - ack.project.update
+            - ack.team.read
+            - ack.team.manage
+        effect:
+          type: string
+          enum:
+            - ALLOW
+            - DENY
+      required:
+        - resourceType
+        - resourceId
+        - principalId
+        - permission
+        - effect
+    AgentCapability:
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[a-z0-9][a-z0-9._:-]{0,63}$'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 200
+        version:
+          type: string
+          minLength: 1
+          maxLength: 32
+      required:
+        - key
+    AgentPresence:
+      type: object
+      additionalProperties: false
+      properties:
+        online:
+          type: boolean
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+          nullable: true
+        onlineWindowSeconds:
+          type: integer
+      required:
+        - online
+        - lastHeartbeatAt
+        - onlineWindowSeconds
+    AgentRegistration:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        principalId:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - SUSPENDED
+            - REVOKED
+        runtimeType:
+          type: string
+        runtimeVersion:
+          type: string
+          nullable: true
+        version:
+          type: string
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentCapability'
+        heartbeatIntervalSeconds:
+          type: integer
+        presence:
+          $ref: '#/components/schemas/AgentPresence'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        suspendedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - principalId
+        - organizationId
+        - name
+        - status
+        - runtimeType
+        - runtimeVersion
+        - version
+        - capabilities
+        - heartbeatIntervalSeconds
+        - presence
+        - createdAt
+        - updatedAt
+        - suspendedAt
+        - revokedAt
+    HeartbeatAck:
+      type: object
+      additionalProperties: false
+      properties:
+        receivedAt:
+          type: string
+          format: date-time
+        online:
+          type: boolean
+        status:
+          type: string
+          enum:
+            - ACTIVE
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+        onlineWindowSeconds:
+          type: integer
+      required:
+        - receivedAt
+        - online
+        - status
+        - lastHeartbeatAt
+        - onlineWindowSeconds
+    UpdateAgentRegistrationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        runtimeType:
+          type: string
+          minLength: 1
+          maxLength: 48
+          pattern: '^[a-z0-9][a-z0-9._-]{0,47}$'
+        runtimeVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        version:
+          type: string
+          minLength: 1
+          maxLength: 32
+        capabilities:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/AgentCapability'
+        heartbeatIntervalSeconds:
+          type: integer
+          minimum: 5
+          maximum: 3600
+      required: []
+    Conversation:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - DIRECT
+            - GROUP
+        title:
+          type: string
+          nullable: true
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - type
+        - title
+        - createdByPrincipalId
+        - createdAt
+        - updatedAt
+    ConversationMember:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        principalId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+            - OWNER
+            - MEMBER
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - REMOVED
+        joinedAt:
+          type: string
+          format: date-time
+        removedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - conversationId
+        - projectId
+        - principalId
+        - role
+        - status
+        - joinedAt
+        - removedAt
+        - createdAt
+        - updatedAt
+        - principal
+    CreateConversationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - DIRECT
+            - GROUP
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        memberPrincipalIds:
+          type: array
+          minItems: 1
+          maxItems: 99
+          items:
+            type: string
+            format: uuid
+      required:
+        - type
+        - memberPrincipalIds
+    AddConversationMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId:
+          type: string
+          format: uuid
+      required:
+        - principalId
+    Channel:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - PROJECT_PUBLIC
+            - PROJECT_PRIVATE
+            - ANNOUNCEMENT
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - DISABLED
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        disabledAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - projectId
+        - type
+        - slug
+        - name
+        - description
+        - status
+        - createdByPrincipalId
+        - createdAt
+        - updatedAt
+        - disabledAt
+    ChannelMember:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        channelId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        principalId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+            - OWNER
+            - MEMBER
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - REMOVED
+        joinedAt:
+          type: string
+          format: date-time
+        removedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        principal:
+          $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - channelId
+        - projectId
+        - principalId
+        - role
+        - status
+        - joinedAt
+        - removedAt
+        - createdAt
+        - updatedAt
+        - principal
+    Subscription:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        channelId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        principalId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - channelId
+        - projectId
+        - principalId
+        - createdAt
+    CreateChannelRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - PROJECT_PUBLIC
+            - PROJECT_PRIVATE
+            - ANNOUNCEMENT
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 63
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+        - type
+        - slug
+        - name
+    UpdateChannelRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required: []
+    AddChannelMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        principalId:
+          type: string
+          format: uuid
+      required:
+        - principalId
+    Message:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+        channelId:
+          type: string
+          format: uuid
+          nullable: true
+        threadId:
+          type: string
+          format: uuid
+          nullable: true
+        senderPrincipalId:
+          type: string
+          format: uuid
+        intent:
+          type: string
+          enum:
+            - REQUEST
+            - RESPONSE
+            - NOTIFY
+            - HANDOFF
+            - CLARIFICATION
+            - APPROVAL_REQUEST
+            - DECISION
+            - ARTIFACT_PUBLISHED
+        schema:
+          type: string
+        schemaVersion:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+        schemaRegistered:
+          type: boolean
+        artifactRefs:
+          type: array
+          items:
+            type: string
+            format: uuid
+        correlationId:
+          type: string
+          format: uuid
+          nullable: true
+        causationId:
+          type: string
+          format: uuid
+          nullable: true
+        correctsMessageId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - conversationId
+        - channelId
+        - threadId
+        - senderPrincipalId
+        - intent
+        - schema
+        - schemaVersion
+        - payload
+        - schemaRegistered
+        - artifactRefs
+        - correlationId
+        - causationId
+        - correctsMessageId
+        - createdAt
+    MessagePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - limit
+        - offset
+        - total
+    MessageSchemaSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        schema:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+      required:
+        - schema
+        - version
+        - description
+    MessageSchemaList:
+      type: object
+      additionalProperties: false
+      properties:
+        schemas:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageSchemaSummary'
+      required:
+        - schemas
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        intent:
+          type: string
+          enum:
+            - REQUEST
+            - RESPONSE
+            - NOTIFY
+            - HANDOFF
+            - CLARIFICATION
+            - APPROVAL_REQUEST
+            - DECISION
+            - ARTIFACT_PUBLISHED
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+        schemaVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+        payload:
+          type: object
+          additionalProperties: true
+        artifactRefs:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        correlationId:
+          type: string
+          format: uuid
+        causationId:
+          type: string
+          format: uuid
+      required:
+        - intent
+        - payload
+    AudienceSpec:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          enum:
+            - PROJECT_MEMBERS
+            - TEAM
+            - CHANNEL_MEMBERS
+        teamId:
+          type: string
+          format: uuid
+      required:
+        - scope
+    PublishAnnouncementRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+        schemaVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+        payload:
+          type: object
+          additionalProperties: true
+        artifactRefs:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        correlationId:
+          type: string
+          format: uuid
+        causationId:
+          type: string
+          format: uuid
+        audience:
+          $ref: '#/components/schemas/AudienceSpec'
+      required:
+        - payload
+        - audience
+    CorrectAnnouncementRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+        schemaVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+        payload:
+          type: object
+          additionalProperties: true
+        artifactRefs:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        correlationId:
+          type: string
+          format: uuid
+        causationId:
+          type: string
+          format: uuid
+      required:
+        - payload
+    AudienceSnapshotSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        channelId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - PROJECT_MEMBERS
+            - TEAM
+            - CHANNEL_MEMBERS
+        teamId:
+          type: string
+          format: uuid
+          nullable: true
+        memberCount:
+          type: integer
+        resolvedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - channelId
+        - messageId
+        - scope
+        - teamId
+        - memberCount
+        - resolvedAt
+    AudienceSnapshotDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        channelId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum:
+            - PROJECT_MEMBERS
+            - TEAM
+            - CHANNEL_MEMBERS
+        teamId:
+          type: string
+          format: uuid
+          nullable: true
+        memberCount:
+          type: integer
+        resolvedAt:
+          type: string
+          format: date-time
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicPrincipal'
+      required:
+        - id
+        - projectId
+        - channelId
+        - messageId
+        - scope
+        - teamId
+        - memberCount
+        - resolvedAt
+        - members
+    PublishedAnnouncement:
+      type: object
+      additionalProperties: false
+      properties:
+        message:
+          $ref: '#/components/schemas/Message'
+        audience:
+          $ref: '#/components/schemas/AudienceSnapshotSummary'
+      required:
+        - message
+        - audience

@@ -64,6 +64,46 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_test
 
+  authorization:
+    name: Authorization & cross-tenant security
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relayforge
+          POSTGRES_PASSWORD: relayforge
+          POSTGRES_DB: relayforge_authz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relayforge -d relayforge_authz"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Authorization manifest coverage
+        run: pnpm check:authz
+      - name: Apply migrations on a clean database
+        run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
+        env:
+          DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
+      - name: Integration tests (M1 + M2)
+        run: pnpm test:integration
+        env:
+          TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
+      - name: Cross-tenant security baseline (required gate)
+        run: pnpm test:security
+        env:
+          TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
+
   audit:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest

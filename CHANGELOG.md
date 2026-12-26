@@ -4,6 +4,82 @@
 
 ## [Unreleased]
 
+### Added — M1 ACK Foundation
+
+- **M1-01 Principal 与认证（ADR-0007）**
+  - `principals`、`credentials`、`agent_registrations` 数据模型与迁移 `20261226010000_m1_ack_foundation`
+  - Argon2id 密码哈希、HS256 短期 JWT 访问令牌（`jose`）、不透明刷新令牌（库中仅存 SHA-256）与轮换/重用检测
+  - Human 登录/刷新/登出、Agent 一次性密钥换取令牌与凭证轮换；`tokenVersion` 实现登出与撤销即时生效
+  - 登录失败内存限流（429）、全局 `AuthGuard`、每次拒绝写入 `audit_events`、统一错误信封
+  - 管理员引导 CLI：`pnpm bootstrap:admin`
+- **M1-02 Organization / Project / Team**
+  - 组织、项目、团队 CRUD 与禁用；创建者自动成为 `ORG_ADMIN` / `PROJECT_ADMIN`
+  - 所有项目级资源（团队、成员关系、ACL、审计事件）显式绑定 `project_id`
+  - 列表按调用者活跃成员关系过滤；跨组织 Principal 引用按 404 + `RESOURCE_OUT_OF_SCOPE` 审计处理
+- **M1-03 Membership / RBAC / Resource ACL（ADR-0008）**
+  - 16 项权限、5 个系统角色、25 条角色权限种子；六步授权链统一收敛到 `PolicyService`
+  - 默认拒绝并记录 `authz.denied`（含稳定 reason 码）；撤权与角色变更下一次请求立即生效
+  - 最后管理员保护（组织与项目）；`HUMAN_ONLY_PERMISSIONS` 阻止 Agent 执行治理类操作
+  - 资源 ACL：存在条目即受限、DENY 优先、需显式 ALLOW；ACL 管理仅限项目内有效资源与活跃成员
+- **M1-04 跨项目越权测试基线**
+  - 双租户/双项目夹具（`tests/security/fixtures.ts`）与 37 条受保护路由授权清单（`tests/security/authorization-manifest.json`）
+  - `scripts/check-authz-coverage.mjs` 双向校验控制器路由与清单；`pnpm check:authz`
+  - `tests/security/cross-tenant.security.test.ts`：逐路由未认证 401、跨租户拒绝、伪造 `project_id`、跨租户 principal 引用与状态零变更断言
+  - CI 新增 `authorization` 必需门禁任务
+- **契约与测试**
+  - `packages/ack-api/openapi/openapi.yaml` 覆盖全部 41 条路由（4 公开 + 37 受保护）与 M1 Schema
+  - 契约测试校验文档覆盖、公共/受保护安全声明与真实响应（含错误信封）
+  - 集成测试：认证 17 条、工作区 9 条、授权 9 条；单元测试覆盖 ACL 评估、令牌、密码策略与限流窗口
+  - 本地 `.env` 自动加载（`src/env.ts`）；`.env.example` 增加 `AUTH_*` 变量
+
+### Fixed / Security — M1 review
+
+  - 团队级 `ack.team.read` / `ack.team.manage` 资源 ACL 现覆盖禁用、成员列表与增删，并过滤 `GET /teams` 受限团队（R-01）
+  - 刷新令牌轮换改为事务内条件更新，并发重放与顺序重放同样触发全家撤销与 `tokenVersion++`（R-02）
+  - 最后管理员保护只统计活跃主体；禁用主体在同一事务撤销组织/项目成员关系、团队席位与 ACL，并保护其作为最后管理员的活跃组织/项目（R-03）
+  - 登出改为主体级：撤销该主体全部刷新令牌并失效全部访问令牌；OpenAPI 描述同步（R-04）
+  - Principal 管理接口区分 `ORGANIZATION_MEMBERSHIP_MISSING` / `ROLE_PERMISSION_MISSING` / `HUMAN_REQUIRED`，审计作用域不再写入目标组织（R-05）
+  - 移除组织/项目成员级联撤销项目成员关系、团队席位与 ACL，重新加入不会恢复旧权限（R-06）
+  - ACL 写入改为自然键原子 `upsert`；可 ACL 控制权限集合改为复用 `ack-core` 定义（R-07、R-08）
+  - `AUTH_JWT_SECRET` 拒绝示例占位值；登录限流跟踪 key 数设置上限（R-09、R-10）
+  - 授权清单脚本补充 `permission` 字段校验；跨租户快照纳入 `team_memberships`；修正实施记录中的多组织规则描述（R-11、R-13、R-12）
+  - 新增评审记录：`docs/development/m1-review.md`
+
+### Added — M2 Collaboration
+
+- **M2-01 Agent Registry**
+  - `agent_registrations` 扩展运行时元数据（`runtime_type`、`runtime_version`、`version`、`capabilities`、`heartbeat_interval_seconds`、`last_heartbeat_at`、`suspended_at`）
+  - 生命周期（`ACTIVE`/`SUSPENDED`/`REVOKED`）与计算值 `presence.online` 分离（`lastHeartbeatAt` + `interval × 2` 窗口，不落库）
+  - Agent 自服务（读取/更新注册表、心跳）、人类管理（列表/详情、suspend/resume/revoke）；`suspend` 递增 `tokenVersion`、`revoke` 撤销全部凭证；Agent 不可管理注册表（`HUMAN_ONLY_PERMISSIONS`）
+- **M2-02 Conversation**
+  - `DIRECT`（每对主体唯一、无标题、成员不可变）与 `GROUP`（标题、创建者 `OWNER`、owner 专属成员管理）
+  - 仅 ACTIVE 成员可读写；`joinedAt` 历史可见性（加入前消息不可见，重新加入不回放，`HISTORY_NOT_VISIBLE`）
+- **M2-03 Channel / Announcement**
+  - 频道类型 `PROJECT_PUBLIC` / `PROJECT_PRIVATE` / `ANNOUNCEMENT`，管理权与内容读分离；禁用即全面拒绝（`CHANNEL_DISABLED`）
+  - 频道成员与幂等订阅（`PUT/DELETE .../subscriptions/me`），移除成员清理其订阅
+  - 公告受众快照（`PROJECT_MEMBERS` / `TEAM` / `CHANNEL_MEMBERS`）冻结与更正重解析（`correctsMessageId` 新消息）
+- **M2-04 Message / Thread**
+  - 统一消息信封、artifact 逻辑引用、`correlationId`/`causationId`；数据库触发器 `messages_immutable` 强制 append-only
+  - `MessageSchemaRegistry` 内置 `ack.message.text@1.0`；未知 Schema 默认 `STORE_OPAQUE`（`schemaRegistered=false` 并审计），`MESSAGE_UNKNOWN_SCHEMA_POLICY=REJECT` 可拒绝
+  - 线程：每个根消息唯一线程、禁止嵌套回复、公告消息不可回复、时间线仅列根消息与分页
+- **权限、契约与测试**
+  - 权限目录扩展至 25 项、系统角色 5 个共 46 条角色权限；新增 6 个稳定拒绝 reason 与 20 个审计动作
+  - 迁移 `20261226020000_m2_collaboration`：10 张新表、CHECK 约束、immutable 触发器、幂等种子
+  - OpenAPI 扩展至 77 条操作（59 个 Schema）；跨租户授权清单 73 条受保护路由（65 条 `crossTenant`）
+  - 集成测试：Agent Registry 6、会话 5、频道与公告 6、消息与线程 5；单元测试 9；契约测试 4；全量 22 个文件 136 条通过
+  - 实施记录：`docs/development/m2-implementation-record.md`
+
+### Fixed / Security — M2 deep review
+
+  - Agent 生命周期管理仅将被管理 Agent 的 ACTIVE 成员关系计为共享组织，并在多个共享活跃组织中按实际 `ack.agent.manage` 授权判定（R2-01）
+  - 全部 DTO 的可选字段改为仅 `undefined` 跳过校验（`SkipIfUndefined`），显式 JSON `null` 统一 400；公告 `audience` 缺失或为 null 不再触发 500（R2-02）
+  - Agent suspend/resume/revoke 在事务内按源状态条件更新，并发 suspend+revoke 也不会绕过 revoke 终态（R2-03）
+  - 协作成员准入与公告受众排除注册状态非 ACTIVE 的 Agent（SUSPENDED/REVOKED），受众快照只包含活跃协作者（R2-04）
+  - 频道订阅首次并发 PUT 保持幂等并仅记录一次创建审计（R2-05）
+  - 空白 `schema` / `schemaVersion` 返回 400，不再持久化空 Schema 的 opaque 消息（R2-06）
+  - 频道空 PATCH 变为无操作（不写库、不写审计）；Agent 列表增加稳定次序；跨租户状态快照覆盖全部 M2 子表；`.env.example` 补充 `MESSAGE_UNKNOWN_SCHEMA_POLICY`（R2-07 – R2-10）
+  - 新增评审记录：`docs/development/m2-review.md`；全量测试 136 → 141 条
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

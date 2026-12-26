@@ -1,0 +1,559 @@
+{
+  "version": 1,
+  "description": "Authorization manifest for RelayForge M1. scripts/check-authz-coverage.mjs fails when a controller route is missing here or an entry is stale. tests/security/cross-tenant.security.test.ts executes every protected entry for unauthenticated and cross-tenant denial.",
+  "publicEndpoints": [
+    {
+      "method": "GET",
+      "path": "/api/v1/health"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/refresh"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agent/auth"
+    }
+  ],
+  "protectedEndpoints": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "permission": null,
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/principals/me",
+      "permission": null,
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/principals/:principalId",
+      "permission": "ack.principal.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/organizations",
+      "permission": null,
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "permission": null,
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations/:organizationId",
+      "permission": "ack.org.read",
+      "crossTenant": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/organizations/:organizationId",
+      "permission": "ack.org.update",
+      "crossTenant": true,
+      "body": {
+        "name": "Cross Tenant Update"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/organizations/:organizationId/disable",
+      "permission": "ack.org.disable",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations/:organizationId/members",
+      "permission": "ack.membership.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/organizations/:organizationId/members",
+      "permission": "ack.membership.manage",
+      "crossTenant": true,
+      "body": {
+        "principalId": "{{attackerPrincipalId}}",
+        "roleKey": "ORG_MEMBER"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/organizations/:organizationId/members/:principalId",
+      "permission": "ack.membership.manage",
+      "crossTenant": true,
+      "body": {
+        "roleKey": "ORG_MEMBER"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/organizations/:organizationId/members/:principalId",
+      "permission": "ack.membership.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations/:organizationId/principals",
+      "permission": "ack.principal.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/organizations/:organizationId/principals",
+      "permission": "ack.principal.manage",
+      "crossTenant": true,
+      "body": {
+        "kind": "HUMAN",
+        "displayName": "Intruder",
+        "email": "intruder@example.test",
+        "password": "Intruder-Pass-2026"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations/:organizationId/audit-events",
+      "permission": "ack.audit.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/organizations/:organizationId/projects",
+      "permission": "ack.project.create",
+      "crossTenant": true,
+      "body": {
+        "slug": "intruder-project",
+        "name": "Intruder Project"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations/:organizationId/projects",
+      "permission": "ack.org.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/principals/:principalId/credential-rotations",
+      "permission": "ack.principal.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/principals/:principalId/disable",
+      "permission": "ack.principal.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId",
+      "permission": "ack.project.read",
+      "crossTenant": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId",
+      "permission": "ack.project.update",
+      "crossTenant": true,
+      "body": {
+        "name": "Cross Tenant Update"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/disable",
+      "permission": "ack.project.disable",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/members",
+      "permission": "ack.membership.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/members",
+      "permission": "ack.membership.manage",
+      "crossTenant": true,
+      "body": {
+        "principalId": "{{attackerPrincipalId}}",
+        "roleKey": "PROJECT_VIEWER"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/members/:principalId",
+      "permission": "ack.membership.manage",
+      "crossTenant": true,
+      "body": {
+        "roleKey": "PROJECT_VIEWER"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/members/:principalId",
+      "permission": "ack.membership.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/teams",
+      "permission": "ack.team.manage",
+      "crossTenant": true,
+      "body": {
+        "slug": "intruder-team",
+        "name": "Intruder Team"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/teams",
+      "permission": "ack.team.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/teams/:teamId",
+      "permission": "ack.team.read",
+      "crossTenant": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/teams/:teamId",
+      "permission": "ack.team.manage",
+      "crossTenant": true,
+      "body": {
+        "name": "Cross Tenant Update"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/teams/:teamId/disable",
+      "permission": "ack.team.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/teams/:teamId/members",
+      "permission": "ack.team.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/teams/:teamId/members",
+      "permission": "ack.team.manage",
+      "crossTenant": true,
+      "body": {
+        "principalId": "{{attackerPrincipalId}}"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/teams/:teamId/members/:principalId",
+      "permission": "ack.team.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/acl",
+      "permission": "ack.acl.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/projects/:projectId/acl",
+      "permission": "ack.acl.manage",
+      "crossTenant": true,
+      "body": {
+        "resourceType": "project",
+        "resourceId": "{{projectId}}",
+        "principalId": "{{attackerPrincipalId}}",
+        "permission": "ack.project.read",
+        "effect": "ALLOW"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/acl/:aclId",
+      "permission": "ack.acl.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/me/registration",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/agents/me/registration",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/me/heartbeat",
+      "permission": "ack.agent.read",
+      "crossTenant": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/:agentId/suspend",
+      "permission": "ack.agent.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/:agentId/resume",
+      "permission": "ack.agent.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/:agentId/revoke",
+      "permission": "ack.agent.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/agents",
+      "permission": "ack.agent.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/agents/:agentId",
+      "permission": "ack.agent.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/conversations",
+      "permission": "ack.conversation.manage",
+      "crossTenant": true,
+      "body": {
+        "type": "GROUP",
+        "title": "Intruder conversation",
+        "memberPrincipalIds": ["{{attackerPrincipalId}}"]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/conversations",
+      "permission": "ack.conversation.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId",
+      "permission": "ack.conversation.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId/members",
+      "permission": "ack.conversation.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId/members",
+      "permission": "ack.conversation.manage",
+      "crossTenant": true,
+      "body": {
+        "principalId": "{{attackerPrincipalId}}"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId/members/:principalId",
+      "permission": "ack.conversation.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels",
+      "permission": "ack.channel.manage",
+      "crossTenant": true,
+      "body": {
+        "type": "PROJECT_PUBLIC",
+        "slug": "intruder-channel",
+        "name": "Intruder Channel"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels/:channelId",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/channels/:channelId",
+      "permission": "ack.channel.manage",
+      "crossTenant": true,
+      "body": {
+        "name": "Intruder Rename"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/disable",
+      "permission": "ack.channel.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/members",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/members",
+      "permission": "ack.channel.manage",
+      "crossTenant": true,
+      "body": {
+        "principalId": "{{attackerPrincipalId}}"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/members/:principalId",
+      "permission": "ack.channel.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/subscriptions/me",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/subscriptions/me",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/subscriptions",
+      "permission": "ack.channel.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/message-schemas",
+      "permission": null,
+      "crossTenant": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId/messages",
+      "permission": "ack.message.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/conversations/:conversationId/messages",
+      "permission": "ack.message.send",
+      "crossTenant": true,
+      "body": {
+        "intent": "NOTIFY",
+        "payload": {
+          "text": "Intruder message"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/messages",
+      "permission": "ack.message.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/messages",
+      "permission": "ack.message.send",
+      "crossTenant": true,
+      "body": {
+        "intent": "NOTIFY",
+        "payload": {
+          "text": "Intruder message"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/messages/:messageId",
+      "permission": "ack.message.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/messages/:messageId/replies",
+      "permission": "ack.message.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/messages/:messageId/replies",
+      "permission": "ack.message.send",
+      "crossTenant": true,
+      "body": {
+        "intent": "NOTIFY",
+        "payload": {
+          "text": "Intruder message"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/announcements",
+      "permission": "ack.channel.publish",
+      "crossTenant": true,
+      "body": {
+        "payload": {
+          "text": "Intruder announcement"
+        },
+        "audience": {
+          "scope": "PROJECT_MEMBERS"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/announcements/:messageId/corrections",
+      "permission": "ack.channel.publish",
+      "crossTenant": true,
+      "body": {
+        "payload": {
+          "text": "Intruder correction"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/channels/:channelId/announcements/:messageId/audience",
+      "permission": "ack.message.read",
+      "crossTenant": true
+    }
+  ]
+}

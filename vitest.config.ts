@@ -1,10 +1,14 @@
 import { fileURLToPath } from 'node:url';
+import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
 const fromRoot = (relativePath: string): string =>
   fileURLToPath(new URL(relativePath, import.meta.url));
 
 export default defineConfig({
+  // NestJS dependency injection relies on emitDecoratorMetadata, which esbuild
+  // does not emit; SWC provides decorator metadata for in-process app tests.
+  plugins: [swc.vite()],
   resolve: {
     alias: {
       '@relayforge/ack-core': fromRoot('./packages/ack-core/src/index.ts'),
@@ -21,12 +25,15 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    setupFiles: ['./tests/setup.ts'],
+    fileParallelism: false,
     include: [
       'packages/*/src/**/*.test.ts',
       'applications/*/*/src/**/*.test.ts',
       'tests/unit/**/*.test.ts',
       'tests/contract/**/*.test.ts',
       'tests/integration/**/*.test.ts',
+      'tests/security/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 15_000,

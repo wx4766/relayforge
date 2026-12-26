@@ -59,3 +59,363 @@ export const DELIVERY_STATUSES = [
 ] as const;
 
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+// ---------------------------------------------------------------------------
+// M1 — Identity, Organization, Project, Team, Membership, Policy, Audit
+// ---------------------------------------------------------------------------
+
+/** Security principals are humans or agents; registrations/capabilities are separate. */
+export const PRINCIPAL_KINDS = ['HUMAN', 'AGENT'] as const;
+export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number];
+
+export const PRINCIPAL_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export type PrincipalStatus = (typeof PRINCIPAL_STATUSES)[number];
+
+export const CREDENTIAL_TYPES = ['PASSWORD', 'REFRESH_TOKEN', 'AGENT_SECRET'] as const;
+export type CredentialType = (typeof CREDENTIAL_TYPES)[number];
+
+export const CREDENTIAL_STATUSES = ['ACTIVE', 'ROTATED', 'REVOKED'] as const;
+export type CredentialStatus = (typeof CREDENTIAL_STATUSES)[number];
+
+/** Agent registration status is deliberately separate from online/heartbeat state (M2). */
+export const AGENT_REGISTRATION_STATUSES = ['ACTIVE', 'SUSPENDED', 'REVOKED'] as const;
+export type AgentRegistrationStatus = (typeof AGENT_REGISTRATION_STATUSES)[number];
+
+export const ORGANIZATION_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
+
+export const PROJECT_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const TEAM_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export type TeamStatus = (typeof TEAM_STATUSES)[number];
+
+export const MEMBERSHIP_STATUSES = ['ACTIVE', 'REVOKED'] as const;
+export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
+
+export const ACL_EFFECTS = ['ALLOW', 'DENY'] as const;
+export type AclEffect = (typeof ACL_EFFECTS)[number];
+
+/** Resource types that support explicit resource-level ACL entries in M1. */
+export const ACL_RESOURCE_TYPES = ['project', 'team'] as const;
+export type AclResourceType = (typeof ACL_RESOURCE_TYPES)[number];
+
+export const AUDIT_OUTCOMES = ['SUCCESS', 'DENIED', 'FAILURE'] as const;
+export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
+
+export const ROLE_SCOPES = ['ORGANIZATION', 'PROJECT'] as const;
+export type RoleScope = (typeof ROLE_SCOPES)[number];
+
+/** Permission keys enforced by the server-side PolicyService (default deny). */
+export const PERMISSIONS = {
+  ORG_CREATE: 'ack.org.create',
+  ORG_READ: 'ack.org.read',
+  ORG_UPDATE: 'ack.org.update',
+  ORG_DISABLE: 'ack.org.disable',
+  PRINCIPAL_READ: 'ack.principal.read',
+  PRINCIPAL_MANAGE: 'ack.principal.manage',
+  MEMBERSHIP_READ: 'ack.membership.read',
+  MEMBERSHIP_MANAGE: 'ack.membership.manage',
+  PROJECT_CREATE: 'ack.project.create',
+  PROJECT_READ: 'ack.project.read',
+  PROJECT_UPDATE: 'ack.project.update',
+  PROJECT_DISABLE: 'ack.project.disable',
+  TEAM_READ: 'ack.team.read',
+  TEAM_MANAGE: 'ack.team.manage',
+  ACL_MANAGE: 'ack.acl.manage',
+  AUDIT_READ: 'ack.audit.read',
+  AGENT_READ: 'ack.agent.read',
+  AGENT_MANAGE: 'ack.agent.manage',
+  CONVERSATION_READ: 'ack.conversation.read',
+  CONVERSATION_MANAGE: 'ack.conversation.manage',
+  CHANNEL_READ: 'ack.channel.read',
+  CHANNEL_MANAGE: 'ack.channel.manage',
+  CHANNEL_PUBLISH: 'ack.channel.publish',
+  MESSAGE_READ: 'ack.message.read',
+  MESSAGE_SEND: 'ack.message.send',
+} as const;
+
+export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export const ALL_PERMISSION_KEYS = Object.values(PERMISSIONS) as PermissionKey[];
+
+export const SYSTEM_ROLES = {
+  ORG_ADMIN: 'ORG_ADMIN',
+  ORG_MEMBER: 'ORG_MEMBER',
+  PROJECT_ADMIN: 'PROJECT_ADMIN',
+  PROJECT_MEMBER: 'PROJECT_MEMBER',
+  PROJECT_VIEWER: 'PROJECT_VIEWER',
+} as const;
+
+export type SystemRoleKey = (typeof SYSTEM_ROLES)[keyof typeof SYSTEM_ROLES];
+
+export const ORGANIZATION_ROLES: readonly SystemRoleKey[] = [
+  SYSTEM_ROLES.ORG_ADMIN,
+  SYSTEM_ROLES.ORG_MEMBER,
+];
+
+export const PROJECT_ROLES: readonly SystemRoleKey[] = [
+  SYSTEM_ROLES.PROJECT_ADMIN,
+  SYSTEM_ROLES.PROJECT_MEMBER,
+  SYSTEM_ROLES.PROJECT_VIEWER,
+];
+
+export const SYSTEM_ROLE_DEFINITIONS: readonly {
+  key: SystemRoleKey;
+  scope: RoleScope;
+  name: string;
+  description: string;
+  permissions: readonly PermissionKey[];
+}[] = [
+  {
+    key: SYSTEM_ROLES.ORG_ADMIN,
+    scope: 'ORGANIZATION',
+    name: 'Organization Admin',
+    description: 'Manages the organization, its principals, members and audit access.',
+    permissions: [
+      PERMISSIONS.ORG_READ,
+      PERMISSIONS.ORG_UPDATE,
+      PERMISSIONS.ORG_DISABLE,
+      PERMISSIONS.PRINCIPAL_READ,
+      PERMISSIONS.PRINCIPAL_MANAGE,
+      PERMISSIONS.MEMBERSHIP_READ,
+      PERMISSIONS.MEMBERSHIP_MANAGE,
+      PERMISSIONS.PROJECT_CREATE,
+      PERMISSIONS.AUDIT_READ,
+      PERMISSIONS.AGENT_READ,
+      PERMISSIONS.AGENT_MANAGE,
+    ],
+  },
+  {
+    key: SYSTEM_ROLES.ORG_MEMBER,
+    scope: 'ORGANIZATION',
+    name: 'Organization Member',
+    description: 'Belongs to the organization; project access still requires project membership.',
+    permissions: [PERMISSIONS.ORG_READ, PERMISSIONS.MEMBERSHIP_READ],
+  },
+  {
+    key: SYSTEM_ROLES.PROJECT_ADMIN,
+    scope: 'PROJECT',
+    name: 'Project Admin',
+    description: 'Manages the project, its teams, members, resource ACLs and settings.',
+    permissions: [
+      PERMISSIONS.PROJECT_READ,
+      PERMISSIONS.PROJECT_UPDATE,
+      PERMISSIONS.PROJECT_DISABLE,
+      PERMISSIONS.TEAM_READ,
+      PERMISSIONS.TEAM_MANAGE,
+      PERMISSIONS.MEMBERSHIP_READ,
+      PERMISSIONS.MEMBERSHIP_MANAGE,
+      PERMISSIONS.PRINCIPAL_READ,
+      PERMISSIONS.ACL_MANAGE,
+      PERMISSIONS.AGENT_READ,
+      PERMISSIONS.AGENT_MANAGE,
+      PERMISSIONS.CONVERSATION_READ,
+      PERMISSIONS.CONVERSATION_MANAGE,
+      PERMISSIONS.CHANNEL_READ,
+      PERMISSIONS.CHANNEL_MANAGE,
+      PERMISSIONS.CHANNEL_PUBLISH,
+      PERMISSIONS.MESSAGE_READ,
+      PERMISSIONS.MESSAGE_SEND,
+    ],
+  },
+  {
+    key: SYSTEM_ROLES.PROJECT_MEMBER,
+    scope: 'PROJECT',
+    name: 'Project Member',
+    description:
+      'Reads the project, its teams and principals; collaborates in conversations, channels and messages.',
+    permissions: [
+      PERMISSIONS.PROJECT_READ,
+      PERMISSIONS.TEAM_READ,
+      PERMISSIONS.MEMBERSHIP_READ,
+      PERMISSIONS.PRINCIPAL_READ,
+      PERMISSIONS.AGENT_READ,
+      PERMISSIONS.CONVERSATION_READ,
+      PERMISSIONS.CONVERSATION_MANAGE,
+      PERMISSIONS.CHANNEL_READ,
+      PERMISSIONS.MESSAGE_READ,
+      PERMISSIONS.MESSAGE_SEND,
+    ],
+  },
+  {
+    key: SYSTEM_ROLES.PROJECT_VIEWER,
+    scope: 'PROJECT',
+    name: 'Project Viewer',
+    description: 'Read-only access to the project, its channels and the conversations they join.',
+    permissions: [
+      PERMISSIONS.PROJECT_READ,
+      PERMISSIONS.AGENT_READ,
+      PERMISSIONS.CONVERSATION_READ,
+      PERMISSIONS.CHANNEL_READ,
+      PERMISSIONS.MESSAGE_READ,
+    ],
+  },
+];
+
+/**
+ * Permissions that only a HUMAN actor may exercise, regardless of role
+ * (docs/architecture/04 §14: agents must not change permissions or perform
+ * high-risk governance actions).
+ */
+export const HUMAN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSIONS.ORG_CREATE,
+  PERMISSIONS.PRINCIPAL_MANAGE,
+  PERMISSIONS.MEMBERSHIP_MANAGE,
+  PERMISSIONS.ACL_MANAGE,
+  PERMISSIONS.PROJECT_CREATE,
+  PERMISSIONS.PROJECT_DISABLE,
+  PERMISSIONS.ORG_UPDATE,
+  PERMISSIONS.ORG_DISABLE,
+  PERMISSIONS.AGENT_MANAGE,
+  PERMISSIONS.CHANNEL_MANAGE,
+];
+
+/** Permissions whose access can be narrowed/granted by resource ACL entries in M1. */
+export const ACL_CONTROLLABLE_PERMISSIONS: readonly PermissionKey[] = [
+  PERMISSIONS.PROJECT_READ,
+  PERMISSIONS.PROJECT_UPDATE,
+  PERMISSIONS.TEAM_READ,
+  PERMISSIONS.TEAM_MANAGE,
+];
+
+/** Stable machine-readable reason codes recorded when authorization denies a request. */
+export const AUTHORIZATION_DENY_REASONS = [
+  'PRINCIPAL_DISABLED',
+  'HUMAN_REQUIRED',
+  'ORGANIZATION_NOT_FOUND',
+  'ORGANIZATION_DISABLED',
+  'ORGANIZATION_MEMBERSHIP_MISSING',
+  'PROJECT_NOT_FOUND',
+  'PROJECT_DISABLED',
+  'PROJECT_MEMBERSHIP_MISSING',
+  'ROLE_PERMISSION_MISSING',
+  'ACL_DENIED',
+  'RESOURCE_OUT_OF_SCOPE',
+  'AGENT_REQUIRED',
+  'CONVERSATION_MEMBERSHIP_MISSING',
+  'CONVERSATION_OWNER_REQUIRED',
+  'HISTORY_NOT_VISIBLE',
+  'CHANNEL_MEMBERSHIP_MISSING',
+  'CHANNEL_DISABLED',
+] as const;
+
+export type AuthorizationDenyReason = (typeof AUTHORIZATION_DENY_REASONS)[number];
+
+/** Canonical audit action names. Audit events are facts, not commands. */
+export const AUDIT_ACTIONS = {
+  AUTH_LOGIN_SUCCEEDED: 'auth.login.succeeded',
+  AUTH_LOGIN_FAILED: 'auth.login.failed',
+  AUTH_TOKEN_REJECTED: 'auth.token.rejected',
+  AUTH_TOKEN_REFRESHED: 'auth.token.refreshed',
+  AUTH_REFRESH_REUSE_DETECTED: 'auth.refresh.reuse_detected',
+  AUTH_LOGOUT: 'auth.logout',
+  AUTH_AGENT_EXCHANGED: 'auth.agent.exchanged',
+  AUTH_AGENT_EXCHANGE_DENIED: 'auth.agent.exchange_denied',
+  AUTHZ_DENIED: 'authz.denied',
+  PRINCIPAL_CREATED: 'principal.created',
+  PRINCIPAL_DISABLED: 'principal.disabled',
+  AGENT_CREDENTIAL_ROTATED: 'agent.credential.rotated',
+  ORGANIZATION_CREATED: 'organization.created',
+  ORGANIZATION_UPDATED: 'organization.updated',
+  ORGANIZATION_DISABLED: 'organization.disabled',
+  ORGANIZATION_MEMBERSHIP_GRANTED: 'organization.membership.granted',
+  ORGANIZATION_MEMBERSHIP_UPDATED: 'organization.membership.updated',
+  ORGANIZATION_MEMBERSHIP_REVOKED: 'organization.membership.revoked',
+  PROJECT_CREATED: 'project.created',
+  PROJECT_UPDATED: 'project.updated',
+  PROJECT_DISABLED: 'project.disabled',
+  PROJECT_MEMBERSHIP_GRANTED: 'project.membership.granted',
+  PROJECT_MEMBERSHIP_UPDATED: 'project.membership.updated',
+  PROJECT_MEMBERSHIP_REVOKED: 'project.membership.revoked',
+  TEAM_CREATED: 'team.created',
+  TEAM_UPDATED: 'team.updated',
+  TEAM_DISABLED: 'team.disabled',
+  TEAM_MEMBER_ADDED: 'team.member.added',
+  TEAM_MEMBER_REMOVED: 'team.member.removed',
+  ACL_ENTRY_UPSERTED: 'acl.entry.upserted',
+  ACL_ENTRY_DELETED: 'acl.entry.deleted',
+  AGENT_REGISTRATION_UPDATED: 'agent.registration.updated',
+  AGENT_SUSPENDED: 'agent.suspended',
+  AGENT_RESUMED: 'agent.resumed',
+  AGENT_REVOKED: 'agent.revoked',
+  CONVERSATION_CREATED: 'conversation.created',
+  CONVERSATION_MEMBER_ADDED: 'conversation.member.added',
+  CONVERSATION_MEMBER_REMOVED: 'conversation.member.removed',
+  CHANNEL_CREATED: 'channel.created',
+  CHANNEL_UPDATED: 'channel.updated',
+  CHANNEL_DISABLED: 'channel.disabled',
+  CHANNEL_MEMBER_ADDED: 'channel.member.added',
+  CHANNEL_MEMBER_REMOVED: 'channel.member.removed',
+  CHANNEL_SUBSCRIPTION_CREATED: 'channel.subscription.created',
+  CHANNEL_SUBSCRIPTION_DELETED: 'channel.subscription.deleted',
+  MESSAGE_SENT: 'message.sent',
+  MESSAGE_SCHEMA_UNRECOGNIZED: 'message.schema.unrecognized',
+  MESSAGE_SCHEMA_INVALID: 'message.schema.invalid',
+  MESSAGE_CORRECTED: 'message.corrected',
+  ANNOUNCEMENT_PUBLISHED: 'announcement.published',
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+// ---------------------------------------------------------------------------
+// M2 — Agent Registry, Conversation, Channel, Message
+// ---------------------------------------------------------------------------
+
+/** Defaults and bounds for agent registration metadata and heartbeat presence. */
+export const AGENT_REGISTRATION_DEFAULTS = {
+  runtimeType: 'generic',
+  version: '0.1.0',
+  heartbeatIntervalSeconds: 30,
+  minHeartbeatIntervalSeconds: 5,
+  maxHeartbeatIntervalSeconds: 3600,
+} as const;
+
+/** Presence is computed: online when a heartbeat arrived within 2 intervals. */
+export const AGENT_ONLINE_WINDOW_MULTIPLIER = 2;
+
+/** Runtime type identifiers are lowercase slugs, e.g. `generic`, `local-cli`. */
+export const RUNTIME_TYPE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/;
+
+export const CONVERSATION_TYPES = ['DIRECT', 'GROUP'] as const;
+export type ConversationType = (typeof CONVERSATION_TYPES)[number];
+
+export const CONVERSATION_MEMBER_ROLES = ['OWNER', 'MEMBER'] as const;
+export type ConversationMemberRole = (typeof CONVERSATION_MEMBER_ROLES)[number];
+
+export const CONVERSATION_MEMBER_STATUSES = ['ACTIVE', 'REMOVED'] as const;
+export type ConversationMemberStatus = (typeof CONVERSATION_MEMBER_STATUSES)[number];
+
+export const CHANNEL_TYPES = ['PROJECT_PUBLIC', 'PROJECT_PRIVATE', 'ANNOUNCEMENT'] as const;
+export type ChannelType = (typeof CHANNEL_TYPES)[number];
+
+export const CHANNEL_STATUSES = ['ACTIVE', 'DISABLED'] as const;
+export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
+
+export const CHANNEL_MEMBER_ROLES = ['OWNER', 'MEMBER'] as const;
+export type ChannelMemberRole = (typeof CHANNEL_MEMBER_ROLES)[number];
+
+export const CHANNEL_MEMBER_STATUSES = ['ACTIVE', 'REMOVED'] as const;
+export type ChannelMemberStatus = (typeof CHANNEL_MEMBER_STATUSES)[number];
+
+/** How an announcement audience is resolved at publish time. */
+export const AUDIENCE_SCOPES = ['PROJECT_MEMBERS', 'TEAM', 'CHANNEL_MEMBERS'] as const;
+export type AudienceScope = (typeof AUDIENCE_SCOPES)[number];
+
+/** Policy for messages that reference a schema not present in the Schema Registry. */
+export const UNKNOWN_SCHEMA_POLICIES = ['STORE_OPAQUE', 'REJECT'] as const;
+export type UnknownSchemaPolicy = (typeof UNKNOWN_SCHEMA_POLICIES)[number];
+
+/** Built-in ACK message schema keys (domain packs register their own). */
+export const ACK_MESSAGE_SCHEMAS = {
+  TEXT: 'ack.message.text',
+} as const;
+
+export const ACK_MESSAGE_SCHEMA_DEFAULT_VERSION = '1.0';
+
+export const MAX_MESSAGE_PAYLOAD_BYTES = 65_536;
+export const MAX_MESSAGE_ARTIFACT_REFS = 50;
+
+export function isPermissionKey(value: string): value is PermissionKey {
+  return (ALL_PERMISSION_KEYS as readonly string[]).includes(value);
+}

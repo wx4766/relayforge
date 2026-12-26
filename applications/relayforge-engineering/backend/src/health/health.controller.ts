@@ -1,5 +1,6 @@
 import { Controller, Get, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import { Public } from '../common/decorators/public.decorator';
 import type { RequestWithId } from '../common/request-id.middleware';
 
 const SERVICE_NAME = 'relayforge-engineering-backend';
@@ -15,6 +16,7 @@ export interface HealthResponse {
 
 @Controller('health')
 export class HealthController {
+  @Public()
   @Get()
   getHealth(@Req() req: Request): HealthResponse {
     return {
