@@ -56,6 +56,7 @@ pnpm bootstrap:admin -- \
   --org-name 'RelayForge' --org-slug relayforge
 
 # 启动后端（http://localhost:3000/api/v1/health）
+# 注：dev / worker 会先用 tsc 编译再启动（Nest 依赖注入需要装饰器元数据，见 ADR-0001），修改源码后需重新执行
 pnpm dev:backend
 
 # 另开终端启动 Outbox Dispatcher / Delivery Worker（M3）

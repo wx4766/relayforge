@@ -211,6 +211,17 @@ describe.skipIf(!testDatabaseUrl)('M1 API responses validate against the OpenAPI
     const list = await api(app).get(orgPath).set(bearer(adminLogin.accessToken));
     expectContract('GET', '/organizations', list, 200);
 
+    // Disable contract for a throwaway organization so the seeded tenant stays active.
+    const disposable = await api(app)
+      .post(orgPath)
+      .set(bearer(adminLogin.accessToken))
+      .send({ slug: 'contract-org-disable', name: 'Disposable Contract Org' });
+    expect(disposable.status).toBe(201);
+    const disabledOrg = await api(app)
+      .post(`${orgPath}/${disposable.body.id}/disable`)
+      .set(bearer(adminLogin.accessToken));
+    expectContract('POST', '/organizations/{organizationId}/disable', disabledOrg, 200);
+
     const orgId = tenant.organizationId;
     expectContract(
       'GET',

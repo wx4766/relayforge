@@ -49,3 +49,20 @@ pnpm check:audit                                                                
 pnpm check:authz                                                                    PASS（111 routes / 4 public / 107 protected）
 pnpm check:api-docs                                                                 PASS（111 operations）
 ```
+
+## 合并前第二轮自检（结合测试加固，2026-12-26）
+
+在测试加固完成后、批准合入 `main` 前，以测试成果为输入做了一轮补充自检（覆盖率盲区、契约差集、列表边界、越权路径）。
+
+| 编号 | 检查项 | 结论 | 处置 |
+|---|---|---|---|
+| S-01 | 契约覆盖差集（OpenAPI 111 操作 vs `expectContract`） | 109 操作已校验：`GET /health` 由 `health.contract.test.ts` 独立校验；`POST /organizations/{organizationId}/disable` 无响应契约校验 | 已在 `m1-api.contract.test.ts` 补充组织禁用契约（使用一次性组织，避免影响租户夹具）；现 111/111 操作均有响应契约校验 |
+| S-02 | Inbox ack/process 是否绕过历史可见性过滤 | `requireMessageAccess` 校验 `joinedAt` 与频道权限，重加成员或被移除成员无法通过回执接口读取旧消息 | 无需修改；已由 `HISTORY_NOT_VISIBLE` 路径与 M3 测试覆盖 |
+| S-03 | Inbox 列表分页 | `list` 读取全部条目后在内存 `filterReadable` 再切片（读权依赖会话 `joinedAt` 与频道类型），高积压时成本线性增长 | 记为 M3 已知补全项（数据库侧分页），M8 规模测试前处理；当前功能正确性已由测试覆盖 |
+| S-04 | 工作项/决策/执行列表无分页上限 | M4 评审已记录（“列表接口返回数组而非分页”），沿用 M1/M2 语义 | 维持记录，M8 规模测试前统一分页 |
+| S-05 | `messages.artifactRefs` 仅校验 UUID 格式，不校验 Artifact 存在/归属/可用 | M2 的“逻辑引用”设计，M5 的真实 Artifact 接入点 | 移入 M5 实现：创建消息时校验 Artifact 存在、同项目、状态 `AVAILABLE` 且调用者可读；同步更新 M2 夹具与契约 |
+| S-06 | 开发启动脚本修复后的行为变化（不再 `watch`） | 已修复 F-01；`pnpm dev:backend` / `dev:worker` 改为 `tsc` 编译后启动 | README 快速开始已注明；如需热重载后续可加 `dev:watch` 封装 |
+| S-07 | 其他列表与输入边界 | `audit`（Max 200）、消息（Max 100）、Inbox（Max 200）有上限；`x-request-id` 仅接受安全字符（防日志注入）；JSON body 默认 100KB 上限 | 无需修改 |
+| S-08 | 覆盖率盲区（`cli/bootstrap.ts`、`env.ts`、`http-exception.filter.ts`、`delivery.service.ts`） | 启动脚本/兜底过滤分支与防御性错误分支，未发现缺陷；关键业务路径已覆盖 | 维持已知盲区记录，M8 故障注入时补 |
+
+**结论**：未发现新的 P1/P2 缺陷；S-01 已修复并随测试加固提交。M4 与测试加固满足合并条件（用户于 2026-12-26 批准 M4 权限模型扩展与合入 `main`）。
