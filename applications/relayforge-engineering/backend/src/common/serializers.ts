@@ -1,12 +1,24 @@
 import type {
+  AgentRegistration,
+  AudienceSnapshot,
+  Channel,
+  ChannelMember,
+  Conversation,
+  ConversationMember,
+  Message,
   OrganizationMembership,
   Principal,
   Project,
   ProjectMembership,
+  Subscription,
   Team,
   TeamMembership,
 } from '@prisma/client';
-import type { PrincipalKind, PrincipalStatus } from '@relayforge/ack-core';
+import {
+  AGENT_ONLINE_WINDOW_MULTIPLIER,
+  type PrincipalKind,
+  type PrincipalStatus,
+} from '@relayforge/ack-core';
 
 export function iso(value: Date): string;
 export function iso(value: Date | null): string | null;
@@ -129,5 +141,168 @@ export function toTeamMember(membership: TeamMembership & { principal: Principal
     principalId: membership.principalId,
     createdAt: membership.createdAt.toISOString(),
     principal: toPublicPrincipal(membership.principal),
+  };
+}
+
+export interface AgentCapability {
+  key: string;
+  description?: string;
+  version?: string;
+}
+
+export interface AgentPresence {
+  online: boolean;
+  lastHeartbeatAt: string | null;
+  onlineWindowSeconds: number;
+}
+
+/** Agent registration plus computed presence; `status` and `online` are never conflated. */
+export function toAgentRegistration(registration: AgentRegistration, now: number = Date.now()) {
+  const onlineWindowSeconds =
+    registration.heartbeatIntervalSeconds * AGENT_ONLINE_WINDOW_MULTIPLIER;
+  const lastHeartbeatMs = registration.lastHeartbeatAt?.getTime() ?? null;
+  const online =
+    registration.status === 'ACTIVE' &&
+    lastHeartbeatMs !== null &&
+    now - lastHeartbeatMs <= onlineWindowSeconds * 1000;
+  const capabilities = Array.isArray(registration.capabilities)
+    ? (registration.capabilities as unknown as AgentCapability[])
+    : [];
+  const presence: AgentPresence = {
+    online,
+    lastHeartbeatAt: iso(registration.lastHeartbeatAt),
+    onlineWindowSeconds,
+  };
+  return {
+    id: registration.id,
+    principalId: registration.principalId,
+    organizationId: registration.organizationId,
+    name: registration.name,
+    status: registration.status,
+    runtimeType: registration.runtimeType,
+    runtimeVersion: registration.runtimeVersion,
+    version: registration.version,
+    capabilities,
+    heartbeatIntervalSeconds: registration.heartbeatIntervalSeconds,
+    presence,
+    createdAt: registration.createdAt.toISOString(),
+    updatedAt: registration.updatedAt.toISOString(),
+    suspendedAt: iso(registration.suspendedAt),
+    revokedAt: iso(registration.revokedAt),
+  };
+}
+
+export function toConversation(conversation: Conversation) {
+  return {
+    id: conversation.id,
+    projectId: conversation.projectId,
+    type: conversation.type,
+    title: conversation.title,
+    createdByPrincipalId: conversation.createdByPrincipalId,
+    createdAt: conversation.createdAt.toISOString(),
+    updatedAt: conversation.updatedAt.toISOString(),
+  };
+}
+
+export function toConversationMember(membership: ConversationMember & { principal: Principal }) {
+  return {
+    id: membership.id,
+    conversationId: membership.conversationId,
+    projectId: membership.projectId,
+    principalId: membership.principalId,
+    role: membership.role,
+    status: membership.status,
+    joinedAt: membership.joinedAt.toISOString(),
+    removedAt: iso(membership.removedAt),
+    createdAt: membership.createdAt.toISOString(),
+    updatedAt: membership.updatedAt.toISOString(),
+    principal: toPublicPrincipal(membership.principal),
+  };
+}
+
+export function toChannel(channel: Channel) {
+  return {
+    id: channel.id,
+    projectId: channel.projectId,
+    type: channel.type,
+    slug: channel.slug,
+    name: channel.name,
+    description: channel.description,
+    status: channel.status,
+    createdByPrincipalId: channel.createdByPrincipalId,
+    createdAt: channel.createdAt.toISOString(),
+    updatedAt: channel.updatedAt.toISOString(),
+    disabledAt: iso(channel.disabledAt),
+  };
+}
+
+export function toChannelMember(membership: ChannelMember & { principal: Principal }) {
+  return {
+    id: membership.id,
+    channelId: membership.channelId,
+    projectId: membership.projectId,
+    principalId: membership.principalId,
+    role: membership.role,
+    status: membership.status,
+    joinedAt: membership.joinedAt.toISOString(),
+    removedAt: iso(membership.removedAt),
+    createdAt: membership.createdAt.toISOString(),
+    updatedAt: membership.updatedAt.toISOString(),
+    principal: toPublicPrincipal(membership.principal),
+  };
+}
+
+export function toSubscription(subscription: Subscription) {
+  return {
+    id: subscription.id,
+    channelId: subscription.channelId,
+    projectId: subscription.projectId,
+    principalId: subscription.principalId,
+    createdAt: subscription.createdAt.toISOString(),
+  };
+}
+
+/** Message envelope projection. Payload is returned exactly as persisted. */
+export function toMessage(message: Message & { artifacts?: { artifactId: string }[] }) {
+  return {
+    id: message.id,
+    projectId: message.projectId,
+    conversationId: message.conversationId,
+    channelId: message.channelId,
+    threadId: message.threadId,
+    senderPrincipalId: message.senderPrincipalId,
+    intent: message.intent,
+    schema: message.schema,
+    schemaVersion: message.schemaVersion,
+    payload: message.payload,
+    schemaRegistered: message.schemaRegistered,
+    artifactRefs: (message.artifacts ?? []).map((artifact) => artifact.artifactId),
+    correlationId: message.correlationId,
+    causationId: message.causationId,
+    correctsMessageId: message.correctsMessageId,
+    createdAt: message.createdAt.toISOString(),
+  };
+}
+
+export function toAudienceSummary(snapshot: AudienceSnapshot) {
+  return {
+    id: snapshot.id,
+    projectId: snapshot.projectId,
+    channelId: snapshot.channelId,
+    messageId: snapshot.messageId,
+    scope: snapshot.scope,
+    teamId: snapshot.teamId,
+    memberCount: snapshot.memberCount,
+    resolvedAt: snapshot.resolvedAt.toISOString(),
+  };
+}
+
+export function toAudienceDetail(
+  snapshot: AudienceSnapshot,
+  members: { principalId: string; principal: Principal }[],
+) {
+  return {
+    ...toAudienceSummary(snapshot),
+    members: members.map((entry) => toPublicPrincipal(entry.principal)),
   };
 }

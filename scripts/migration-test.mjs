@@ -152,10 +152,20 @@ async function main() {
       'role_permissions',
       'resource_acls',
       'audit_events',
+      'conversations',
+      'conversation_members',
+      'channels',
+      'channel_members',
+      'subscriptions',
+      'threads',
+      'messages',
+      'message_artifacts',
+      'audience_snapshots',
+      'audience_snapshot_members',
     ];
     for (const table of expectedTables) {
       const exists = await query(client, `select to_regclass('public.${table}') as name`);
-      assert(exists[0]?.name === table, `M1 table public.${table} exists`);
+      assert(exists[0]?.name === table, `table public.${table} exists`);
     }
 
     const seedCounts = await query(
@@ -165,9 +175,15 @@ async function main() {
         (select count(*)::int from roles) as roles,
         (select count(*)::int from role_permissions) as role_permissions`,
     );
-    assert(seedCounts[0]?.permissions === 16, '16 permissions seeded');
+    assert(seedCounts[0]?.permissions === 25, '25 permissions seeded');
     assert(seedCounts[0]?.roles === 5, '5 system roles seeded');
-    assert(seedCounts[0]?.role_permissions === 25, '25 role-permission grants seeded');
+    assert(seedCounts[0]?.role_permissions === 46, '46 role-permission grants seeded');
+
+    const immutability = await query(
+      client,
+      "select count(*)::int as count from pg_trigger where tgname = 'messages_immutable'",
+    );
+    assert(immutability[0]?.count === 1, 'messages append-only trigger exists');
 
     const applied = await query(
       client,
@@ -181,6 +197,10 @@ async function main() {
     assert(
       names.includes('20261226010000_m1_ack_foundation'),
       'migration 20261226010000_m1_ack_foundation recorded as applied',
+    );
+    assert(
+      names.includes('20261226020000_m2_collaboration'),
+      'migration 20261226020000_m2_collaboration recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

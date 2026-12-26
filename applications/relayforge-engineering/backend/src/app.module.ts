@@ -1,8 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AclModule } from './acl/acl.module';
+import { AgentsModule } from './agents/agents.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { ChannelsModule } from './channels/channels.module';
+import { ConversationsModule } from './conversations/conversations.module';
 import { HealthModule } from './health/health.module';
+import { MessagingModule } from './messaging/messaging.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PolicyModule } from './policy/policy.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -22,6 +26,10 @@ import { TeamsModule } from './teams/teams.module';
     ProjectsModule,
     TeamsModule,
     AclModule,
+    AgentsModule,
+    ConversationsModule,
+    ChannelsModule,
+    MessagingModule,
   ],
 })
 export class AppModule {}

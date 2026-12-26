@@ -92,6 +92,59 @@ enum RoleScope {
   PROJECT
 }
 
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationMemberRole {
+  OWNER
+  MEMBER
+}
+
+enum ConversationMemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum ChannelType {
+  PROJECT_PUBLIC
+  PROJECT_PRIVATE
+  ANNOUNCEMENT
+}
+
+enum ChannelStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum ChannelMemberRole {
+  OWNER
+  MEMBER
+}
+
+enum ChannelMemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum MessageIntent {
+  REQUEST
+  RESPONSE
+  NOTIFY
+  HANDOFF
+  CLARIFICATION
+  APPROVAL_REQUEST
+  DECISION
+  ARTIFACT_PUBLISHED
+}
+
+enum AudienceScope {
+  PROJECT_MEMBERS
+  TEAM
+  CHANNEL_MEMBERS
+}
+
 // ---------------------------------------------------------------------------
 // Identity (M1-01)
 // ---------------------------------------------------------------------------
@@ -117,6 +170,15 @@ model Principal {
   aclEntries              ResourceAcl[]            @relation("AclPrincipal")
   createdAclEntries       ResourceAcl[]            @relation("AclCreatedBy")
   auditEvents             AuditEvent[]             @relation("AuditActor")
+  createdConversations    Conversation[]           @relation("ConversationCreatedBy")
+  conversationMembers     ConversationMember[]
+  createdChannels         Channel[]                @relation("ChannelCreatedBy")
+  channelMembers          ChannelMember[]
+  subscriptions           Subscription[]
+  sentMessages            Message[]                @relation("MessageSender")
+  createdThreads          Thread[]                 @relation("ThreadCreatedBy")
+  resolvedSnapshots       AudienceSnapshot[]       @relation("SnapshotResolvedBy")
+  snapshotMemberships     AudienceSnapshotMember[]
 
   @@index([kind, status])
   @@map("principals")
@@ -147,19 +209,27 @@ model Credential {
 /// Minimal agent registration for M1 credential lifecycle. Runtime type,
 /// capability metadata, version and heartbeat are added by M2-01.
 model AgentRegistration {
-  id             String                  @id @default(uuid()) @db.Uuid
-  principalId    String                  @unique @map("principal_id") @db.Uuid
-  organizationId String                  @map("organization_id") @db.Uuid
-  name           String
-  status         AgentRegistrationStatus @default(ACTIVE)
-  createdAt      DateTime                @default(now()) @map("created_at")
-  updatedAt      DateTime                @updatedAt @map("updated_at")
-  revokedAt      DateTime?               @map("revoked_at")
+  id                       String                  @id @default(uuid()) @db.Uuid
+  principalId              String                  @unique @map("principal_id") @db.Uuid
+  organizationId           String                  @map("organization_id") @db.Uuid
+  name                     String
+  status                   AgentRegistrationStatus @default(ACTIVE)
+  runtimeType              String                  @default("generic") @map("runtime_type")
+  runtimeVersion           String?                 @map("runtime_version")
+  version                  String                  @default("0.1.0")
+  capabilities             Json?
+  heartbeatIntervalSeconds Int                     @default(30) @map("heartbeat_interval_seconds")
+  lastHeartbeatAt          DateTime?               @map("last_heartbeat_at")
+  suspendedAt              DateTime?               @map("suspended_at")
+  createdAt                DateTime                @default(now()) @map("created_at")
+  updatedAt                DateTime                @updatedAt @map("updated_at")
+  revokedAt                DateTime?               @map("revoked_at")
 
   principal    Principal    @relation(fields: [principalId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id])
 
   @@index([organizationId, status])
+  @@index([status, lastHeartbeatAt])
   @@map("agent_registrations")
 }
 
@@ -216,12 +286,22 @@ model Project {
   updatedAt      DateTime      @updatedAt @map("updated_at")
   disabledAt     DateTime?     @map("disabled_at")
 
-  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  memberships     ProjectMembership[]
-  teams           Team[]
-  teamMemberships TeamMembership[]
-  aclEntries      ResourceAcl[]
-  auditEvents     AuditEvent[]
+  organization            Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships             ProjectMembership[]
+  teams                   Team[]
+  teamMemberships         TeamMembership[]
+  aclEntries              ResourceAcl[]
+  auditEvents             AuditEvent[]
+  conversations           Conversation[]
+  conversationMembers     ConversationMember[]
+  channels                Channel[]
+  channelMembers          ChannelMember[]
+  subscriptions           Subscription[]
+  threads                 Thread[]
+  messages                Message[]
+  messageArtifacts        MessageArtifact[]
+  audienceSnapshots       AudienceSnapshot[]
+  audienceSnapshotMembers AudienceSnapshotMember[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -375,4 +455,228 @@ model AuditEvent {
   @@index([actorPrincipalId, createdAt])
   @@index([action, createdAt])
   @@map("audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Collaboration (M2): Agent Registry metadata lives on agent_registrations;
+// conversations, channels, messages, threads and audience snapshots below.
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id                   String           @id @default(uuid()) @db.Uuid
+  projectId            String           @map("project_id") @db.Uuid
+  type                 ConversationType
+  title                String?
+  /// Sorted pair key for DIRECT conversations (one direct thread per pair per project).
+  directKey            String?          @unique @map("direct_key")
+  createdByPrincipalId String           @map("created_by_principal_id") @db.Uuid
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy Principal            @relation("ConversationCreatedBy", fields: [createdByPrincipalId], references: [id])
+  members   ConversationMember[]
+  messages  Message[]
+  threads   Thread[]
+
+  @@index([projectId, createdAt])
+  @@index([projectId, type])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String                   @id @default(uuid()) @db.Uuid
+  conversationId String                   @map("conversation_id") @db.Uuid
+  projectId      String                   @map("project_id") @db.Uuid
+  principalId    String                   @map("principal_id") @db.Uuid
+  role           ConversationMemberRole   @default(MEMBER)
+  status         ConversationMemberStatus @default(ACTIVE)
+  /// Messages created before this instant are not visible to this member (history rule).
+  joinedAt       DateTime                 @default(now()) @map("joined_at")
+  removedAt      DateTime?                @map("removed_at")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  principal    Principal    @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, principalId])
+  @@index([projectId, principalId, status])
+  @@map("conversation_members")
+}
+
+model Channel {
+  id                   String        @id @default(uuid()) @db.Uuid
+  projectId            String        @map("project_id") @db.Uuid
+  type                 ChannelType
+  slug                 String
+  name                 String
+  description          String?
+  status               ChannelStatus @default(ACTIVE)
+  createdByPrincipalId String        @map("created_by_principal_id") @db.Uuid
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+  disabledAt           DateTime?     @map("disabled_at")
+
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy         Principal          @relation("ChannelCreatedBy", fields: [createdByPrincipalId], references: [id])
+  members           ChannelMember[]
+  messages          Message[]
+  subscriptions     Subscription[]
+  threads           Thread[]
+  audienceSnapshots AudienceSnapshot[]
+
+  @@unique([projectId, slug])
+  @@index([projectId, type, status])
+  @@map("channels")
+}
+
+model ChannelMember {
+  id          String              @id @default(uuid()) @db.Uuid
+  channelId   String              @map("channel_id") @db.Uuid
+  projectId   String              @map("project_id") @db.Uuid
+  principalId String              @map("principal_id") @db.Uuid
+  role        ChannelMemberRole   @default(MEMBER)
+  status      ChannelMemberStatus @default(ACTIVE)
+  joinedAt    DateTime            @default(now()) @map("joined_at")
+  removedAt   DateTime?           @map("removed_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  principal Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, principalId])
+  @@index([projectId, principalId, status])
+  @@map("channel_members")
+}
+
+/// Basic subscription preference (delivery routing consumes it in M3).
+model Subscription {
+  id          String   @id @default(uuid()) @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  channelId   String   @map("channel_id") @db.Uuid
+  principalId String   @map("principal_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  principal Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, principalId])
+  @@index([projectId, principalId])
+  @@map("subscriptions")
+}
+
+/// A thread groups replies under a root message; one thread per root message.
+model Thread {
+  id                   String   @id @default(uuid()) @db.Uuid
+  projectId            String   @map("project_id") @db.Uuid
+  conversationId       String?  @map("conversation_id") @db.Uuid
+  channelId            String?  @map("channel_id") @db.Uuid
+  rootMessageId        String   @unique @map("root_message_id") @db.Uuid
+  createdByPrincipalId String   @map("created_by_principal_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  channel      Channel?      @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  rootMessage  Message       @relation("ThreadRoot", fields: [rootMessageId], references: [id])
+  createdBy    Principal     @relation("ThreadCreatedBy", fields: [createdByPrincipalId], references: [id])
+  replies      Message[]     @relation("ThreadReplies")
+
+  @@index([projectId])
+  @@map("threads")
+}
+
+/// Immutable message envelope (append-only; UPDATE/DELETE blocked by trigger).
+model Message {
+  id                String        @id @default(uuid()) @db.Uuid
+  projectId         String        @map("project_id") @db.Uuid
+  conversationId    String?       @map("conversation_id") @db.Uuid
+  channelId         String?       @map("channel_id") @db.Uuid
+  threadId          String?       @map("thread_id") @db.Uuid
+  senderPrincipalId String        @map("sender_principal_id") @db.Uuid
+  intent            MessageIntent
+  schema            String
+  schemaVersion     String        @map("schema_version")
+  payload           Json
+  /// False when the schema was not present in the Schema Registry and stored opaquely.
+  schemaRegistered  Boolean       @default(true) @map("schema_registered")
+  correlationId     String?       @map("correlation_id") @db.Uuid
+  causationId       String?       @map("causation_id") @db.Uuid
+  correctsMessageId String?       @map("corrects_message_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  channel      Channel?          @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  thread       Thread?           @relation("ThreadReplies", fields: [threadId], references: [id])
+  rootThread   Thread?           @relation("ThreadRoot")
+  sender       Principal         @relation("MessageSender", fields: [senderPrincipalId], references: [id])
+  artifacts    MessageArtifact[]
+  corrects     Message?          @relation("MessageCorrections", fields: [correctsMessageId], references: [id], onDelete: SetNull)
+  corrections  Message[]         @relation("MessageCorrections")
+  audience     AudienceSnapshot?
+
+  @@index([projectId, conversationId, createdAt])
+  @@index([projectId, channelId, createdAt])
+  @@index([threadId, createdAt])
+  @@index([correctsMessageId])
+  @@map("messages")
+}
+
+/// Logical reference from a message to an Artifact (Artifact metadata arrives in M5).
+model MessageArtifact {
+  id         String   @id @default(uuid()) @db.Uuid
+  projectId  String   @map("project_id") @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  artifactId String   @map("artifact_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, artifactId])
+  @@index([projectId, artifactId])
+  @@map("message_artifacts")
+}
+
+/// Frozen audience resolved when an announcement is published.
+model AudienceSnapshot {
+  id                    String        @id @default(uuid()) @db.Uuid
+  projectId             String        @map("project_id") @db.Uuid
+  channelId             String        @map("channel_id") @db.Uuid
+  messageId             String        @unique @map("message_id") @db.Uuid
+  scope                 AudienceScope
+  teamId                String?       @map("team_id") @db.Uuid
+  resolvedByPrincipalId String        @map("resolved_by_principal_id") @db.Uuid
+  memberCount           Int           @map("member_count")
+  resolvedAt            DateTime      @default(now()) @map("resolved_at")
+
+  project    Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  channel    Channel                  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  message    Message                  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  resolvedBy Principal                @relation("SnapshotResolvedBy", fields: [resolvedByPrincipalId], references: [id])
+  members    AudienceSnapshotMember[]
+
+  @@index([projectId, channelId])
+  @@map("audience_snapshots")
+}
+
+model AudienceSnapshotMember {
+  id          String @id @default(uuid()) @db.Uuid
+  snapshotId  String @map("snapshot_id") @db.Uuid
+  projectId   String @map("project_id") @db.Uuid
+  principalId String @map("principal_id") @db.Uuid
+
+  snapshot  AudienceSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  principal Principal        @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, principalId])
+  @@index([projectId, principalId])
+  @@map("audience_snapshot_members")
 }

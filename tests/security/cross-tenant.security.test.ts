@@ -32,7 +32,17 @@ const manifest = JSON.parse(
   readFileSync(join(__dirname, 'authorization-manifest.json'), 'utf8'),
 ) as AuthorizationManifest;
 
-const UUID_PARAM_DEFAULTS = ['organizationId', 'projectId', 'teamId', 'principalId', 'aclId'];
+const UUID_PARAM_DEFAULTS = [
+  'organizationId',
+  'projectId',
+  'teamId',
+  'principalId',
+  'aclId',
+  'agentId',
+  'conversationId',
+  'channelId',
+  'messageId',
+];
 
 function resolvePath(path: string, target: TenantFixture): string {
   let resolved = path;
@@ -41,6 +51,13 @@ function resolvePath(path: string, target: TenantFixture): string {
   resolved = resolved.replace(':teamId', target.teamId);
   resolved = resolved.replace(':principalId', target.member.principalId);
   resolved = resolved.replace(':aclId', target.aclEntryId);
+  resolved = resolved.replace(':agentId', target.agent.principalId);
+  resolved = resolved.replace(':conversationId', target.conversationId);
+  resolved = resolved.replace(':channelId', target.channelId);
+  resolved = resolved.replace(
+    ':messageId',
+    path.includes('/announcements/') ? target.channelMessageId : target.conversationMessageId,
+  );
   return resolved;
 }
 
@@ -90,6 +107,9 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       teamMemberships,
       acl,
       principals,
+      conversations,
+      channels,
+      messages,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -129,6 +149,25 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
         orderBy: { id: 'asc' },
         select: { id: true, kind: true, email: true, status: true },
       }),
+      prisma.conversation.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, type: true, title: true },
+      }),
+      prisma.channel.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, type: true, slug: true, status: true },
+      }),
+      prisma.message.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          conversationId: true,
+          channelId: true,
+          senderPrincipalId: true,
+          intent: true,
+        },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -139,6 +178,9 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       teamMemberships,
       acl,
       principals,
+      conversations,
+      channels,
+      messages,
     });
   }
 
@@ -158,8 +200,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(37);
-    expect(crossTenantEndpoints.length).toBe(33);
+    expect(protectedEndpoints.length).toBe(73);
+    expect(crossTenantEndpoints.length).toBe(65);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

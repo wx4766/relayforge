@@ -45,6 +45,30 @@
   - 授权清单脚本补充 `permission` 字段校验；跨租户快照纳入 `team_memberships`；修正实施记录中的多组织规则描述（R-11、R-13、R-12）
   - 新增评审记录：`docs/development/m1-review.md`
 
+### Added — M2 Collaboration
+
+- **M2-01 Agent Registry**
+  - `agent_registrations` 扩展运行时元数据（`runtime_type`、`runtime_version`、`version`、`capabilities`、`heartbeat_interval_seconds`、`last_heartbeat_at`、`suspended_at`）
+  - 生命周期（`ACTIVE`/`SUSPENDED`/`REVOKED`）与计算值 `presence.online` 分离（`lastHeartbeatAt` + `interval × 2` 窗口，不落库）
+  - Agent 自服务（读取/更新注册表、心跳）、人类管理（列表/详情、suspend/resume/revoke）；`suspend` 递增 `tokenVersion`、`revoke` 撤销全部凭证；Agent 不可管理注册表（`HUMAN_ONLY_PERMISSIONS`）
+- **M2-02 Conversation**
+  - `DIRECT`（每对主体唯一、无标题、成员不可变）与 `GROUP`（标题、创建者 `OWNER`、owner 专属成员管理）
+  - 仅 ACTIVE 成员可读写；`joinedAt` 历史可见性（加入前消息不可见，重新加入不回放，`HISTORY_NOT_VISIBLE`）
+- **M2-03 Channel / Announcement**
+  - 频道类型 `PROJECT_PUBLIC` / `PROJECT_PRIVATE` / `ANNOUNCEMENT`，管理权与内容读分离；禁用即全面拒绝（`CHANNEL_DISABLED`）
+  - 频道成员与幂等订阅（`PUT/DELETE .../subscriptions/me`），移除成员清理其订阅
+  - 公告受众快照（`PROJECT_MEMBERS` / `TEAM` / `CHANNEL_MEMBERS`）冻结与更正重解析（`correctsMessageId` 新消息）
+- **M2-04 Message / Thread**
+  - 统一消息信封、artifact 逻辑引用、`correlationId`/`causationId`；数据库触发器 `messages_immutable` 强制 append-only
+  - `MessageSchemaRegistry` 内置 `ack.message.text@1.0`；未知 Schema 默认 `STORE_OPAQUE`（`schemaRegistered=false` 并审计），`MESSAGE_UNKNOWN_SCHEMA_POLICY=REJECT` 可拒绝
+  - 线程：每个根消息唯一线程、禁止嵌套回复、公告消息不可回复、时间线仅列根消息与分页
+- **权限、契约与测试**
+  - 权限目录扩展至 25 项、系统角色 5 个共 46 条角色权限；新增 6 个稳定拒绝 reason 与 20 个审计动作
+  - 迁移 `20261226020000_m2_collaboration`：10 张新表、CHECK 约束、immutable 触发器、幂等种子
+  - OpenAPI 扩展至 77 条操作（59 个 Schema）；跨租户授权清单 73 条受保护路由（65 条 `crossTenant`）
+  - 集成测试：Agent Registry 6、会话 5、频道与公告 6、消息与线程 5；单元测试 9；契约测试 4；全量 22 个文件 136 条通过
+  - 实施记录：`docs/development/m2-implementation-record.md`
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

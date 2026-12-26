@@ -52,3 +52,14 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
 - 项目级表（`project_memberships`、`teams`、`team_memberships`、`resource_acls` 及项目作用域审计）均含 `project_id NOT NULL`；`resource_acls` 通过 `project_id` 约束资源归属，`team` 资源不设跨表外键（由服务层校验归属）。
 - 不引入破坏性变更；`pnpm test:migration` 校验 14 张表、种子计数与迁移历史，可重复 `migrate deploy`。
 - 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。
+
+## M2 基线
+
+- `20261226020000_m2_collaboration`（additive only，forward-fix 回滚）：
+  - 扩展 `agent_registrations`：`runtime_type`、`runtime_version`、`version`、`capabilities`、`heartbeat_interval_seconds`、`last_heartbeat_at`、`suspended_at` 及索引。
+  - 新增协作表：`conversations`、`conversation_members`、`channels`、`channel_members`、`subscriptions`、`threads`、`messages`、`message_artifacts`、`audience_snapshots`、`audience_snapshot_members`（共 10 张，全部含 `project_id NOT NULL`）。
+  - CHECK 约束：`conversations_direct_key_check`、`conversations_group_title_check`、`messages_single_target_check`、`threads_single_target_check`、`audience_snapshots_team_scope_check`。
+  - 手工 SQL：`messages_enforce_immutable()` 函数与 `messages_immutable` 触发器（`BEFORE UPDATE OR DELETE ON messages`），保证 append-only。
+  - 幂等种子：9 项新权限、21 条新角色权限（`ON CONFLICT DO NOTHING`），累计 25 权限 / 5 角色 / 46 条角色权限映射。
+- 不引入破坏性变更；`pnpm test:migration` 校验 24 张表、种子计数、触发器、三条迁移记录与幂等重跑。
+- 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

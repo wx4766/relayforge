@@ -3,12 +3,20 @@ import {
   ACL_CONTROLLABLE_PERMISSIONS,
   AUDIT_ACTIONS,
   HUMAN_ONLY_PERMISSIONS,
+  PERMISSIONS,
   type AuthorizationDenyReason,
 } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
 import type {
+  AgentRegistration,
+  Channel,
+  ChannelMember,
+  Conversation,
+  ConversationMember,
+  Message,
   Organization,
   OrganizationMembership,
+  Principal,
   Project,
   ProjectMembership,
 } from '@prisma/client';
@@ -413,5 +421,331 @@ export class PolicyService {
       resourceId: targetPrincipalId,
       requestId: ctx.requestId,
     });
+  }
+
+  /** Requires the actor to be an AGENT principal (self-service registry endpoints). */
+  async requireAgentActor(actor: AuthenticatedPrincipal, ctx: RequestContext): Promise<void> {
+    if (actor.kind !== 'AGENT' || actor.registrationId === null) {
+      return await this.deny(actor, {
+        permission: PERMISSIONS.AGENT_READ,
+        reason: 'AGENT_REQUIRED',
+        resourceType: 'agent_registration',
+        requestId: ctx.requestId,
+      });
+    }
+  }
+
+  /**
+   * Authorizes managing an agent registration (suspend / resume / revoke).
+   * The actor must be a human holding `ack.agent.manage` in an active
+   * organization that is shared with the target agent. Reason codes follow the
+   * M1 principal-management ordering: no shared org -> ORGANIZATION_MEMBERSHIP_MISSING,
+   * agent actor -> HUMAN_REQUIRED, shared org without the role grant -> ROLE_PERMISSION_MISSING.
+   */
+  async authorizeAgentManage(
+    actor: AuthenticatedPrincipal,
+    agentId: string,
+    ctx: RequestContext,
+  ): Promise<{ organizationId: string; principal: Principal; registration: AgentRegistration }> {
+    const principal = await this.prisma.principal.findUnique({
+      where: { id: agentId },
+      include: { agentRegistration: true },
+    });
+    if (!principal || principal.kind !== 'AGENT' || !principal.agentRegistration) {
+      throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Agent not found');
+    }
+    const registration = principal.agentRegistration;
+    const targetOrgMemberships = await this.prisma.organizationMembership.findMany({
+      where: { principalId: agentId },
+      select: { organizationId: true },
+    });
+    const targetOrgIds = new Set<string>([
+      registration.organizationId,
+      ...targetOrgMemberships.map((membership) => membership.organizationId),
+    ]);
+    const actorMemberships = await this.prisma.organizationMembership.findMany({
+      where: { principalId: actor.principalId, status: 'ACTIVE' },
+      include: { organization: true },
+    });
+    const activeMemberships = actorMemberships.filter(
+      (membership) => membership.organization.status === 'ACTIVE',
+    );
+    const shared = activeMemberships.find((membership) =>
+      targetOrgIds.has(membership.organizationId),
+    );
+    const auditBase = {
+      permission: PERMISSIONS.AGENT_MANAGE,
+      resourceType: 'agent_registration',
+      resourceId: agentId,
+      requestId: ctx.requestId,
+    };
+    if (!shared) {
+      return await this.deny(actor, {
+        ...auditBase,
+        reason: 'ORGANIZATION_MEMBERSHIP_MISSING',
+        organizationId: activeMemberships[0]?.organizationId ?? null,
+      });
+    }
+    if (actor.kind === 'AGENT') {
+      return await this.deny(actor, {
+        ...auditBase,
+        reason: 'HUMAN_REQUIRED',
+        organizationId: shared.organizationId,
+      });
+    }
+    if (!(await this.roleHasPermission(shared.roleKey, PERMISSIONS.AGENT_MANAGE))) {
+      return await this.deny(actor, {
+        ...auditBase,
+        reason: 'ROLE_PERMISSION_MISSING',
+        organizationId: shared.organizationId,
+      });
+    }
+    return { organizationId: shared.organizationId, principal, registration };
+  }
+
+  /**
+   * Authorizes access to a conversation inside a project. Project-scope RBAC
+   * is checked first (requireProject), then the conversation must belong to
+   * that project (404 + audit otherwise) and the caller must hold an ACTIVE
+   * conversation membership (or ownership when required).
+   */
+  async requireConversation(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    conversationId: string,
+    permission: string,
+    ctx: RequestContext,
+    options: { requireMember?: boolean; requireOwner?: boolean } = {},
+  ): Promise<{
+    scope: ProjectScope;
+    conversation: Conversation;
+    membership: ConversationMember | null;
+  }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const conversation = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, projectId: scope.project.id },
+    });
+    const auditBase = {
+      permission,
+      organizationId: scope.organization.id,
+      projectId: scope.project.id,
+      resourceType: 'conversation',
+      resourceId: conversationId,
+      requestId: ctx.requestId,
+    };
+    if (!conversation) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'conversation',
+        resourceId: conversationId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    const membership =
+      (await this.prisma.conversationMember.findUnique({
+        where: {
+          conversationId_principalId: { conversationId, principalId: actor.principalId },
+        },
+      })) ?? null;
+    const activeMembership = membership && membership.status === 'ACTIVE' ? membership : null;
+    const requireMember = options.requireMember ?? true;
+    if (requireMember && !activeMembership) {
+      return await this.deny(actor, {
+        ...auditBase,
+        reason: 'CONVERSATION_MEMBERSHIP_MISSING',
+      });
+    }
+    // DIRECT conversations have no owner; membership is fixed by the pair, so let
+    // the conversation service answer with a precise CONFLICT instead of a 403.
+    if (
+      options.requireOwner &&
+      activeMembership &&
+      activeMembership.role !== 'OWNER' &&
+      conversation.type !== 'DIRECT'
+    ) {
+      return await this.deny(actor, {
+        ...auditBase,
+        reason: 'CONVERSATION_OWNER_REQUIRED',
+      });
+    }
+    return { scope, conversation, membership: activeMembership };
+  }
+
+  /**
+   * Authorizes access to a channel inside a project. PROJECT_PUBLIC and
+   * ANNOUNCEMENT channels are visible to every project member holding the
+   * permission; PROJECT_PRIVATE channels additionally require an ACTIVE
+   * channel membership. Channel administrators (ack.channel.manage) do not
+   * need to be channel members to administer the channel.
+   */
+  async requireChannel(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    channelId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; channel: Channel; membership: ChannelMember | null }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const channel = await this.prisma.channel.findFirst({
+      where: { id: channelId, projectId: scope.project.id },
+    });
+    if (!channel) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'channel',
+        resourceId: channelId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    if (channel.status !== 'ACTIVE') {
+      return await this.deny(actor, {
+        permission,
+        reason: 'CHANNEL_DISABLED',
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'channel',
+        resourceId: channelId,
+        requestId: ctx.requestId,
+      });
+    }
+    const membership = await this.prisma.channelMember.findUnique({
+      where: { channelId_principalId: { channelId, principalId: actor.principalId } },
+    });
+    const activeMembership = membership && membership.status === 'ACTIVE' ? membership : null;
+    if (
+      channel.type === 'PROJECT_PRIVATE' &&
+      permission !== PERMISSIONS.CHANNEL_MANAGE &&
+      !activeMembership
+    ) {
+      return await this.deny(actor, {
+        permission,
+        reason: 'CHANNEL_MEMBERSHIP_MISSING',
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'channel',
+        resourceId: channelId,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, channel, membership: activeMembership };
+  }
+
+  /**
+   * Authorizes access to a single message by resolving the owning conversation
+   * or channel, including the conversation history rule: a member only sees
+   * messages created at or after their current membership `joinedAt`.
+   */
+  async requireMessageAccess(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    messageId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{
+    message: Message;
+    conversationMembership: ConversationMember | null;
+    channel: Channel | null;
+    organizationId: string;
+  }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx);
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, projectId: scope.project.id },
+    });
+    if (!message) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'message',
+        resourceId: messageId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    if (message.conversationId) {
+      const access = await this.requireConversation(
+        actor,
+        projectId,
+        message.conversationId,
+        permission,
+        ctx,
+        { requireMember: true },
+      );
+      const membership = access.membership as ConversationMember;
+      if (message.createdAt.getTime() < membership.joinedAt.getTime()) {
+        return await this.deny(actor, {
+          permission,
+          reason: 'HISTORY_NOT_VISIBLE',
+          organizationId: scope.organization.id,
+          projectId: scope.project.id,
+          resourceType: 'message',
+          resourceId: messageId,
+          requestId: ctx.requestId,
+        });
+      }
+      return {
+        message,
+        conversationMembership: membership,
+        channel: null,
+        organizationId: scope.organization.id,
+      };
+    }
+    const access = await this.requireChannel(
+      actor,
+      projectId,
+      message.channelId as string,
+      permission,
+      ctx,
+    );
+    return {
+      message,
+      conversationMembership: null,
+      channel: access.channel,
+      organizationId: scope.organization.id,
+    };
+  }
+
+  /**
+   * Validates that `principalId` is an ACTIVE principal with an ACTIVE
+   * membership in the project. Unknown ids are 404; principals that belong to
+   * another tenant are indistinguishable from unknown ones (404 + audit);
+   * same-tenant non-members or disabled principals yield the business 409.
+   */
+  async requireActiveProjectMember(
+    actor: AuthenticatedPrincipal,
+    scope: ProjectScope,
+    principalId: string,
+    permission: string,
+    resourceType: string,
+    ctx: RequestContext,
+  ): Promise<Principal> {
+    const principal = await this.prisma.principal.findUnique({ where: { id: principalId } });
+    if (!principal) {
+      throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Principal not found');
+    }
+    const membership = await this.prisma.projectMembership.findUnique({
+      where: { projectId_principalId: { projectId: scope.project.id, principalId } },
+    });
+    if (membership && membership.status === 'ACTIVE' && principal.status === 'ACTIVE') {
+      return principal;
+    }
+    if (await this.belongsToAnotherOrganization(principalId, scope.organization.id)) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType,
+        resourceId: principalId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    throw apiError(
+      HttpStatus.CONFLICT,
+      ERROR_CODES.CONFLICT,
+      'Principal must be an active member of the project',
+    );
   }
 }

@@ -133,7 +133,13 @@ export class PrincipalsService {
         data: { kind: 'AGENT', displayName },
       });
       await tx.agentRegistration.create({
-        data: { principalId: created.id, organizationId, name: agentName },
+        data: {
+          principalId: created.id,
+          organizationId,
+          name: agentName,
+          ...(dto.runtimeType !== undefined ? { runtimeType: dto.runtimeType } : {}),
+          ...(dto.version !== undefined ? { version: dto.version } : {}),
+        },
       });
       const credential = await this.credentials.issueAgentSecret(tx, created.id);
       await tx.organizationMembership.create({

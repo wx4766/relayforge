@@ -31,6 +31,12 @@ export interface TenantFixture {
   /** Secondary project in the same organization: admin only. */
   secondaryProjectId: string;
   secondaryTeamId: string;
+  /** GROUP conversation in the primary project with admin (owner) and member, plus one message. */
+  conversationId: string;
+  conversationMessageId: string;
+  /** ANNOUNCEMENT channel in the primary project with one published announcement. */
+  channelId: string;
+  channelMessageId: string;
 }
 
 export interface TwoTenantFixture {
@@ -171,6 +177,49 @@ export async function seedTenantFixture(
     })
     .expect(200);
 
+  const conversation = await api(app)
+    .post(`/api/v1/projects/${projectId}/conversations`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ type: 'GROUP', title: 'Fixture Group', memberPrincipalIds: [memberId] });
+  if (conversation.status !== 201) {
+    throw new Error(
+      `seed conversation failed: ${conversation.status} ${JSON.stringify(conversation.body)}`,
+    );
+  }
+  const conversationId = conversation.body.id as string;
+  const conversationMessage = await api(app)
+    .post(`/api/v1/projects/${projectId}/conversations/${conversationId}/messages`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ intent: 'REQUEST', payload: { text: 'Fixture conversation message' } });
+  if (conversationMessage.status !== 201) {
+    throw new Error(
+      `seed conversation message failed: ${conversationMessage.status} ${JSON.stringify(conversationMessage.body)}`,
+    );
+  }
+  const conversationMessageId = conversationMessage.body.id as string;
+
+  const channel = await api(app)
+    .post(`/api/v1/projects/${projectId}/channels`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ type: 'ANNOUNCEMENT', slug: 'announcements', name: 'Announcements' });
+  if (channel.status !== 201) {
+    throw new Error(`seed channel failed: ${channel.status} ${JSON.stringify(channel.body)}`);
+  }
+  const channelId = channel.body.id as string;
+  const announcement = await api(app)
+    .post(`/api/v1/projects/${projectId}/channels/${channelId}/announcements`)
+    .set(bearer(adminLogin.accessToken))
+    .send({
+      payload: { text: 'Fixture announcement' },
+      audience: { scope: 'PROJECT_MEMBERS' },
+    });
+  if (announcement.status !== 201) {
+    throw new Error(
+      `seed announcement failed: ${announcement.status} ${JSON.stringify(announcement.body)}`,
+    );
+  }
+  const channelMessageId = announcement.body.message.id as string;
+
   return {
     organizationId,
     admin: {
@@ -204,6 +253,10 @@ export async function seedTenantFixture(
     aclEntryId: acl.body.id as string,
     secondaryProjectId,
     secondaryTeamId,
+    conversationId,
+    conversationMessageId,
+    channelId,
+    channelMessageId,
   };
 }
 
