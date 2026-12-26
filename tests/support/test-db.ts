@@ -1,0 +1,30 @@
+import { PrismaService } from '../../applications/relayforge-engineering/backend/src/prisma/prisma.service';
+
+export const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? '';
+
+/** Test database client typed as the backend PrismaService (a PrismaClient subclass). */
+export type TestDatabase = PrismaService;
+
+/** Mutable tables truncated between tests; seeded role/permission reference tables stay intact. */
+const MUTABLE_TABLES = [
+  'audit_events',
+  'resource_acls',
+  'team_memberships',
+  'teams',
+  'project_memberships',
+  'projects',
+  'organization_memberships',
+  'agent_registrations',
+  'credentials',
+  'principals',
+  'organizations',
+];
+
+export function createTestPrisma(): TestDatabase {
+  return new PrismaService();
+}
+
+export async function resetDatabase(prisma: TestDatabase): Promise<void> {
+  const list = MUTABLE_TABLES.map((table) => `"${table}"`).join(', ');
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+}

@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { REQUEST_ID_HEADER } from '@relayforge/ack-api';
+import type { RequestWithId } from '../common/auth-principal';
 
-export interface RequestWithId extends Request {
-  requestId: string;
-}
+export type { RequestWithId } from '../common/auth-principal';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 

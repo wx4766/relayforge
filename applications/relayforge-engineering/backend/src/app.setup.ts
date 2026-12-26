@@ -1,11 +1,30 @@
-import type { INestApplication } from '@nestjs/common';
-import { ACK_API_PREFIX } from '@relayforge/ack-api';
+import { HttpException, HttpStatus, ValidationPipe, type INestApplication } from '@nestjs/common';
+import { ACK_API_PREFIX, ERROR_CODES } from '@relayforge/ack-api';
+import { AllExceptionsFilter } from './common/http-exception.filter';
 import { requestIdMiddleware } from './common/request-id.middleware';
+import { flattenValidationErrors } from './common/validation';
 
 /** Shared HTTP pipeline configuration used by main.ts and in-process tests. */
 export function configureApp(app: INestApplication): INestApplication {
   app.setGlobalPrefix(ACK_API_PREFIX);
   app.use(requestIdMiddleware);
+  app.useGlobalFilters(new AllExceptionsFilter());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      exceptionFactory: (errors) =>
+        new HttpException(
+          {
+            code: ERROR_CODES.VALIDATION_ERROR,
+            message: 'Request validation failed',
+            details: { issues: flattenValidationErrors(errors) },
+          },
+          HttpStatus.BAD_REQUEST,
+        ),
+    }),
+  );
   app.enableShutdownHooks();
   return app;
 }

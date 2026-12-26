@@ -13,7 +13,7 @@
 | 里程碑 | 状态 |
 |---|---|
 | M0 工程基线（Monorepo、CI、AGENTS.md、ADR、测试基础设施） | ✅ 已完成 |
-| M1 ACK Foundation（Identity、Project、Membership、Policy） | 待启动 |
+| M1 ACK Foundation（Identity、Organization/Project/Team、Membership/RBAC/ACL、跨租户越权基线） | ✅ 已完成（M1-01 – M1-04） |
 | M2–M9 | 见 `docs/roadmap/06-implementation-plan-and-engineering-backlog.md` |
 
 ## 架构概览
@@ -46,6 +46,11 @@ pnpm db:up
 # 应用数据库迁移
 pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
 
+# 初始化首个管理员与组织（M1 引导，密码策略：>=12 位且含字母和数字）
+pnpm bootstrap:admin -- \
+  --email admin@example.com --password 'RelayForge-Admin-2026' \
+  --org-name 'RelayForge' --org-slug relayforge
+
 # 启动后端（http://localhost:3000/api/v1/health）
 pnpm dev:backend
 
@@ -53,12 +58,18 @@ pnpm dev:backend
 pnpm dev:frontend
 ```
 
+后端在启动时强制要求 `AUTH_JWT_SECRET`（至少 32 个字符），缺失或过弱会立即失败退出。
+M1 认证与授权接口见 `packages/ack-api/openapi/openapi.yaml`；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌。
+
 ## 质量门禁
 
 ```bash
-pnpm check          # format + lint + typecheck + architecture + secrets + tests
+pnpm check          # format + lint + typecheck + architecture + secrets + authz coverage + tests
 pnpm build          # 构建全部包与前后端
+pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（41 条路由）
 pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
+pnpm test:integration # M1 认证 / 组织 / 授权集成测试（需 TEST_DATABASE_URL）
+pnpm test:security  # M1-04 跨租户越权测试基线（需 TEST_DATABASE_URL，CI 必需门禁）
 pnpm check:audit    # 依赖漏洞扫描
 ```
 
@@ -83,6 +94,10 @@ examples/    示例（后续里程碑补充）
 - 实施计划与任务分解：`docs/roadmap/06-implementation-plan-and-engineering-backlog.md`
 - 架构决策记录：`docs/decisions/README.md`
 - 文档勘误记录：`docs/development/doc-errata.md`
+- 测试策略：`docs/development/testing-strategy.md`
+- 迁移策略：`docs/development/migration-policy.md`
+- M1 实施记录：`docs/development/m1-implementation-record.md`
+- API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献
 

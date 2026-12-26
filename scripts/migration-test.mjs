@@ -74,6 +74,26 @@ async function waitForPostgres() {
   fail('PostgreSQL did not become ready within 45s');
 }
 
+async function waitForHostConnection() {
+  for (let attempt = 1; attempt <= 30; attempt += 1) {
+    const client = new Client({ connectionString: databaseUrl });
+    try {
+      await client.connect();
+      await client.query('select 1');
+      await client.end();
+      return;
+    } catch {
+      try {
+        await client.end();
+      } catch {
+        // ignore
+      }
+    }
+    await sleep(500);
+  }
+  fail('PostgreSQL host port did not become reachable within 15s');
+}
+
 async function query(client, sql) {
   const result = await client.query(sql);
   return result.rows;
@@ -97,7 +117,8 @@ async function main() {
       POSTGRES_DB: 'relayforge_test',
     });
     await waitForPostgres();
-    console.log('  ok  clean PostgreSQL container ready');
+    await waitForHostConnection();
+    console.log('  ok  clean PostgreSQL container ready (host port reachable)');
   }
 
   const backendFilter = ['--filter', '@relayforge/engineering-backend', 'exec'];
@@ -116,6 +137,38 @@ async function main() {
     const tables = await query(client, "select to_regclass('public.system_meta') as name");
     assert(tables[0]?.name === 'system_meta', 'baseline table public.system_meta exists');
 
+    const expectedTables = [
+      'principals',
+      'credentials',
+      'agent_registrations',
+      'organizations',
+      'organization_memberships',
+      'projects',
+      'project_memberships',
+      'teams',
+      'team_memberships',
+      'permissions',
+      'roles',
+      'role_permissions',
+      'resource_acls',
+      'audit_events',
+    ];
+    for (const table of expectedTables) {
+      const exists = await query(client, `select to_regclass('public.${table}') as name`);
+      assert(exists[0]?.name === table, `M1 table public.${table} exists`);
+    }
+
+    const seedCounts = await query(
+      client,
+      `select
+        (select count(*)::int from permissions) as permissions,
+        (select count(*)::int from roles) as roles,
+        (select count(*)::int from role_permissions) as role_permissions`,
+    );
+    assert(seedCounts[0]?.permissions === 16, '16 permissions seeded');
+    assert(seedCounts[0]?.roles === 5, '5 system roles seeded');
+    assert(seedCounts[0]?.role_permissions === 25, '25 role-permission grants seeded');
+
     const applied = await query(
       client,
       'select migration_name from "_prisma_migrations" where finished_at is not null and rolled_back_at is null order by started_at',
@@ -124,6 +177,10 @@ async function main() {
     assert(
       names.includes('20261226000000_init'),
       'migration 20261226000000_init recorded as applied',
+    );
+    assert(
+      names.includes('20261226010000_m1_ack_foundation'),
+      'migration 20261226010000_m1_ack_foundation recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

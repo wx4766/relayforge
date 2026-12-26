@@ -40,3 +40,15 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
 
 - `20261226000000_init`：仅创建基础设施表 `public.system_meta(key, value, updated_at)`。
 - 业务表自 M1 起按里程碑 Added；领域表（`defect_*` 等）在 M6–M7 由 Domain Pack 拥有。
+
+## M1 基线
+
+- `20261226010000_m1_ack_foundation`（additive only）：
+  - 身份：`principals`、`credentials`、`agent_registrations`
+  - 工作区：`organizations`、`organization_memberships`、`projects`、`project_memberships`、`teams`、`team_memberships`
+  - 授权：`permissions`、`roles`、`role_permissions`、`resource_acls`
+  - 审计：`audit_events`
+  - 幂等种子：16 项权限、5 个系统角色（`ORG_ADMIN`、`ORG_MEMBER`、`PROJECT_ADMIN`、`PROJECT_MEMBER`、`PROJECT_VIEWER`）、25 条角色权限映射（`ON CONFLICT DO NOTHING`）
+- 项目级表（`project_memberships`、`teams`、`team_memberships`、`resource_acls` 及项目作用域审计）均含 `project_id NOT NULL`；`resource_acls` 通过 `project_id` 约束资源归属，`team` 资源不设跨表外键（由服务层校验归属）。
+- 不引入破坏性变更；`pnpm test:migration` 校验 14 张表、种子计数与迁移历史，可重复 `migrate deploy`。
+- 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

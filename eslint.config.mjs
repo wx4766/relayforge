@@ -26,6 +26,13 @@ export default tseslint.config(
   },
   {
     files: ['**/*.ts', '**/*.tsx'],
+    languageOptions: {
+      parserOptions: {
+        // Makes consistent-type-imports aware of constructor types emitted by
+        // emitDecoratorMetadata, so NestJS injectables keep runtime imports.
+        emitDecoratorMetadata: true,
+      },
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',
@@ -35,6 +42,15 @@ export default tseslint.config(
         'error',
         { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
       ],
+    },
+  },
+  {
+    // NestJS dependency injection depends on runtime constructor type metadata
+    // (emitDecoratorMetadata); consistent-type-imports cannot see every case,
+    // so the backend keeps explicit value imports for injectable classes.
+    files: ['applications/relayforge-engineering/backend/**/*.ts'],
+    rules: {
+      '@typescript-eslint/consistent-type-imports': 'off',
     },
   },
   {
