@@ -455,8 +455,12 @@ export class PolicyService {
       throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Agent not found');
     }
     const registration = principal.agentRegistration;
+    // Only ACTIVE target memberships establish shared ownership; a revoked
+    // membership row from a former organization must never let that
+    // organization's admins manage this agent.
     const targetOrgMemberships = await this.prisma.organizationMembership.findMany({
-      where: { principalId: agentId },
+      where: { principalId: agentId, status: 'ACTIVE' },
+      orderBy: { organizationId: 'asc' },
       select: { organizationId: true },
     });
     const targetOrgIds = new Set<string>([
@@ -466,11 +470,12 @@ export class PolicyService {
     const actorMemberships = await this.prisma.organizationMembership.findMany({
       where: { principalId: actor.principalId, status: 'ACTIVE' },
       include: { organization: true },
+      orderBy: { organizationId: 'asc' },
     });
     const activeMemberships = actorMemberships.filter(
       (membership) => membership.organization.status === 'ACTIVE',
     );
-    const shared = activeMemberships.find((membership) =>
+    const sharedMemberships = activeMemberships.filter((membership) =>
       targetOrgIds.has(membership.organizationId),
     );
     const auditBase = {
@@ -479,7 +484,8 @@ export class PolicyService {
       resourceId: agentId,
       requestId: ctx.requestId,
     };
-    if (!shared) {
+    const firstShared = sharedMemberships[0];
+    if (!firstShared) {
       return await this.deny(actor, {
         ...auditBase,
         reason: 'ORGANIZATION_MEMBERSHIP_MISSING',
@@ -490,17 +496,21 @@ export class PolicyService {
       return await this.deny(actor, {
         ...auditBase,
         reason: 'HUMAN_REQUIRED',
-        organizationId: shared.organizationId,
+        organizationId: firstShared.organizationId,
       });
     }
-    if (!(await this.roleHasPermission(shared.roleKey, PERMISSIONS.AGENT_MANAGE))) {
-      return await this.deny(actor, {
-        ...auditBase,
-        reason: 'ROLE_PERMISSION_MISSING',
-        organizationId: shared.organizationId,
-      });
+    // The actor may share several organizations with the agent; grant access
+    // if any shared active organization actually carries ack.agent.manage.
+    for (const membership of sharedMemberships) {
+      if (await this.roleHasPermission(membership.roleKey, PERMISSIONS.AGENT_MANAGE)) {
+        return { organizationId: membership.organizationId, principal, registration };
+      }
     }
-    return { organizationId: shared.organizationId, principal, registration };
+    return await this.deny(actor, {
+      ...auditBase,
+      reason: 'ROLE_PERMISSION_MISSING',
+      organizationId: firstShared.organizationId,
+    });
   }
 
   /**
@@ -722,14 +732,24 @@ export class PolicyService {
     resourceType: string,
     ctx: RequestContext,
   ): Promise<Principal> {
-    const principal = await this.prisma.principal.findUnique({ where: { id: principalId } });
+    const principal = await this.prisma.principal.findUnique({
+      where: { id: principalId },
+      include: { agentRegistration: true },
+    });
     if (!principal) {
       throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Principal not found');
     }
     const membership = await this.prisma.projectMembership.findUnique({
       where: { projectId_principalId: { projectId: scope.project.id, principalId } },
     });
-    if (membership && membership.status === 'ACTIVE' && principal.status === 'ACTIVE') {
+    const registrationActive =
+      principal.kind !== 'AGENT' || principal.agentRegistration?.status === 'ACTIVE';
+    if (
+      membership &&
+      membership.status === 'ACTIVE' &&
+      principal.status === 'ACTIVE' &&
+      registrationActive
+    ) {
       return principal;
     }
     if (await this.belongsToAnotherOrganization(principalId, scope.organization.id)) {

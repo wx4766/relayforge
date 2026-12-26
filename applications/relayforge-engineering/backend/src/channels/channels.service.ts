@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AUDIT_ACTIONS, PERMISSIONS } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
@@ -157,6 +157,10 @@ export class ChannelsService {
       PERMISSIONS.CHANNEL_MANAGE,
       ctx,
     );
+    if (dto.name === undefined && dto.description === undefined) {
+      // Empty PATCH is a no-op: do not touch the row or write an audit event.
+      return toChannel(access.channel);
+    }
     const data: Prisma.ChannelUpdateInput = {};
     if (dto.name !== undefined) {
       const name = dto.name.trim();
@@ -371,25 +375,37 @@ export class ChannelsService {
       where: { channelId_principalId: { channelId, principalId: actor.principalId } },
     });
     if (existing) return toSubscription(existing);
-    const subscription = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.subscription.create({
-        data: { projectId, channelId, principalId: actor.principalId },
+    try {
+      const subscription = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.subscription.create({
+          data: { projectId, channelId, principalId: actor.principalId },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: access.scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.CHANNEL_SUBSCRIPTION_CREATED,
+          resourceType: 'channel',
+          resourceId: channelId,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+        });
+        return created;
       });
-      await this.audit.record({
-        client: tx,
-        organizationId: access.scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.CHANNEL_SUBSCRIPTION_CREATED,
-        resourceType: 'channel',
-        resourceId: channelId,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-      });
-      return created;
-    });
-    return toSubscription(subscription);
+      return toSubscription(subscription);
+    } catch (error) {
+      // Concurrent first-time subscriptions race on the unique key; the loser
+      // returns the winner's row so PUT stays idempotent without a second audit.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const concurrent = await this.prisma.subscription.findUnique({
+          where: { channelId_principalId: { channelId, principalId: actor.principalId } },
+        });
+        if (concurrent) return toSubscription(concurrent);
+      }
+      throw error;
+    }
   }
 
   async unsubscribe(

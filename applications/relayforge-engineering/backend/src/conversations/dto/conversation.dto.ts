@@ -3,18 +3,18 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
-  IsOptional,
   IsString,
   IsUUID,
   Length,
 } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { CONVERSATION_TYPES, type ConversationType } from '@relayforge/ack-core';
 
 export class CreateConversationDto {
   @IsIn(CONVERSATION_TYPES)
   type!: ConversationType;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 120)
   title?: string;

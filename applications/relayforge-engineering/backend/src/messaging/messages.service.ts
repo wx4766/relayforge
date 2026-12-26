@@ -132,7 +132,21 @@ export class MessagesService {
       );
     }
     const schema = (input.schema ?? ACK_MESSAGE_SCHEMAS.TEXT).trim();
+    if (schema.length === 0) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'schema must not be blank',
+      );
+    }
     const schemaVersion = (input.schemaVersion ?? ACK_MESSAGE_SCHEMA_DEFAULT_VERSION).trim();
+    if (schemaVersion.length === 0) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'schemaVersion must not be blank',
+      );
+    }
     const definition = this.registry.resolve(schema, schemaVersion);
     let schemaRegistered = false;
     if (definition) {
@@ -596,10 +610,17 @@ export class MessagesService {
         status: 'ACTIVE',
         principal: { status: 'ACTIVE' },
       },
-      select: { principalId: true },
+      select: {
+        principalId: true,
+        principal: {
+          select: { kind: true, status: true, agentRegistration: { select: { status: true } } },
+        },
+      },
       orderBy: { principalId: 'asc' },
     });
-    return memberships.map((membership) => membership.principalId);
+    return memberships
+      .filter((membership) => this.isActiveCollaborator(membership.principal))
+      .map((membership) => membership.principalId);
   }
 
   /** Intersects candidate principals with active project members and active principals. */
@@ -615,10 +636,32 @@ export class MessagesService {
         principalId: { in: [...new Set(candidateIds)] },
         principal: { status: 'ACTIVE' },
       },
-      select: { principalId: true },
+      select: {
+        principalId: true,
+        principal: {
+          select: { kind: true, status: true, agentRegistration: { select: { status: true } } },
+        },
+      },
       orderBy: { principalId: 'asc' },
     });
-    return memberships.map((membership) => membership.principalId);
+    return memberships
+      .filter((membership) => this.isActiveCollaborator(membership.principal))
+      .map((membership) => membership.principalId);
+  }
+
+  /**
+   * Audience fan-out only targets collaborators who can actually act: an
+   * ACTIVE human principal or an ACTIVE agent whose registration is ACTIVE.
+   * Suspended or revoked agents stay project members but leave audiences.
+   */
+  private isActiveCollaborator(principal: {
+    kind: string;
+    status: string;
+    agentRegistration: { status: string } | null;
+  }): boolean {
+    if (principal.status !== 'ACTIVE') return false;
+    if (principal.kind !== 'AGENT') return true;
+    return principal.agentRegistration?.status === 'ACTIVE';
   }
 
   private async createAnnouncement(

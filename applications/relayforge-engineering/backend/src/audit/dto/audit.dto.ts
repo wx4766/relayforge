@@ -1,29 +1,30 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { AUDIT_OUTCOMES, type AuditOutcome } from '@relayforge/ack-core';
 
 export class ListAuditQueryDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID()
   projectId?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 100)
   action?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsIn(AUDIT_OUTCOMES)
   outcome?: AuditOutcome;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(200)
   limit?: number;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @Type(() => Number)
   @IsInt()
   @Min(0)

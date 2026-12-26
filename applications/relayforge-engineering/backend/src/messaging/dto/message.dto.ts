@@ -5,25 +5,25 @@ import {
   IsIn,
   IsInt,
   IsObject,
-  IsOptional,
   IsString,
   IsUUID,
   Length,
   Max,
   Min,
 } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { ACK_MESSAGE_INTENTS, type AckMessageIntent } from '@relayforge/ack-core';
 
 export class SendMessageDto {
   @IsIn(ACK_MESSAGE_INTENTS)
   intent!: AckMessageIntent;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 128)
   schema?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 32)
   schemaVersion?: string;
@@ -31,30 +31,30 @@ export class SendMessageDto {
   @IsObject()
   payload!: Record<string, unknown>;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsArray()
   @ArrayMaxSize(50)
   @IsUUID('4', { each: true })
   artifactRefs?: string[];
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   correlationId?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   causationId?: string;
 }
 
 export class ListMessagesQueryDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
   limit?: number;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @Type(() => Number)
   @IsInt()
   @Min(0)

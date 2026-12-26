@@ -627,4 +627,27 @@ describe.skipIf(!testDatabaseUrl)('M1-02 organization / project / team scoping',
     });
     expect(audit?.organizationId).toBe(tenant.organizationId);
   });
+
+  it('rejects explicit null values for optional fields with 400 instead of 500', async () => {
+    const orgPatch = await api(app)
+      .patch(`/api/v1/organizations/${tenant.organizationId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ name: null });
+    expect(orgPatch.status).toBe(400);
+    expect(orgPatch.body.error.code).toBe('VALIDATION_ERROR');
+
+    const projectPatch = await api(app)
+      .patch(`/api/v1/projects/${tenant.projectId}`)
+      .set(bearer(tenant.admin.token))
+      .send({ name: null });
+    expect(projectPatch.status).toBe(400);
+    expect(projectPatch.body.error.code).toBe('VALIDATION_ERROR');
+
+    const principalCreate = await api(app)
+      .post(`/api/v1/organizations/${tenant.organizationId}/principals`)
+      .set(bearer(tenant.admin.token))
+      .send({ kind: 'AGENT', displayName: 'Null runtime', runtimeType: null });
+    expect(principalCreate.status).toBe(400);
+    expect(principalCreate.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

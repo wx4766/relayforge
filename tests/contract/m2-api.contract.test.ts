@@ -254,7 +254,7 @@ describe.skipIf(!testDatabaseUrl)('M2 API responses validate against the OpenAPI
     const added = await api(app)
       .post(`${projectPath()}/conversations/${conversationId}/members`)
       .set(bearer(tenant.admin.token))
-      .send({ principalId: contractAgent.principalId });
+      .send({ principalId: tenant.agent.principalId });
     expectContract(
       'POST',
       '/projects/{projectId}/conversations/{conversationId}/members',
@@ -266,7 +266,7 @@ describe.skipIf(!testDatabaseUrl)('M2 API responses validate against the OpenAPI
       '/projects/{projectId}/conversations/{conversationId}/members/{principalId}',
       await api(app)
         .delete(
-          `${projectPath()}/conversations/${conversationId}/members/${contractAgent.principalId}`,
+          `${projectPath()}/conversations/${conversationId}/members/${tenant.agent.principalId}`,
         )
         .set(bearer(tenant.admin.token)),
       204,

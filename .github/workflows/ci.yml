@@ -95,11 +95,11 @@ jobs:
         run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
         env:
           DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
-      - name: Integration tests (M1-01..M1-03)
+      - name: Integration tests (M1 + M2)
         run: pnpm test:integration
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
-      - name: Cross-tenant security baseline (M1-04, required gate)
+      - name: Cross-tenant security baseline (required gate)
         run: pnpm test:security
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz

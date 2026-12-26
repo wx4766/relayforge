@@ -353,6 +353,31 @@ describe.skipIf(!testDatabaseUrl)('M2-03 Channels and announcements', () => {
       }),
     ).toBe(1);
 
+    // Concurrent first-time subscriptions are idempotent: both callers get the
+    // same row and only one creation audit event is written.
+    const [raceA, raceB] = await Promise.all([
+      api(app)
+        .put(`${channelPath(publicId)}/subscriptions/me`)
+        .set('x-request-id', 'sub-race-a')
+        .set(bearer(tenant.agent.token)),
+      api(app)
+        .put(`${channelPath(publicId)}/subscriptions/me`)
+        .set('x-request-id', 'sub-race-b')
+        .set(bearer(tenant.agent.token)),
+    ]);
+    expect(raceA.status).toBe(200);
+    expect(raceB.status).toBe(200);
+    expect(raceA.body.id).toBe(raceB.body.id);
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          action: AUDIT_ACTIONS.CHANNEL_SUBSCRIPTION_CREATED,
+          actorPrincipalId: tenant.agent.principalId,
+          resourceId: publicId,
+        },
+      }),
+    ).toBe(1);
+
     // Subscribing to a PRIVATE channel still requires channel membership.
     const privateSubscribe = await api(app)
       .put(`${channelPath(privateId)}/subscriptions/me`)
@@ -499,6 +524,20 @@ describe.skipIf(!testDatabaseUrl)('M2-03 Channels and announcements', () => {
       .set(bearer(tenant.admin.token))
       .send({ payload: { text: 'Bad scope' }, audience: { scope: 'EVERYONE' } });
     expect(invalidScope.status).toBe(400);
+
+    // Missing or null audiences fail validation instead of crashing the handler.
+    for (const body of [
+      { payload: { text: 'No audience' } },
+      { payload: { text: 'Null audience' }, audience: null },
+      { payload: { text: 'Null team' }, audience: { scope: 'PROJECT_MEMBERS', teamId: null } },
+    ]) {
+      const response = await api(app)
+        .post(announcementsPath(newsId))
+        .set(bearer(tenant.admin.token))
+        .send(body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    }
 
     // PROJECT_MEMBERS: every active project member.
     const published = await api(app)
@@ -800,6 +839,26 @@ describe.skipIf(!testDatabaseUrl)('M2-03 Channels and announcements', () => {
       .set(bearer(tenant.member.token))
       .send({ name: 'Hijacked' });
     expect(memberUpdate.status).toBe(403);
+
+    const nullName = await api(app)
+      .patch(channelPath(archiveId))
+      .set(bearer(tenant.admin.token))
+      .send({ name: null });
+    expect(nullName.status).toBe(400);
+    expect(nullName.body.error.code).toBe('VALIDATION_ERROR');
+
+    // An empty PATCH is a no-op and does not write an audit event.
+    const emptyUpdate = await api(app)
+      .patch(channelPath(archiveId))
+      .set('x-request-id', 'channel-empty-update')
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    expect(emptyUpdate.body.name).toBe('Archive');
+    const emptyUpdateAudit = await prisma.auditEvent.findFirst({
+      where: { requestId: 'channel-empty-update', action: AUDIT_ACTIONS.CHANNEL_UPDATED },
+    });
+    expect(emptyUpdateAudit).toBeNull();
 
     const updated = await api(app)
       .patch(channelPath(archiveId))

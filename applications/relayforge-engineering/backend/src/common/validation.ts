@@ -1,4 +1,4 @@
-import type { ValidationError } from 'class-validator';
+import { ValidateIf, type ValidationError } from 'class-validator';
 
 export interface ValidationIssue {
   field: string;
@@ -22,4 +22,14 @@ export function flattenValidationErrors(errors: ValidationError[]): ValidationIs
   const out: ValidationIssue[] = [];
   collect(errors, '', out);
   return out;
+}
+
+/**
+ * Like class-validator's `@IsOptional()`, but only skips validation when the
+ * property is `undefined`. An explicit JSON `null` is still validated by the
+ * remaining decorators and therefore rejected with 400 instead of bypassing
+ * validation and surfacing as a 500 persistence error or being stored as null.
+ */
+export function SkipIfUndefined(): PropertyDecorator {
+  return ValidateIf((_object, value) => value !== undefined);
 }

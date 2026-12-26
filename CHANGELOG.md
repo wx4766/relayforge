@@ -69,6 +69,17 @@
   - 集成测试：Agent Registry 6、会话 5、频道与公告 6、消息与线程 5；单元测试 9；契约测试 4；全量 22 个文件 136 条通过
   - 实施记录：`docs/development/m2-implementation-record.md`
 
+### Fixed / Security — M2 deep review
+
+  - Agent 生命周期管理仅将被管理 Agent 的 ACTIVE 成员关系计为共享组织，并在多个共享活跃组织中按实际 `ack.agent.manage` 授权判定（R2-01）
+  - 全部 DTO 的可选字段改为仅 `undefined` 跳过校验（`SkipIfUndefined`），显式 JSON `null` 统一 400；公告 `audience` 缺失或为 null 不再触发 500（R2-02）
+  - Agent suspend/resume/revoke 在事务内按源状态条件更新，并发 suspend+revoke 也不会绕过 revoke 终态（R2-03）
+  - 协作成员准入与公告受众排除注册状态非 ACTIVE 的 Agent（SUSPENDED/REVOKED），受众快照只包含活跃协作者（R2-04）
+  - 频道订阅首次并发 PUT 保持幂等并仅记录一次创建审计（R2-05）
+  - 空白 `schema` / `schemaVersion` 返回 400，不再持久化空 Schema 的 opaque 消息（R2-06）
+  - 频道空 PATCH 变为无操作（不写库、不写审计）；Agent 列表增加稳定次序；跨租户状态快照覆盖全部 M2 子表；`.env.example` 补充 `MESSAGE_UNKNOWN_SCHEMA_POLICY`（R2-07 – R2-10）
+  - 新增评审记录：`docs/development/m2-review.md`；全量测试 136 → 141 条
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

@@ -230,6 +230,34 @@ describe.skipIf(!testDatabaseUrl)('M2-04 Messages and threads', () => {
     });
     expect(badArtifact.status).toBe(400);
 
+    // Explicit nulls and blank schema identifiers are rejected, never persisted.
+    for (const body of [
+      { intent: 'NOTIFY', schema: null, payload: { text: 'Null schema' } },
+      { intent: 'NOTIFY', schemaVersion: null, payload: { text: 'Null version' } },
+      { intent: 'NOTIFY', payload: null },
+      { intent: 'NOTIFY', payload: { text: 'Null refs' }, artifactRefs: null },
+      { intent: 'NOTIFY', payload: { text: 'Null correlation' }, correlationId: null },
+    ]) {
+      const response = await sendMessage(roomId, tenant.admin.token, body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    const blankSchema = await sendMessage(
+      roomId,
+      tenant.admin.token,
+      { intent: 'NOTIFY', schema: '   ', payload: { text: 'Blank schema' } },
+      'msg-blank-schema',
+    );
+    expect(blankSchema.status).toBe(400);
+    expect(blankSchema.body.error.message).toContain('schema');
+    const blankVersion = await sendMessage(roomId, tenant.admin.token, {
+      intent: 'NOTIFY',
+      schemaVersion: '   ',
+      payload: { text: 'Blank version' },
+    });
+    expect(blankVersion.status).toBe(400);
+    expect(blankVersion.body.error.message).toContain('schemaVersion');
+
     // Pagination bounds.
     await api(app)
       .get(`${conversationsPath()}/${roomId}/messages?limit=101`)

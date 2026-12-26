@@ -4,13 +4,13 @@ import {
   IsArray,
   IsIn,
   IsObject,
-  IsOptional,
   IsString,
   IsUUID,
   Length,
   Matches,
   ValidateNested,
 } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import {
   AUDIENCE_SCOPES,
   CHANNEL_TYPES,
@@ -32,19 +32,19 @@ export class CreateChannelDto {
   @Length(1, 120)
   name!: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 1000)
   description?: string;
 }
 
 export class UpdateChannelDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 120)
   name?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 1000)
   description?: string;
@@ -59,18 +59,18 @@ export class AudienceSpecDto {
   @IsIn(AUDIENCE_SCOPES)
   scope!: AudienceScope;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   teamId?: string;
 }
 
 export class PublishAnnouncementDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 128)
   schema?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 32)
   schemaVersion?: string;
@@ -78,32 +78,33 @@ export class PublishAnnouncementDto {
   @IsObject()
   payload!: Record<string, unknown>;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsArray()
   @ArrayMaxSize(50)
   @IsUUID('4', { each: true })
   artifactRefs?: string[];
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   correlationId?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   causationId?: string;
 
+  @IsObject()
   @ValidateNested()
   @Type(() => AudienceSpecDto)
   audience!: AudienceSpecDto;
 }
 
 export class CorrectAnnouncementDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 128)
   schema?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 32)
   schemaVersion?: string;
@@ -111,17 +112,17 @@ export class CorrectAnnouncementDto {
   @IsObject()
   payload!: Record<string, unknown>;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsArray()
   @ArrayMaxSize(50)
   @IsUUID('4', { each: true })
   artifactRefs?: string[];
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   correlationId?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsUUID('4')
   causationId?: string;
 }

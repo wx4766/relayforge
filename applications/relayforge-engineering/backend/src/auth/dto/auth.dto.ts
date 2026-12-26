@@ -1,4 +1,5 @@
-import { IsEmail, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsEmail, IsString, IsUUID, Length } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 
 export class LoginDto {
   @IsEmail()
@@ -17,7 +18,7 @@ export class RefreshDto {
 }
 
 export class LogoutDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(16, 512)
   refreshToken?: string;

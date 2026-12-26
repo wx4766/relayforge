@@ -10,11 +10,12 @@ import {
   testDatabaseUrl,
   type TestDatabase,
 } from '../support/test-db';
-import { seedTenantFixture, type TenantFixture } from '../security/fixtures';
+import { seedTenantFixture, type TenantFixture, type TwoTenantFixture } from '../security/fixtures';
 
 describe.skipIf(!testDatabaseUrl)('M2-01 Agent Registry', () => {
   let app: INestApplication;
   let prisma: TestDatabase;
+  let tenants: TwoTenantFixture;
   let tenant: TenantFixture;
 
   const projectsPath = () => '/api/v1/projects';
@@ -44,7 +45,10 @@ describe.skipIf(!testDatabaseUrl)('M2-01 Agent Registry', () => {
     app = await createTestApp();
     prisma = createTestPrisma();
     await resetDatabase(prisma);
-    tenant = await seedTenantFixture(app, prisma, 'a');
+    const a = await seedTenantFixture(app, prisma, 'a');
+    const b = await seedTenantFixture(app, prisma, 'b');
+    tenants = { a, b };
+    tenant = a;
   });
 
   afterAll(async () => {
@@ -237,6 +241,37 @@ describe.skipIf(!testDatabaseUrl)('M2-01 Agent Registry', () => {
     expect(humanHeartbeat.body.error.code).toBe('FORBIDDEN');
   });
 
+  it('rejects explicit null values for optional registration fields', async () => {
+    const before = await api(app)
+      .get('/api/v1/agents/me/registration')
+      .set(bearer(tenant.agent.token))
+      .expect(200);
+    for (const body of [
+      { runtimeType: null },
+      { runtimeVersion: null },
+      { version: null },
+      { capabilities: null },
+      { heartbeatIntervalSeconds: null },
+    ]) {
+      const response = await api(app)
+        .patch('/api/v1/agents/me/registration')
+        .set(bearer(tenant.agent.token))
+        .send(body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    const unchanged = await api(app)
+      .get('/api/v1/agents/me/registration')
+      .set(bearer(tenant.agent.token))
+      .expect(200);
+    expect(unchanged.body).toMatchObject({
+      runtimeType: before.body.runtimeType,
+      version: before.body.version,
+      heartbeatIntervalSeconds: before.body.heartbeatIntervalSeconds,
+      capabilities: before.body.capabilities,
+    });
+  });
+
   it('suspends, resumes and revokes agents with immediate effect on auth and heartbeats', async () => {
     const agent = tenant.agent;
     const created = await createAgent('control-agent');
@@ -379,5 +414,188 @@ describe.skipIf(!testDatabaseUrl)('M2-01 Agent Registry', () => {
       .set(bearer(tenant.admin.token))
       .expect(400);
     expect(malformed.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('does not treat a revoked foreign organization membership as shared ownership', async () => {
+    const created = await createAgent('foreign-membership-agent');
+    // Simulate a historical (already revoked) membership in another tenant.
+    await prisma.organizationMembership.create({
+      data: {
+        organizationId: tenants.b.organizationId,
+        principalId: created.principalId,
+        roleKey: 'ORG_MEMBER',
+        status: 'REVOKED',
+        revokedAt: new Date(),
+      },
+    });
+
+    const attempt = await api(app)
+      .post(`${agentPath(created.principalId)}/suspend`)
+      .set('x-request-id', 'agent-foreign-revoked-membership')
+      .set(bearer(tenants.b.admin.token));
+    expect(attempt.status).toBe(403);
+    expect(attempt.body.error.code).toBe('FORBIDDEN');
+
+    const audit = await prisma.auditEvent.findFirst({
+      where: {
+        requestId: 'agent-foreign-revoked-membership',
+        action: AUDIT_ACTIONS.AUTHZ_DENIED,
+      },
+    });
+    expect(audit?.metadata).toMatchObject({
+      permission: 'ack.agent.manage',
+      reason: 'ORGANIZATION_MEMBERSHIP_MISSING',
+    });
+    const row = await prisma.agentRegistration.findUniqueOrThrow({
+      where: { principalId: created.principalId },
+    });
+    expect(row.status).toBe('ACTIVE');
+  });
+
+  it('keeps revoke terminal when suspend and revoke race', async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const created = await createAgent(`race-agent-${index}`);
+      const [suspendResponse, revokeResponse] = await Promise.all([
+        api(app)
+          .post(`${agentPath(created.principalId)}/suspend`)
+          .set(bearer(tenant.admin.token)),
+        api(app)
+          .post(`${agentPath(created.principalId)}/revoke`)
+          .set(bearer(tenant.admin.token)),
+      ]);
+      expect(revokeResponse.status).toBe(200);
+      expect([200, 409]).toContain(suspendResponse.status);
+
+      const row = await prisma.agentRegistration.findUniqueOrThrow({
+        where: { principalId: created.principalId },
+      });
+      expect(row.status).toBe('REVOKED');
+      expect(row.revokedAt).not.toBeNull();
+
+      const resume = await api(app)
+        .post(`${agentPath(created.principalId)}/resume`)
+        .set(bearer(tenant.admin.token));
+      expect(resume.status).toBe(409);
+
+      const credentials = await prisma.credential.findMany({
+        where: { principalId: created.principalId },
+      });
+      expect(credentials.length).toBeGreaterThan(0);
+      expect(credentials.every((credential) => credential.status === 'REVOKED')).toBe(true);
+    }
+  });
+
+  it('keeps suspended and revoked agents out of collaboration membership and audiences', async () => {
+    const created = await createAgent('audience-agent');
+    await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/members`)
+      .set(bearer(tenant.admin.token))
+      .send({ principalId: created.principalId, roleKey: 'PROJECT_MEMBER' })
+      .expect(201);
+
+    // While ACTIVE the agent is a full collaborator and audience member.
+    await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/conversations`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        type: 'GROUP',
+        title: 'Active agent room',
+        memberPrincipalIds: [created.principalId],
+      })
+      .expect(201);
+    const before = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        payload: { text: 'Audience before suspend' },
+        audience: { scope: 'PROJECT_MEMBERS' },
+      })
+      .expect(201);
+    const audienceBefore = await api(app)
+      .get(
+        `${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements/${before.body.message.id}/audience`,
+      )
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect((audienceBefore.body.members as { id: string }[]).map((member) => member.id)).toContain(
+      created.principalId,
+    );
+
+    await api(app)
+      .post(`${agentPath(created.principalId)}/suspend`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+
+    const conversationAttempt = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/conversations`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        type: 'GROUP',
+        title: 'Suspended agent room',
+        memberPrincipalIds: [created.principalId],
+      });
+    expect(conversationAttempt.status).toBe(409);
+    expect(conversationAttempt.body.error.code).toBe('CONFLICT');
+
+    const channel = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/channels`)
+      .set(bearer(tenant.admin.token))
+      .send({ type: 'PROJECT_PUBLIC', slug: 'audience-test', name: 'Audience Test' })
+      .expect(201);
+    const channelMemberAttempt = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/channels/${channel.body.id}/members`)
+      .set(bearer(tenant.admin.token))
+      .send({ principalId: created.principalId });
+    expect(channelMemberAttempt.status).toBe(409);
+
+    const suspendedAnnouncement = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        payload: { text: 'Audience after suspend' },
+        audience: { scope: 'PROJECT_MEMBERS' },
+      })
+      .expect(201);
+    const afterSuspend = await api(app)
+      .get(
+        `${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements/${suspendedAnnouncement.body.message.id}/audience`,
+      )
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    const suspendedIds = (afterSuspend.body.members as { id: string }[]).map((member) => member.id);
+    expect(suspendedIds).not.toContain(created.principalId);
+    expect(afterSuspend.body.memberCount).toBe(suspendedIds.length);
+
+    // Revoked (terminal) agents are excluded the same way.
+    await api(app)
+      .post(`${agentPath(created.principalId)}/revoke`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    const revokedAttempt = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/conversations`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        type: 'GROUP',
+        title: 'Revoked agent room',
+        memberPrincipalIds: [created.principalId],
+      });
+    expect(revokedAttempt.status).toBe(409);
+    const afterRevoke = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        payload: { text: 'Audience after revoke' },
+        audience: { scope: 'PROJECT_MEMBERS' },
+      })
+      .expect(201);
+    const revokedAudience = await api(app)
+      .get(
+        `${projectsPath()}/${tenant.projectId}/channels/${tenant.channelId}/announcements/${afterRevoke.body.message.id}/audience`,
+      )
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(
+      (revokedAudience.body.members as { id: string }[]).map((member) => member.id),
+    ).not.toContain(created.principalId);
   });
 });

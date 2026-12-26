@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsIn, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { ORGANIZATION_ROLES, type SystemRoleKey } from '@relayforge/ack-core';
 import { SLUG_MESSAGE, SLUG_PATTERN } from '../../common/patterns';
 
@@ -14,7 +15,7 @@ export class CreateOrganizationDto {
 }
 
 export class UpdateOrganizationDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 120)
   name?: string;

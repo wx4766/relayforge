@@ -110,6 +110,13 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       conversations,
       channels,
       messages,
+      conversationMembers,
+      channelMembers,
+      subscriptions,
+      threads,
+      messageArtifacts,
+      audienceSnapshots,
+      audienceSnapshotMembers,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -168,6 +175,64 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
           intent: true,
         },
       }),
+      prisma.conversationMember.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          conversationId: true,
+          projectId: true,
+          principalId: true,
+          role: true,
+          status: true,
+          joinedAt: true,
+        },
+      }),
+      prisma.channelMember.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          channelId: true,
+          projectId: true,
+          principalId: true,
+          role: true,
+          status: true,
+          joinedAt: true,
+        },
+      }),
+      prisma.subscription.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, channelId: true, projectId: true, principalId: true },
+      }),
+      prisma.thread.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          conversationId: true,
+          channelId: true,
+          rootMessageId: true,
+        },
+      }),
+      prisma.messageArtifact.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, projectId: true, messageId: true, artifactId: true },
+      }),
+      prisma.audienceSnapshot.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          channelId: true,
+          messageId: true,
+          scope: true,
+          teamId: true,
+          memberCount: true,
+        },
+      }),
+      prisma.audienceSnapshotMember.findMany({
+        orderBy: { id: 'asc' },
+        select: { id: true, snapshotId: true, projectId: true, principalId: true },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -181,6 +246,13 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       conversations,
       channels,
       messages,
+      conversationMembers,
+      channelMembers,
+      subscriptions,
+      threads,
+      messageArtifacts,
+      audienceSnapshots,
+      audienceSnapshotMembers,
     });
   }
 

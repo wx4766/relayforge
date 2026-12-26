@@ -101,6 +101,7 @@ examples/    示例（后续里程碑补充）
 - M1 实施记录：`docs/development/m1-implementation-record.md`
 - M1 评审记录：`docs/development/m1-review.md`
 - M2 实施记录：`docs/development/m2-implementation-record.md`
+- M2 评审记录：`docs/development/m2-review.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

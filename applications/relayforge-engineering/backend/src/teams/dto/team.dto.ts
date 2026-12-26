@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsString, IsUUID, Length, Matches } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { SLUG_MESSAGE, SLUG_PATTERN } from '../../common/patterns';
 
 export class CreateTeamDto {
@@ -11,19 +12,19 @@ export class CreateTeamDto {
   @Length(1, 120)
   name!: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(0, 1000)
   description?: string;
 }
 
 export class UpdateTeamDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 120)
   name?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(0, 1000)
   description?: string;

@@ -47,7 +47,7 @@
 | 套件 | 位置 | 覆盖 |
 |---|---|---|
 | 认证集成（19） | `tests/integration/auth.integration.test.ts` | 登录/刷新轮换/顺序与并发重用检测/登出（主体级撤销）/过期/篡改/禁用/限流/校验错误/Agent 凭证与轮换/暂停注册/Agent 不可建组织 |
-| 工作区集成（9） | `tests/integration/workspace.integration.test.ts` | 组织/项目/团队 CRUD、禁用、列表作用域、团队与项目成员关系、`project_id` 绑定、Principal 创建 |
+| 工作区集成（10） | `tests/integration/workspace.integration.test.ts` | 组织/项目/团队 CRUD、禁用、列表作用域、团队与项目成员关系、`project_id` 绑定、Principal 创建、可选字段显式 `null` 统一 400 |
 | 授权集成（13） | `tests/integration/authorization.integration.test.ts` | 默认拒绝与 reason 码、角色权限正负向、撤权即时生效、角色变更即时生效、最后管理员保护（禁用主体不计入）、ACL 受限/ALLOW/DENY、团队 ACL 全端点一致覆盖、成员移除级联、Principal 管理拒绝码、Agent human-only 边界、审计查询与过滤 |
 | 跨租户安全（8） | `tests/security/cross-tenant.security.test.ts` | 清单 37 条受保护路由未认证 401；33 条跨租户端点拒绝并审计；伪造 ID/查询参数/跨租户 Principal 引用；同租户正向对照；租户状态零变更（含团队席位） |
 | 契约（12） | `tests/contract/*.contract.test.ts` | OpenAPI 文档与路由清单一致；公共/受保护安全声明；成功响应与 400/401/403/404/409/429 错误信封 Schema（M2 后清单为 77 条） |
@@ -57,14 +57,16 @@
 
 | 套件 | 位置 | 覆盖 |
 |---|---|---|
-| Agent Registry 集成（6） | `tests/integration/agent-registry.integration.test.ts` | 项目 Agent 列表/详情与 presence 分离；运行时元数据与非法参数；Agent 自读/自更新（人类 403 `AGENT_REQUIRED`）；心跳在线/过期离线但状态不变；suspend/resume/revoke 全链路（旧 token 失效、原 secret 可重新换取、终态 409、凭证 REVOKED、成员缺权限 `ROLE_PERMISSION_MISSING`、Agent 管理 `HUMAN_REQUIRED`）；未知/非法 ID |
+| Agent Registry 集成（10） | `tests/integration/agent-registry.integration.test.ts` | 项目 Agent 列表/详情与 presence 分离；运行时元数据与非法参数；Agent 自读/自更新（人类 403 `AGENT_REQUIRED`、可选字段显式 null 400）；心跳在线/过期离线但状态不变；suspend/resume/revoke 全链路（旧 token 失效、原 secret 可重新换取、终态 409、凭证 REVOKED、成员缺权限 `ROLE_PERMISSION_MISSING`、Agent 管理 `HUMAN_REQUIRED`）；未知/非法 ID；撤销的跨租户成员关系不构成共享组织；并发 suspend+revoke 终态恒为 `REVOKED`；非 ACTIVE Agent 被排除出会话/频道成员与公告受众 |
 | 会话集成（5） | `tests/integration/conversations.integration.test.ts` | DIRECT/GROUP 创建校验（重复/自引用/人数/标题/跨租户 404/非项目成员 409/DIRECT 唯一）；列表按活跃成员过滤；非成员读写 403（`CONVERSATION_MEMBERSHIP_MISSING`）；历史可见性（join 前消息列表/详情/回复隐藏，重新加入重置 `joinedAt` 不回放旧历史）；owner 专属成员管理与 DIRECT 不可变；跨项目 404 与跨租户 403 |
-| 频道与公告集成（6） | `tests/integration/channels-announcements.integration.test.ts` | 频道创建/项目内 slug 唯一/类型可见性；PRIVATE 成员制与「管理者可管理但非成员不可读内容」；禁用后所有访问 403 `CHANNEL_DISABLED` 并从列表隐藏；订阅幂等、删除与成员移除清理；频道消息收发与权限；公告受众快照（`PROJECT_MEMBERS`/`TEAM`/`CHANNEL_MEMBERS`）冻结与更正重解析；更正校验与 404/409/400 审计 |
-| 消息与线程集成（5） | `tests/integration/messaging.integration.test.ts` | 消息信封与默认 Schema、artifact 去重、发送者身份不可伪造；`ack.message.text` 校验失败与审计、payload/size/artifact 上限、分页边界；未知 Schema 默认 `STORE_OPAQUE` 与 `REJECT` 策略；数据库触发器与 API 双层 append-only；每根消息唯一线程、嵌套回复 409、时间线只列根消息、跨项目 404；非成员访问与跨租户 403 |
+| 频道与公告集成（6） | `tests/integration/channels-announcements.integration.test.ts` | 频道创建/项目内 slug 唯一/类型可见性；PRIVATE 成员制与「管理者可管理但非成员不可读内容」；禁用后所有访问 403 `CHANNEL_DISABLED` 并从列表隐藏；订阅幂等（含并发首次订阅）、删除与成员移除清理；空 PATCH 无操作不审计；频道消息收发与权限；公告受众快照（`PROJECT_MEMBERS`/`TEAM`/`CHANNEL_MEMBERS`）冻结与更正重解析；缺失/null audience 校验；更正校验与 404/409/400 审计 |
+| 消息与线程集成（5） | `tests/integration/messaging.integration.test.ts` | 消息信封与默认 Schema、artifact 去重、发送者身份不可伪造；`ack.message.text` 校验失败与审计、payload/size/artifact 上限、分页边界、显式 null 与空白 schema/version 400；未知 Schema 默认 `STORE_OPAQUE` 与 `REJECT` 策略；数据库触发器与 API 双层 append-only；每根消息唯一线程、嵌套回复 409、时间线只列根消息、跨项目 404；非成员访问与跨租户 403 |
 | M2 单元（9） | `tests/unit/m2-components.test.ts` | `MessageSchemaRegistry` 内置注册/边界校验/重复注册/确定性列表；`toAgentRegistration` 在线窗口边界（含 `AGENT_ONLINE_WINDOW_MULTIPLIER`、状态强制离线、自定义 interval、capabilities 归一化）；25 权限 / 5 角色 / 46 映射与人类专属边界 |
 | M2 契约（4） | `tests/contract/m2-api.contract.test.ts` | Agent Registry、会话、频道/订阅、消息/线程/公告/受众的真实响应与代表性错误信封（400/403/404/409）对照 OpenAPI |
-| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单扩展至 73 条受保护路由（65 条 `crossTenant`）；逐条未认证 401 与跨租户拒绝；快照新增会话/频道/消息表 |
+| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单扩展至 73 条受保护路由（65 条 `crossTenant`）；逐条未认证 401 与跨租户拒绝；状态零变更快照覆盖会话/频道/消息及全部 M2 子表 |
 | 迁移门禁 | `scripts/migration-test.mjs` | 24 张表、25/5/46 种子、`messages_immutable` 触发器、三条迁移记录、幂等重跑 |
+
+> 深度评审补充的回归测试（显式 null、并发终态、并发订阅、非 ACTIVE Agent 受众排除等，详见 `docs/development/m2-review.md`）已计入上表数量；带 `TEST_DATABASE_URL` 的全量测试为 22 个文件、141 条。
 
 ## 新增受保护端点流程（M1-04 强制）
 

@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AGENT_ONLINE_WINDOW_MULTIPLIER, AUDIT_ACTIONS, PERMISSIONS } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
-import type { AgentRegistration, Prisma } from '@prisma/client';
+import type { AgentRegistration, AgentRegistrationStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { CredentialService } from '../auth/credential.service';
 import { apiError } from '../common/api-error';
@@ -45,6 +45,33 @@ export class AgentsService {
       throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Agent registration not found');
     }
     return registration;
+  }
+
+  /**
+   * Applies a lifecycle transition only when the registration is still in one
+   * of the allowed source states. Using a conditional UPDATE prevents a
+   * concurrent suspend/resume from overwriting a terminal REVOKED state.
+   */
+  private async transitionOrConflict(
+    tx: Prisma.TransactionClient,
+    registrationId: string,
+    from: AgentRegistrationStatus[],
+    data: Prisma.AgentRegistrationUpdateManyMutationInput,
+    conflictMessage: (current: AgentRegistrationStatus | null) => string,
+  ): Promise<AgentRegistration> {
+    const result = await tx.agentRegistration.updateMany({
+      where: { id: registrationId, status: { in: from } },
+      data,
+    });
+    if (result.count !== 1) {
+      const current = await tx.agentRegistration.findUnique({ where: { id: registrationId } });
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        conflictMessage(current?.status ?? null),
+      );
+    }
+    return tx.agentRegistration.findUniqueOrThrow({ where: { id: registrationId } });
   }
 
   async getMe(actor: AuthenticatedPrincipal, ctx: RequestContext): Promise<AgentRegistrationView> {
@@ -146,7 +173,7 @@ export class AgentsService {
         principal: { kind: 'AGENT', status: 'ACTIVE' },
       },
       include: { principal: { include: { agentRegistration: true } } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { principalId: 'asc' }],
     });
     const now = Date.now();
     return memberships
@@ -206,10 +233,18 @@ export class AgentsService {
       );
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      const registration = await tx.agentRegistration.update({
-        where: { id: target.registration.id },
-        data: { status: 'SUSPENDED', suspendedAt: new Date() },
-      });
+      const registration = await this.transitionOrConflict(
+        tx,
+        target.registration.id,
+        ['ACTIVE'],
+        { status: 'SUSPENDED', suspendedAt: new Date() },
+        (current) =>
+          current === 'REVOKED'
+            ? 'Revoked agent registrations cannot be suspended'
+            : current === 'SUSPENDED'
+              ? 'Agent registration is already suspended'
+              : 'Agent registration state changed; retry the operation',
+      );
       await this.credentials.bumpTokenVersion(tx, agentId);
       await this.audit.record({
         client: tx,
@@ -249,10 +284,18 @@ export class AgentsService {
       );
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      const registration = await tx.agentRegistration.update({
-        where: { id: target.registration.id },
-        data: { status: 'ACTIVE', suspendedAt: null },
-      });
+      const registration = await this.transitionOrConflict(
+        tx,
+        target.registration.id,
+        ['SUSPENDED'],
+        { status: 'ACTIVE', suspendedAt: null },
+        (current) =>
+          current === 'REVOKED'
+            ? 'Revoked agent registrations cannot be resumed'
+            : current === 'ACTIVE'
+              ? 'Agent registration is not suspended'
+              : 'Agent registration state changed; retry the operation',
+      );
       await this.audit.record({
         client: tx,
         organizationId: target.organizationId,
@@ -284,10 +327,16 @@ export class AgentsService {
       );
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      const registration = await tx.agentRegistration.update({
-        where: { id: target.registration.id },
-        data: { status: 'REVOKED', revokedAt: new Date() },
-      });
+      const registration = await this.transitionOrConflict(
+        tx,
+        target.registration.id,
+        ['ACTIVE', 'SUSPENDED'],
+        { status: 'REVOKED', revokedAt: new Date() },
+        (current) =>
+          current === 'REVOKED'
+            ? 'Agent registration is already revoked'
+            : 'Agent registration state changed; retry the operation',
+      );
       // Revoke every credential and invalidate outstanding tokens immediately.
       await this.credentials.revokeCredentials(tx, agentId, { reason: 'agent_revoked' });
       await this.credentials.bumpTokenVersion(tx, agentId);

@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsIn, IsString, IsUUID, Length } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import {
   ACL_CONTROLLABLE_PERMISSIONS,
   ACL_EFFECTS,
@@ -9,11 +10,11 @@ import {
 } from '@relayforge/ack-core';
 
 export class ListAclQueryDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsIn(ACL_RESOURCE_TYPES)
   resourceType?: AclResourceType;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 100)
   resourceId?: string;

@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsIn, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { SkipIfUndefined } from '../../common/validation';
 import { PROJECT_ROLES, type SystemRoleKey } from '@relayforge/ack-core';
 import { SLUG_MESSAGE, SLUG_PATTERN } from '../../common/patterns';
 
@@ -12,19 +13,19 @@ export class CreateProjectDto {
   @Length(1, 120)
   name!: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(0, 1000)
   description?: string;
 }
 
 export class UpdateProjectDto {
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(1, 120)
   name?: string;
 
-  @IsOptional()
+  @SkipIfUndefined()
   @IsString()
   @Length(0, 1000)
   description?: string;
