@@ -22,7 +22,7 @@
 | **M1 ACK Foundation** | 身份认证、组织/项目/团队、成员与 RBAC/ACL、跨租户越权基线 | ✅ | 提交 `696ae87` + `6a39816`；全量 101 条测试（当时） | — |
 | **M2 ACK Collaboration** | Agent Registry、会话、频道/公告、消息/线程 | ✅ | 提交 `7f66333` + `8d7074e`；合入 `main` `2dab08d`；全量 141 条测试 | — |
 | **M2.5 收口** | 审计发现的契约/文档/门禁缺口 | ✅ | 81 操作 `x-ack-*` 元数据 + 端点目录；授权脚本支持多控制器；权限目录/索引/前端文案修正 | — |
-| **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | 🟡 | 28 文件 165 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑 | 补全项见 §4，随后准备 M4 |
+| **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | 🟡 | 28 文件 166 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑 | 补全项见 §4，随后准备 M4 |
 | **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | ⬜ | — | 待 M3 后启动 |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL | ⬜ | — | 待 M4 后启动 |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性 | ⬜ | 仅 `domain` 常量基线 | — |
@@ -30,7 +30,7 @@
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-26 M3 提交前实跑）**：`pnpm check` 通过（70 passed / 95 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（28 表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑）；全量测试 `28 files / 165 tests passed`；`pnpm build`、`pnpm check:audit` 通过。
+**全局门禁基线（2026-12-26 M3 提交前实跑）**：`pnpm check` 通过（70 passed / 96 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（28 表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑）；全量测试 `28 files / 166 tests passed`；`pnpm build`、`pnpm check:audit` 通过。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -128,4 +128,4 @@
 | 日期 | 变更 | 提交 |
 |---|---|---|
 | 2026-12-26 | 创建推进表；M0–M2 标注完成；启动 M2.5 收口与 M3 薄切 | 本分支 |
-| 2026-12-26 | M2.5 A1–A4 完成；M3 核心薄切完成（Outbox/Delivery/Inbox/幂等/Fan-out/Connector/CLI），165 条测试通过 | 本分支 |
+| 2026-12-26 | M2.5 A1–A4 完成；M3 核心薄切完成（Outbox/Delivery/Inbox/幂等/Fan-out/Connector/CLI），166 条测试通过；随后完成 M3 深度评审修复（租约栅栏/幂等重放/过期键）并合入 main | 本分支 |

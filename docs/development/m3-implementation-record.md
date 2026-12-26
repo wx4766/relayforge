@@ -17,7 +17,7 @@
   - 新增枚举：`OutboxEventStatus`、`DeliveryStatus`、`InboxEntryStatus`。
   - 新增 4 张表（全部含 `project_id` 或显式主体键，并建立 04 §6 要求的关键索引）：
     - `outbox_events`：业务事务内写入，`event_type`、`aggregate_type/id`、`payload`、状态（`PENDING`/`PROCESSING`/`DONE`/`RETRY`/`DEAD_LETTER`）、`attempts`、`available_at`、`locked_at/locked_by`、`last_error`、`processed_at`；索引 `(status, available_at)`、`(status, created_at)`、`(project_id, created_at)`。
-    - `deliveries`：每消息每接收方唯一（`UNIQUE(message_id, recipient_principal_id)`）；状态七态；`attempt_count`、`max_attempts`、`available_at`、`locked_at`、`delivered_at`、`acknowledged_at`、`processed_at`、`dead_lettered_at`、`last_error`；索引 `(recipient_principal_id, status, available_at)`、`(status, available_at)`、`(project_id, status)`。
+    - `deliveries`：每消息每接收方唯一（`UNIQUE(message_id, recipient_principal_id)`）；状态七态；`attempt_count`、`max_attempts`、`available_at`、`locked_at`/`locked_by`、`delivered_at`、`acknowledged_at`、`processed_at`、`dead_lettered_at`、`last_error`；索引 `(recipient_principal_id, status, available_at)`、`(status, available_at)`、`(project_id, status)`。
     - `inbox_entries`：`delivery_id` 唯一、`(message_id, recipient_principal_id)` 唯一；状态 `PENDING`/`ACKNOWLEDGED`/`PROCESSED`；时间戳；索引 `(recipient_principal_id, status, created_at)`、`(project_id, created_at)`。
     - `idempotency_records`：`(principal_id, scope, key)` 唯一；`request_hash`、`response_status`、`response_body`、`expires_at`；索引 `(created_at)`。
   - 不修改既有表；无破坏性变更。
@@ -31,13 +31,14 @@
   - 频道消息（非公告）：活跃频道成员 ∪ 活跃订阅者，排除发送者；调度时再次校验频道 ACTIVE、项目成员 ACTIVE、私有频道仍为活跃成员。
   - 公告/更正：接收人 = 冻结的 `AudienceSnapshot` 成员排除发送者；调度时要求仍在快照内且为活跃协作者。
   - 所有路径均过滤非 ACTIVE Agent（`isActiveCollaborator`，复用 M2 规则）。
-- **Dispatcher**：`DeliveryService.runOnce()` 使用 `SELECT ... FOR UPDATE SKIP LOCKED` 认领 Outbox 事件与 Delivery；事件与 Delivery 均带 `locked_at` 租约（60s），崩溃后过期租约可被重新认领；事件处理为独立事务（创建 Delivery 使用 `skipDuplicates`，幂等）；事件失败按指数退避重试，超过 `max_attempts` 置 `DEAD_LETTER` 并审计 `outbox.event.dead_lettered`。
+- **Dispatcher**：`DeliveryService.runOnce()` 使用 `SELECT ... FOR UPDATE SKIP LOCKED` 认领 Outbox 事件与 Delivery；两者均记录 `locked_at`/`locked_by` 租约（60s；`locked_at IS NULL` 的陈旧中间态也可被回收），崩溃后过期租约可被重新认领。处理完成与失败登记均以 `(status, locked_by=workerId)` 条件更新做租约栅栏（fencing）：失去租约的慢 Worker 的迟到失败不会覆盖新 Worker 已完成的状态；事件处理为独立事务（创建 Delivery 使用 `skipDuplicates`，幂等）；事件失败按指数退避重试，超过 `max_attempts` 置 `DEAD_LETTER` 并审计 `outbox.event.dead_lettered`。
 - **Worker 进程**：`backend/src/worker.ts`（`pnpm --filter @relayforge/engineering-backend run worker` / 根 `pnpm dev:worker`），复用 `AppModule`，按 `WORKER_POLL_INTERVAL_MS`（默认 1000ms）轮询，支持 `WORKER_ID` 与 SIGINT/SIGTERM 优雅退出。
 - **幂等键（`Idempotency-Key`）**：
   - 覆盖 5 个消息/公告写接口（OpenAPI 标注 `x-ack-idempotency: idempotency-key` 并声明 `Idempotency-Key` 请求头参数）。
-  - 记录与业务变更同事务写入；同 key + 相同请求体返回首次响应（不重复写消息/Outbox/审计）；同 key + 不同请求体返回 409 `CONFLICT`；非法 key（空白、超长、非法字符）400 `VALIDATION_ERROR`；并发相同 key 由唯一约束保证一个成功、另一个回滚并返回同一结果。
+  - 记录与业务变更同事务写入；同 key + 相同请求体返回首次响应（不重复写消息/Outbox/审计）；同 key + 不同请求体返回 409 `CONFLICT`；非法 key（空白、超长、非法字符）400 `VALIDATION_ERROR`；并发相同 key 由唯一约束保证一个成功、另一个回滚并返回同一结果；记录超过 `expires_at`（24h）后按未使用处理并惰性删除（尚无后台清理任务）。
+  - 受众解析（`resolveAudience`）在幂等事务内部执行，保证公告重放不因团队/成员后续变化而失败；请求哈希使用确定性键序序列化。
   - 请求哈希使用稳定序列化（键顺序无关），scope 为逻辑操作路径，哈希包含路径参数与请求体。
-- **验证**：`tests/integration/delivery.integration.test.ts`（6 条，含同事务断言、并发幂等断言、重复/回放事件幂等断言、租约回收断言）。
+- **验证**：`tests/integration/delivery.integration.test.ts`（7 条，含同事务断言、并发幂等断言、重复/回放事件幂等断言、租约回收与租约栅栏断言、团队禁用后公告幂等重放、过期幂等键复用）。
 
 ## M3-02 Delivery / Receipt
 
@@ -79,11 +80,11 @@
 - **授权清单**：77 条受保护路由（66 条 `crossTenant`），`pnpm check:authz` 通过（81 控制器路由 / 4 公开 / 77 受保护）；`scripts/check-authz-coverage.mjs` 支持同文件多控制器解析。
 - **跨租户安全**：`tests/security/cross-tenant.security.test.ts` 覆盖全部 77 条受保护路由未认证 401 与 66 条跨租户拒绝；状态零变更快照新增 `outbox_events`、`deliveries`、`inbox_entries`、`idempotency_records`。
 - **契约测试**：`tests/contract/endpoint-governance.contract.test.ts` 4 条（81 操作元数据完整、与授权清单一致）；`tests/contract/m3-api.contract.test.ts` 1 条（Delivery 列表、Inbox、ack/process 200 与 409/404 错误信封真实响应校验 OpenAPI）。
-- **测试汇总（本轮实跑）**：28 个文件 / 165 条全部通过；`pnpm test:migration` 在全新数据库 PASSED（28 张表、25/5/46 种子、4 条迁移记录、幂等重跑）；`pnpm check` 通过（无 DB 时 70 passed / 95 skipped）；`pnpm build` 通过；`pnpm check:audit` 无已知漏洞。
+- **测试汇总（本轮实跑）**：28 个文件 / 166 条全部通过；`pnpm test:migration` 在全新数据库 PASSED（28 张表、25/5/46 种子、4 条迁移记录、幂等重跑）；`pnpm check` 通过（无 DB 时 70 passed / 96 skipped）；`pnpm build` 通过；`pnpm check:audit` 无已知漏洞。
 
 ## 已知限制与后续
 
-- 幂等键当前覆盖 5 个消息/公告写接口；其余写接口（创建会话/频道/成员等）尚未接入 `Idempotency-Key`，后续统一扩展；`idempotency_records.expires_at` 仅记录有效期，尚未实现清理任务。
+- 幂等键当前覆盖 5 个消息/公告写接口；其余写接口（创建会话/频道/成员等）尚未接入 `Idempotency-Key`，后续统一扩展；`idempotency_records.expires_at` 已用于过期判定与惰性删除，但尚无后台清理任务。
 - 收件箱列表为计算当前可读性会读取该 Agent 的全部匹配条目再分页；大规模收件箱需要转为数据库侧过滤/游标分页（M8 规模测试时评估）。
 - 订阅是偏好存储：频道消息投递按发送时的活跃成员 ∪ 活跃订阅者冻结，之后取消订阅不影响在途消息。
 - SSE 可选通知端点（ADR-0011）尚未实现；轮询为必需基线。

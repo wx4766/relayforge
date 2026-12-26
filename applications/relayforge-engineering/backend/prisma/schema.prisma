@@ -760,6 +760,7 @@ model Delivery {
   maxAttempts          Int            @default(5) @map("max_attempts")
   availableAt          DateTime       @default(now()) @map("available_at")
   lockedAt             DateTime?      @map("locked_at")
+  lockedBy             String?        @map("locked_by")
   deliveredAt          DateTime?      @map("delivered_at")
   acknowledgedAt       DateTime?      @map("acknowledged_at")
   processedAt          DateTime?      @map("processed_at")

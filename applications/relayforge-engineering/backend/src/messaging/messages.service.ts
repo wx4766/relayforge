@@ -836,13 +836,6 @@ export class MessagesService {
       dto,
       ctx,
     );
-    const audiencePrincipalIds = await this.resolveAudience(
-      actor,
-      access.scope,
-      channelId,
-      dto.audience,
-      ctx,
-    );
     const teamId = dto.audience.scope === 'TEAM' ? (dto.audience.teamId ?? null) : null;
     return this.writeWithIdempotency<PublishedAnnouncement>({
       actor,
@@ -851,6 +844,15 @@ export class MessagesService {
       requestHashInput: { projectId, channelId, dto },
       responseStatus: 201,
       handler: async (tx) => {
+        // Resolve the audience inside the idempotency-protected transaction so
+        // a replay never fails because a team changed after the first publish.
+        const audiencePrincipalIds = await this.resolveAudience(
+          actor,
+          access.scope,
+          channelId,
+          dto.audience,
+          ctx,
+        );
         const result = await this.createAnnouncement(tx, {
           actor,
           projectId,
@@ -936,13 +938,6 @@ export class MessagesService {
       scope: originalAudience.scope,
       ...(originalAudience.teamId ? { teamId: originalAudience.teamId } : {}),
     };
-    const audiencePrincipalIds = await this.resolveAudience(
-      actor,
-      access.scope,
-      channelId,
-      audienceSpec,
-      ctx,
-    );
     return this.writeWithIdempotency<PublishedAnnouncement>({
       actor,
       scope: 'POST /projects/:projectId/channels/:channelId/announcements/:messageId/corrections',
@@ -950,6 +945,13 @@ export class MessagesService {
       requestHashInput: { projectId, channelId, messageId, dto },
       responseStatus: 201,
       handler: async (tx) => {
+        const audiencePrincipalIds = await this.resolveAudience(
+          actor,
+          access.scope,
+          channelId,
+          audienceSpec,
+          ctx,
+        );
         const result = await this.createAnnouncement(tx, {
           actor,
           projectId,

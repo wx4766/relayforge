@@ -19,7 +19,7 @@ export function stableStringify(value: unknown): string {
   }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, item]) => item !== undefined)
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`).join(',')}}`;
 }
 
@@ -92,6 +92,11 @@ export class IdempotencyService {
       where: { principalId_scope_key: { principalId: actor.principalId, scope, key } },
     });
     if (!existing) return { found: false };
+    if (existing.expiresAt && existing.expiresAt.getTime() <= Date.now()) {
+      // Expired keys are treated as unused; delete so a fresh record can be created.
+      await client.idempotencyRecord.deleteMany({ where: { id: existing.id } });
+      return { found: false };
+    }
     if (existing.requestHash !== requestHash) {
       throw apiError(
         HttpStatus.CONFLICT,

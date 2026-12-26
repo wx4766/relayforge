@@ -2,7 +2,7 @@
 
 - **评审对象**：分支 `feat/m3-reliable-delivery`（M2.5 收口 + M3 薄切交付）
 - **评审依据**：`docs/architecture/02` §7、`04` §6/§8/§9/§12、`06` M3-01 – M3-04 验收、ADR-0005/0006/0010/0011/0016/0017、`AGENTS.md`、`docs/development/milestone-tracker.md`
-- **结论**：发现并修复 1 项 P1 安全问题；验证 1 项并发幂等风险；其余为已评估的已知限制。修复后全量测试 165 条通过（28 个文件），迁移门禁在全新数据库通过。
+- **结论**：发现并修复 1 项 P1 安全问题、2 项 P2 状态一致性问题、1 项 P3 过期/边界问题；验证 1 项并发幂等风险；其余为已评估的已知限制。修复后全量测试 166 条通过（28 个文件），迁移门禁在全新数据库通过。
 
 ## 发现与修复
 
@@ -10,11 +10,14 @@
 |---|---|---|---|---|
 | R3-01 | P1 | `GET /agents/me/inbox` 只按“项目成员 ACTIVE”过滤，未按会话/频道访问权过滤：Agent 被移出私有会话或私有频道后，仍能从收件箱列表读到历史消息 Payload；而 ack/process 却会 403，列表与回执权限不一致 | 新增 `InboxService.filterReadable`：按当前 ACTIVE 会话成员且 `joinedAt <= message.createdAt`、频道 ACTIVE、私有频道需仍为成员进行逐条可读性过滤；分页与 `total` 基于过滤后的结果 | `delivery.integration.test.ts`：Agent 被移出会话后收件箱不再返回该条，ack 返回 403 `FORBIDDEN` |
 | R3-02 | P2 | 并发相同 `Idempotency-Key` 的行为未验证：取决于唯一约束冲突后的回滚与重放路径是否真正生效 | 补充并发测试，确认两个请求均 201 且返回同一 Message id、只创建 1 条消息与 1 条幂等记录；实现上靠 `(principal_id, scope, key)` 唯一约束 + 事务回滚后重放 | `delivery.integration.test.ts`：`enforces Idempotency-Key...` 并发断言 |
+| R3-03 | P2 | 调度器缺少租约栅栏：`failOutboxEvent`/`failDelivery` 读取事件/Delivery 后无条件更新，租约过期被新 Worker 接管后，慢 Worker 的迟到失败可能把 `DONE`/`DELIVERED` 覆盖回 `RETRY`/`DEAD_LETTER`，且 `PROCESSING`/`DISPATCHING` 且 `locked_at IS NULL` 的行无法被回收 | `deliveries` 新增 `locked_by`；认领时写入 `workerId`，处理完成与失败登记均以 `(status, locked_by=workerId)` 条件 `updateMany` 并校验 `count=1` 才写审计；`attemptDelivery` 失去租约时抛错回滚 Inbox 写入；陈旧认领查询兼容 `locked_at IS NULL` | 新增 `delivery.integration.test.ts`：`fences a stale worker lease so a late failure cannot overwrite a completed delivery`（w1 阻塞 → 过期 → w2 完成 → w1 醒来失败，最终 DELIVERED/attempt=1/lockedBy=null/无重试/死信审计） |
+| R3-04 | P2 | 公告幂等重放会重新解析受众：`resolveAudience` 位于幂等记录检查之外，首次发布后团队被禁用/成员变化时，同 key 重放返回 409 而非原响应 | 将 `resolveAudience` 移入幂等事务 handler；重放路径直接返回已存储响应，不再读取团队当前状态 | `delivery.integration.test.ts`：TEAM 公告发布 → 禁用团队 → 同 key 重放仍 201 且返回同一 message/audience id，消息仅 1 条 |
+| R3-05 | P3 | 过期幂等键永不失效；`stableStringify` 使用 `localeCompare` 受运行环境 locale 影响；陈旧认领漏掉 `locked_at IS NULL` | `replay` 发现 `expires_at <= now` 时惰性删除并视为未使用；键排序改为确定性比较；认领 SQL 兼容空 `locked_at` | `delivery.integration.test.ts`：过期 key 可重新用于新请求并生成新消息；`tests/unit/delivery.test.ts` 稳定序列化断言 |
 
 ## 已验证并加固的点
 
 - **Outbox 同事务**：消息/回复/公告/更正的业务写入与 `outbox_events`、审计同一事务；测试断言发送后 Delivery/Inbox 尚不存在，调度后才产生。
-- **调度器崩溃恢复**：手工把 Outbox 事件置为 `PROCESSING` 且 `locked_at` 过期 → `runOnce` 重新认领并完成；回放同一事件与重复 Outbox 行均不产生重复 Delivery/Inbox（`skipDuplicates` + 唯一约束）。
+- **调度器崩溃恢复与租约栅栏**：手工把 Outbox 事件置为 `PROCESSING` 且 `locked_at` 过期 → `runOnce` 重新认领并完成；回放同一事件与重复 Outbox 行均不产生重复 Delivery/Inbox（`skipDuplicates` + 唯一约束）；真实双 Worker 场景验证过期 Worker 的迟到失败不会覆盖新 Worker 已完成投递。
 - **重试/死信**：注入失败 sink 后 Delivery 进入 `RETRY`（`attempt_count=1`、`available_at` 在未来、`last_error` 记录原因并审计 `delivery.retry_scheduled`）；达到上限进入 `DEAD_LETTER` 并审计 `delivery.dead_lettered`；恢复后同一 Delivery `DELIVERED` 且写入 Inbox。
 - **受众授权**：公告发布后、调度前撤销接收人的项目成员关系 → 不产生 Delivery；冻结快照本身保持发布时成员数；发送者永不进入 Delivery。
 - **收件箱回执**：`PENDING` 直接 process → 409 且无审计；ack/process 幂等不重复审计；跨 Agent 访问 entryId → 404。
@@ -38,8 +41,8 @@
 ## 验证记录
 
 ```
-pnpm check（format / lint / typecheck / arch / secrets / authz / api-docs / test）   PASS（70 passed，95 skipped）
-TEST_DATABASE_URL=… npx vitest run                                                 28 files, 165 tests PASS
+pnpm check（format / lint / typecheck / arch / secrets / authz / api-docs / test）   PASS（70 passed，96 skipped）
+TEST_DATABASE_URL=… npx vitest run                                                 28 files, 166 tests PASS
 TEST_DATABASE_URL=… pnpm test:migration                                             PASS（28 表、25/5/46 种子、trigger、4 条迁移记录、幂等重跑）
 pnpm build                                                                          PASS
 pnpm check:audit                                                                    PASS（无已知漏洞）

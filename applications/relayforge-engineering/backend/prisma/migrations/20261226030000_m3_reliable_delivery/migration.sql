@@ -51,6 +51,7 @@ CREATE TABLE "deliveries" (
     "max_attempts" INTEGER NOT NULL DEFAULT 5,
     "available_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "locked_at" TIMESTAMP(3),
+    "locked_by" TEXT,
     "delivered_at" TIMESTAMP(3),
     "acknowledged_at" TIMESTAMP(3),
     "processed_at" TIMESTAMP(3),

@@ -81,7 +81,7 @@
 
 | 套件 | 位置 | 覆盖 |
 |---|---|---|
-| 可靠投递集成（6） | `tests/integration/delivery.integration.test.ts` | Outbox 与消息同事务、调度前无 Delivery/Inbox；公告按冻结受众快照 Fan-out 且调度时二次校验撤权/发送者排除；收件箱轮询/ack/process 回执链、幂等审计、跨 Agent 隔离、撤权后不可见与 403；注入失败 sink 的重试/指数退避/死信与恢复；陈旧租约回收与事件/重复 Outbox 幂等；Idempotency-Key 顺序/并发重放、不同请求体 409、非法 key 400 |
+| 可靠投递集成（7） | `tests/integration/delivery.integration.test.ts` | Outbox 与消息同事务、调度前无 Delivery/Inbox；公告按冻结受众快照 Fan-out 且调度时二次校验撤权/发送者排除；收件箱轮询/ack/process 回执链、幂等审计、跨 Agent 隔离、撤权后不可见与 403；注入失败 sink 的重试/指数退避/死信与恢复；陈旧租约回收与事件/重复 Outbox 幂等；租约被接管后迟到失败不覆盖已完成投递（fencing）；Idempotency-Key 顺序/并发重放、不同请求体 409、非法 key 400、团队禁用后公告重放、过期键复用 |
 | Connector 集成（2） | `tests/integration/connector.integration.test.ts` | 真实 HTTP 下 `AckConnector` 认证→轮询 Inbox→ack→process→幂等回复→心跳；Linux 子进程运行参考 CLI `heartbeat` 与 `inbox PENDING` |
 | SDK 单元（7） | `packages/ack-sdk/src/connector.test.ts` | 配置/目标校验、认证与查询参数、401 自动重认证、幂等头与错误映射、`pollOnce` 回执链、离线缓冲上限与同 key 重放、非可重试错误不缓冲 |
 | M3 单元（4） | `tests/unit/delivery.test.ts` | 退避指数增长/上限/边界、错误截断、幂等请求哈希稳定序列化 |
@@ -90,4 +90,4 @@
 | 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 81 条（4 公开 + 77 受保护，66 条 `crossTenant`）；状态零变更快照新增 Outbox/Delivery/Inbox/幂等记录表 |
 | 迁移门禁 | `scripts/migration-test.mjs` | 28 张表、25/5/46 种子、`messages_immutable` 触发器、4 条迁移记录、幂等重跑 |
 
-> 截至 M3 交付：带 `TEST_DATABASE_URL` 的全量测试为 28 个文件、165 条；`pnpm check` 无数据库时 70 passed / 95 skipped；OpenAPI 81 操作 / 58 path / 63 Schema / 20 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。
+> 截至 M3 交付：带 `TEST_DATABASE_URL` 的全量测试为 28 个文件、166 条；`pnpm check` 无数据库时 70 passed / 96 skipped；OpenAPI 81 操作 / 58 path / 63 Schema / 20 参数；端点治理目录 `docs/api/endpoint-catalog.md` 由 `pnpm docs:api` 生成并由 `pnpm check:api-docs` 校验。

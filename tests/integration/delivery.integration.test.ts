@@ -105,6 +105,8 @@ describe.skipIf(!testDatabaseUrl)('M3 Reliable delivery', () => {
       recipientPrincipalId: tenant.member.principalId,
       status: 'DELIVERED',
       attemptCount: 1,
+      lockedBy: null,
+      lockedAt: null,
     });
     const inbox = await prisma.inboxEntry.findMany({ where: { messageId } });
     expect(inbox).toHaveLength(1);
@@ -508,6 +510,99 @@ describe.skipIf(!testDatabaseUrl)('M3 Reliable delivery', () => {
     expect(await prisma.inboxEntry.count({ where: { messageId } })).toBe(1);
   });
 
+  it('fences a stale worker lease so a late failure cannot overwrite a completed delivery', async () => {
+    await drain();
+    const room = await api(app)
+      .post(conversationsPath())
+      .set(bearer(tenant.admin.token))
+      .send({
+        type: 'GROUP',
+        title: 'Lease fencing lab',
+        memberPrincipalIds: [tenant.member.principalId],
+      })
+      .expect(201);
+    const sent = await sendConversationMessage(
+      room.body.id as string,
+      tenant.admin.token,
+      'Fenced',
+    ).expect(201);
+    const messageId = sent.body.id as string;
+
+    let enteredResolve: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      enteredResolve = resolve;
+    });
+    let releaseResolve: (() => void) | undefined;
+    const release = new Promise<void>((resolve) => {
+      releaseResolve = resolve;
+    });
+    let calls = 0;
+    const defaultSink = new PrismaDeliverySink();
+    const gatedApp = await createTestApp([
+      {
+        provide: DELIVERY_SINK,
+        useValue: {
+          deliver: async (
+            tx: Parameters<PrismaDeliverySink['deliver']>[0],
+            item: Parameters<PrismaDeliverySink['deliver']>[1],
+          ) => {
+            calls += 1;
+            if (calls === 1) {
+              enteredResolve?.();
+              await release;
+              // Simulate the stale worker waking up after losing its lease.
+              await defaultSink.deliver(tx, item);
+              return;
+            }
+            await defaultSink.deliver(tx, item);
+          },
+        },
+      },
+    ]);
+    const gatedDelivery = gatedApp.get(DeliveryService);
+    try {
+      const slowWorker = gatedDelivery.runOnce({ workerId: 'lease-w1' });
+      await entered;
+      const claimed = await prisma.delivery.findFirstOrThrow({ where: { messageId } });
+      expect(claimed).toMatchObject({ status: 'DISPATCHING', lockedBy: 'lease-w1' });
+
+      // Expire worker 1's lease, then let worker 2 reclaim and finish the delivery.
+      await prisma.delivery.update({
+        where: { id: claimed.id },
+        data: { lockedAt: new Date(Date.now() - 120_000) },
+      });
+      const fastSummary = await gatedDelivery.runOnce({ workerId: 'lease-w2' });
+      expect(fastSummary.deliveriesProcessed).toBe(1);
+
+      releaseResolve?.();
+      const slowSummary = await slowWorker;
+      // Worker 1's completion is rejected by the fencing guard.
+      expect(slowSummary.deliveriesFailed).toBe(1);
+
+      const finalRow = await prisma.delivery.findUniqueOrThrow({ where: { id: claimed.id } });
+      expect(finalRow).toMatchObject({
+        status: 'DELIVERED',
+        attemptCount: 1,
+        lockedBy: null,
+        lockedAt: null,
+      });
+      expect(await prisma.inboxEntry.count({ where: { messageId } })).toBe(1);
+      expect(
+        await prisma.auditEvent.count({
+          where: {
+            resourceId: claimed.id,
+            action: {
+              in: [AUDIT_ACTIONS.DELIVERY_RETRY_SCHEDULED, AUDIT_ACTIONS.DELIVERY_DEAD_LETTERED],
+            },
+          },
+        }),
+      ).toBe(0);
+    } finally {
+      releaseResolve?.();
+      await gatedApp.close();
+    }
+  });
+
   it('enforces Idempotency-Key on message and announcement writes', async () => {
     await drain();
     const room = await api(app)
@@ -592,6 +687,51 @@ describe.skipIf(!testDatabaseUrl)('M3 Reliable delivery', () => {
       1,
     );
 
+    // Replaying an announcement with the same key must not re-resolve a team
+    // that changed after the original publish (TEAM audience snapshot).
+    const teamKey = `ann-team-${randomUUID()}`;
+    const teamBody = {
+      payload: { text: 'Team-scoped announcement' },
+      audience: { scope: 'TEAM' as const, teamId: tenant.teamId },
+    };
+    const teamAnnouncement = await api(app)
+      .post(announcementsPath())
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', teamKey)
+      .send(teamBody)
+      .expect(201);
+    await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/teams/${tenant.teamId}/disable`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    const teamReplay = await api(app)
+      .post(announcementsPath())
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', teamKey)
+      .send(teamBody)
+      .expect(201);
+    expect(teamReplay.body.message.id).toBe(teamAnnouncement.body.message.id);
+    expect(teamReplay.body.audience.id).toBe(teamAnnouncement.body.audience.id);
+    expect(await prisma.message.count({ where: { id: teamAnnouncement.body.message.id } })).toBe(1);
+
+    // Expired idempotency keys are treated as unused and can be reused safely.
+    const expiringKey = `idem-expire-${randomUUID()}`;
+    const firstLifetime = await sendConversationMessage(roomId, tenant.admin.token, 'First life', {
+      'Idempotency-Key': expiringKey,
+    }).expect(201);
+    await prisma.idempotencyRecord.updateMany({
+      where: { key: expiringKey },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    const secondLifetime = await sendConversationMessage(
+      roomId,
+      tenant.admin.token,
+      'Second life',
+      { 'Idempotency-Key': expiringKey },
+    ).expect(201);
+    expect(secondLifetime.body.id).not.toBe(firstLifetime.body.id);
+    expect(await prisma.message.count({ where: { conversationId: roomId } })).toBe(3);
+
     // Concurrent requests with the same key converge on one message and one record.
     const concurrentKey = `idem-race-${randomUUID()}`;
     const [raceA, raceB] = await Promise.all([
@@ -605,7 +745,7 @@ describe.skipIf(!testDatabaseUrl)('M3 Reliable delivery', () => {
     expect(raceA.status).toBe(201);
     expect(raceB.status).toBe(201);
     expect(raceA.body.id).toBe(raceB.body.id);
-    expect(await prisma.message.count({ where: { conversationId: roomId } })).toBe(2);
+    expect(await prisma.message.count({ where: { conversationId: roomId } })).toBe(4);
     expect(await prisma.idempotencyRecord.count({ where: { key: concurrentKey } })).toBe(1);
   });
 });

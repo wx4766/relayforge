@@ -100,9 +100,16 @@
   - `scripts/check-authz-coverage.mjs` 支持同文件多个控制器解析
   - 新增权限目录文档 `docs/development/permission-catalog.md`、文档索引与前端过期文案修正
 - **测试与契约**
-  - 全量测试 165 条（28 个文件）：新增 M3 集成 8、SDK 单元 7、M3 单元 4、端点治理契约 4、M3 契约 1
+  - 全量测试 166 条（28 个文件）：新增 M3 集成 9、SDK 单元 7、M3 单元 4、端点治理契约 4、M3 契约 1
   - 授权清单 81 条路由（4 公开 + 77 受保护，66 条跨租户）；迁移门禁 28 张表、4 条迁移记录
   - 实施与评审记录：`docs/development/m3-implementation-record.md`、`docs/development/m3-review.md`、`docs/development/milestone-tracker.md`
+
+### Fixed / Security — M3 deep review
+
+  - 租约栅栏：`deliveries` 增加 `locked_by`，认领、完成与失败登记均按 `(status, locked_by=workerId)` 条件更新；失去租约的慢 Worker 迟到失败不再覆盖已完成的 Outbox/Delivery 状态（R3-03）
+  - 公告幂等重放将受众解析移入幂等事务，团队后续被禁用/成员变化不会导致同 key 重放失败（R3-04）
+  - 过期幂等键惰性失效并可复用；稳定序列化改为确定性排序；陈旧认领兼容空 `locked_at`（R3-05）
+  - 新增租约接管/迟到失败、团队禁用重放、过期 key 复用回归测试；测试 165 → 166 条
 
 ## [0.1.0] - 2026-12-26
 
