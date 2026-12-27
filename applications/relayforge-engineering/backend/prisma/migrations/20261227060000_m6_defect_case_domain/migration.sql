@@ -21,6 +21,7 @@ CREATE TABLE "defect_cases" (
     "created_by_principal_id" UUID NOT NULL,
     "classification_verdict" TEXT,
     "classification_rationale" TEXT,
+    "root_cause_analysis" TEXT,
     "classification_evidence_artifact_ids" JSONB,
     "classified_by_principal_id" UUID,
     "classified_at" TIMESTAMP(3),

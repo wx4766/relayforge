@@ -96,6 +96,12 @@ export class ClassifyDefectCaseDto {
   rationale!: string;
 
   @SkipIfUndefined()
+  @IsString()
+  @Length(1, 4000)
+  @Matches(/\S/, { message: 'rootCauseAnalysis must not be blank' })
+  rootCauseAnalysis?: string;
+
+  @SkipIfUndefined()
   @IsArray()
   @ArrayMaxSize(50)
   @IsUUID('4', { each: true })

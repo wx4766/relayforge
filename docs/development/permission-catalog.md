@@ -2,7 +2,7 @@
 
 > 单一来源：`packages/ack-core/src/index.ts`（`PERMISSIONS`、`SYSTEM_ROLE_DEFINITIONS`、`HUMAN_ONLY_PERMISSIONS`）；数据库种子来自 `prisma/migrations/*/migration.sql`。本文件是面向评审与运维的只读说明，不一致时以代码与迁移为准。
 
-## 当前基线（M6 分支，待人类批准合并）
+## 当前基线（M6 已合入 `main`）
 
 - **权限 43 项**（ACK 39 项 + RelayForge Engineering Pack 领域 4 项），**系统角色 5 个**，**角色权限映射 87 条**。
 - 授权执行点：`PolicyService`（默认拒绝、六步授权链）；每次拒绝写 `audit_events`（`authz.denied` + 稳定 `reason` 码）。
@@ -87,7 +87,7 @@
 | M2 | 新增 9 项权限（`ack.agent.*`、`ack.conversation.*`、`ack.channel.*`、`ack.message.*`），映射增至 46 条；`ack.agent.manage`、`ack.channel.manage` 加入人类专属；新增 6 个拒绝码与 20 个审计动作 | M2 交付合并（`7f66333`、`8d7074e` → `main` `2dab08d`），详见 `docs/development/m2-implementation-record.md` |
 | M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | 已获批准并合入 `main`（`f835c8d`），详见 `docs/development/m4-implementation-record.md` |
 | M5 | 新增 3 项权限（`ack.artifact.read/create/manage`），映射增至 78 条；均非人类专属；新增拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作；资源 ACL 新增类型 `artifact`（`ack.artifact.read` 可控） | 已获批准并合入 `main`（`788a2c2`，2026-12-27），详见 `docs/development/m5-implementation-record.md` |
-| M6 | 新增 4 项领域权限（`relayforge.engineering.defect.read/create/manage/classify`），映射增至 87 条；均非人类专属；新增 5 个领域审计动作（ACL 不适用领域权限） | **待人类批准**（M6 分支 `feat/m6-defect-case`；合并 `main` 前需批准本权限模型扩展），详见 `docs/development/m6-implementation-record.md` |
+| M6 | 新增 4 项领域权限（`relayforge.engineering.defect.read/create/manage/classify`），映射增至 87 条；均非人类专属；新增 5 个领域审计动作（ACL 不适用领域权限） | 已获批准并合入 `main`（2026-12-27，D-06），详见 `docs/development/m6-implementation-record.md` |
 
 ## 变更流程（必须遵守）
 

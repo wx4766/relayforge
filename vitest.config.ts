@@ -57,10 +57,10 @@ export default defineConfig({
         '**/src/worker.ts',
         'tests/**',
       ],
-      // Baseline recorded on a migrated TEST_DATABASE_URL (M6: 40 files / 224
-      // tests): lines 92.55%, statements 91.19%, functions 97.05%, branches
-      // 80.98%; artifacts lines 90.4%, domain 93.9%, defects 98.1%. Thresholds
-      // sit just below baseline so regressions fail.
+      // Baseline recorded on a migrated TEST_DATABASE_URL (M6 expert review:
+      // 40 files / 227 tests): lines 92.62%, statements 91.33%, functions
+      // 97.06%, branches 81.44%; domain lines 95.0%, defects lines 98.3%.
+      // Thresholds sit just below baseline so regressions fail.
       thresholds: {
         lines: 90,
         statements: 89,
@@ -98,16 +98,16 @@ export default defineConfig({
           branches: 74,
         },
         'applications/*/backend/src/defects/**': {
-          lines: 96,
-          statements: 95,
+          lines: 97,
+          statements: 97,
           functions: 98,
-          branches: 82,
+          branches: 86,
         },
         'applications/*/domain/src/**': {
-          lines: 92,
-          statements: 91,
+          lines: 94,
+          statements: 94,
           functions: 98,
-          branches: 85,
+          branches: 90,
         },
       },
     },

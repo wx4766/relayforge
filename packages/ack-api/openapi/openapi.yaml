@@ -5910,7 +5910,7 @@ paths:
       x-ack-agent-callable: true
       x-ack-audit:
         - work_item.created
-        - relayforge.engineering.defect.case_created
+        - relayforge.engineering.defect.created
       summary: Create a suspected defect case linked to a work item
       tags:
         - defects
@@ -6249,7 +6249,7 @@ paths:
       x-ack-agent-callable: true
       x-ack-audit:
         - relayforge.engineering.defect.classified
-      summary: Record a classification verdict with rationale and evidence references
+      summary: Record a classification verdict with rationale, optional root cause analysis and evidence references
       tags:
         - defects
       parameters:
@@ -9050,8 +9050,16 @@ components:
           properties:
             verdict:
               type: string
+              enum:
+                - CONFIRMED
+                - NOT_A_DEFECT
+                - DUPLICATE
+                - NEED_MORE_EVIDENCE
             rationale:
               type: string
+            rootCauseAnalysis:
+              type: string
+              nullable: true
             evidenceArtifactIds:
               type: array
               items:
@@ -9068,6 +9076,7 @@ components:
           required:
             - verdict
             - rationale
+            - rootCauseAnalysis
             - evidenceArtifactIds
             - classifiedByPrincipalId
             - classifiedAt
@@ -9181,8 +9190,16 @@ components:
           properties:
             verdict:
               type: string
+              enum:
+                - CONFIRMED
+                - NOT_A_DEFECT
+                - DUPLICATE
+                - NEED_MORE_EVIDENCE
             rationale:
               type: string
+            rootCauseAnalysis:
+              type: string
+              nullable: true
             evidenceArtifactIds:
               type: array
               items:
@@ -9199,6 +9216,7 @@ components:
           required:
             - verdict
             - rationale
+            - rootCauseAnalysis
             - evidenceArtifactIds
             - classifiedByPrincipalId
             - classifiedAt
@@ -9315,6 +9333,10 @@ components:
             - DUPLICATE
             - NEED_MORE_EVIDENCE
         rationale:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        rootCauseAnalysis:
           type: string
           minLength: 1
           maxLength: 4000

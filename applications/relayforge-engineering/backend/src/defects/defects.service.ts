@@ -39,6 +39,7 @@ export interface DefectCaseView {
   classification: {
     verdict: string;
     rationale: string;
+    rootCauseAnalysis: string | null;
     evidenceArtifactIds: string[];
     classifiedByPrincipalId: string | null;
     classifiedAt: string | null;
@@ -201,7 +202,7 @@ export class DefectsService {
       ENGINEERING_PERMISSIONS.DEFECT_READ,
       ctx,
     );
-    return this.detail(defectCase);
+    return this.detail(defectCase, actor);
   }
 
   async update(
@@ -238,6 +239,20 @@ export class DefectsService {
           ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
         },
       });
+      // Keep the linked ACK work item's descriptive fields in sync so the two
+      // views of the same case never drift (domain never writes ACK schema;
+      // it updates the linked row through the shared transaction only).
+      let workItemSynced = false;
+      if (defectCase.workItemId && (dto.title !== undefined || dto.description !== undefined)) {
+        await tx.workItem.update({
+          where: { id: defectCase.workItemId },
+          data: {
+            ...(dto.title !== undefined ? { title: dto.title } : {}),
+            ...(dto.description !== undefined ? { description: dto.description } : {}),
+          },
+        });
+        workItemSynced = true;
+      }
       await this.audit.record({
         client: tx,
         organizationId: scope.organization.id,
@@ -249,11 +264,11 @@ export class DefectsService {
         resourceId: row.id,
         outcome: 'SUCCESS',
         requestId: ctx.requestId,
-        metadata: { fields },
+        metadata: { fields, workItemId: defectCase.workItemId, workItemSynced },
       });
       return row;
     });
-    return this.detail(updated);
+    return this.detail(updated, actor);
   }
 
   async transition(
@@ -304,7 +319,7 @@ export class DefectsService {
       });
       return tx.defectCase.findUniqueOrThrow({ where: { id: defectCase.id } });
     });
-    return this.detail(updated);
+    return this.detail(updated, actor);
   }
 
   async addEvidence(
@@ -376,7 +391,7 @@ export class DefectsService {
     const current = await this.prisma.defectCase.findUniqueOrThrow({
       where: { id: defectCase.id },
     });
-    return this.detail(current);
+    return this.detail(current, actor);
   }
 
   async classify(
@@ -423,9 +438,32 @@ export class DefectsService {
           { artifactIds: missing },
         );
       }
+      // Re-verify at classification time: an attached artifact may have been
+      // soft-deleted or the classifier's ACL read access revoked afterwards.
+      const available = await this.prisma.artifact.findMany({
+        where: { id: { in: evidenceIds }, projectId, status: 'AVAILABLE' },
+        select: { id: true },
+      });
+      const readable = await this.policy.filterAllowedResources(
+        projectId,
+        'artifact',
+        available.map((artifact) => artifact.id),
+        PERMISSIONS.ARTIFACT_READ,
+        actor.principalId,
+      );
+      const stale = evidenceIds.filter((id) => !readable.has(id));
+      if (stale.length > 0) {
+        throw apiError(
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+          'evidenceArtifactIds must reference available artifacts the caller may read',
+          { artifactIds: stale },
+        );
+      }
     }
     const nextStatus = DEFECT_VERDICT_STATUS[dto.verdict];
     const now = new Date();
+    const rootCauseAnalysis = dto.rootCauseAnalysis ?? null;
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.defectCase.updateMany({
         where: { id: defectCase.id, status: defectCase.status },
@@ -433,6 +471,7 @@ export class DefectsService {
           status: nextStatus,
           classificationVerdict: dto.verdict,
           classificationRationale: dto.rationale,
+          rootCauseAnalysis,
           classificationEvidenceArtifactIds: evidenceIds,
           classifiedByPrincipalId: actor.principalId,
           classifiedAt: now,
@@ -460,13 +499,14 @@ export class DefectsService {
           verdict: dto.verdict,
           status: nextStatus,
           rationale: dto.rationale,
+          rootCauseAnalysis,
           evidenceArtifactIds: evidenceIds,
           fromStatus: defectCase.status,
         },
       });
       return tx.defectCase.findUniqueOrThrow({ where: { id: defectCase.id } });
     });
-    return this.detail(updated);
+    return this.detail(updated, actor);
   }
 
   private async requireDefectCase(
@@ -500,6 +540,7 @@ export class DefectsService {
       ? {
           verdict,
           rationale: defectCase.classificationRationale ?? '',
+          rootCauseAnalysis: defectCase.rootCauseAnalysis ?? null,
           evidenceArtifactIds: Array.isArray(rawEvidenceIds)
             ? rawEvidenceIds.filter((id): id is string => typeof id === 'string')
             : [],
@@ -526,7 +567,10 @@ export class DefectsService {
     return { ...this.toView(defectCase), evidence };
   }
 
-  private async detail(defectCase: DefectCase): Promise<DefectCaseDetailView> {
+  private async detail(
+    defectCase: DefectCase,
+    actor: AuthenticatedPrincipal,
+  ): Promise<DefectCaseDetailView> {
     const rows = await this.prisma.defectCaseEvidence.findMany({
       where: { projectId: defectCase.projectId, defectCaseId: defectCase.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -534,7 +578,7 @@ export class DefectsService {
     const artifactIds = [...new Set(rows.map((row) => row.artifactId))];
     const artifacts = artifactIds.length
       ? await this.prisma.artifact.findMany({
-          where: { id: { in: artifactIds } },
+          where: { id: { in: artifactIds }, projectId: defectCase.projectId },
           select: {
             id: true,
             name: true,
@@ -546,13 +590,25 @@ export class DefectsService {
           },
         })
       : [];
+    // Evidence rows belong to the case, but artifact metadata is governed by
+    // the artifact ACL (`ack.artifact.read`): readers without artifact access
+    // still see the evidence link while the artifact summary is omitted.
+    const readable = artifactIds.length
+      ? await this.policy.filterAllowedResources(
+          defectCase.projectId,
+          'artifact',
+          artifacts.map((artifact) => artifact.id),
+          PERMISSIONS.ARTIFACT_READ,
+          actor.principalId,
+        )
+      : new Set<string>();
     const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
     const evidence: DefectEvidenceView[] = rows.map((row) => ({
       artifactId: row.artifactId,
       note: row.note,
       submittedByPrincipalId: row.submittedByPrincipalId,
       createdAt: row.createdAt.toISOString(),
-      artifact: byId.get(row.artifactId) ?? null,
+      artifact: readable.has(row.artifactId) ? (byId.get(row.artifactId) ?? null) : null,
     }));
     return this.toDetail(defectCase, evidence);
   }

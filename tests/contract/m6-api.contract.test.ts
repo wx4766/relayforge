@@ -150,6 +150,16 @@ describe.skipIf(!testDatabaseUrl)('M6 API responses validate against the OpenAPI
         .send({ artifactIds: [tenant.artifactId], note: 'fixture evidence' }),
       200,
     );
+    // Investigation starts before a verdict can be recorded.
+    expectContract(
+      'POST',
+      '/projects/{projectId}/defect-cases/{defectCaseId}/status',
+      await api(app)
+        .post(`${defectsPath()}/${caseId}/status`)
+        .set(bearer(tenant.member.token))
+        .send({ status: 'INVESTIGATING', note: 'evidence received' }),
+      200,
+    );
     expectContract(
       'POST',
       '/projects/{projectId}/defect-cases/{defectCaseId}/classify',
@@ -172,6 +182,31 @@ describe.skipIf(!testDatabaseUrl)('M6 API responses validate against the OpenAPI
         .set(bearer(tenant.member.token))
         .send({ status: 'CONFIRMED' }),
       409,
+    );
+
+    // Continue investigating and classify with a grounded verdict and root cause.
+    expectContract(
+      'POST',
+      '/projects/{projectId}/defect-cases/{defectCaseId}/status',
+      await api(app)
+        .post(`${defectsPath()}/${caseId}/status`)
+        .set(bearer(tenant.member.token))
+        .send({ status: 'INVESTIGATING' }),
+      200,
+    );
+    expectContract(
+      'POST',
+      '/projects/{projectId}/defect-cases/{defectCaseId}/classify',
+      await api(app)
+        .post(`${defectsPath()}/${caseId}/classify`)
+        .set(bearer(tenant.member.token))
+        .send({
+          verdict: 'CONFIRMED',
+          rationale: 'The fixture evidence reproduces the failure',
+          rootCauseAnalysis: 'Fixture regression in the checkout handler',
+          evidenceArtifactIds: [tenant.artifactId],
+        }),
+      200,
     );
 
     // Sanity check that the domain schema registry is wired into the app.

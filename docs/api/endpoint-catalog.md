@@ -174,7 +174,7 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/defect-cases` | `listDefectCases` | any | yes | `relayforge.engineering.defect.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/defect-cases` | `createDefectCase` | any | yes | `relayforge.engineering.defect.create` | project | idempotency-key | `work_item.created`, `relayforge.engineering.defect.case_created` |
+| POST | `/api/v1/projects/{projectId}/defect-cases` | `createDefectCase` | any | yes | `relayforge.engineering.defect.create` | project | idempotency-key | `work_item.created`, `relayforge.engineering.defect.created` |
 | GET | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}` | `getDefectCase` | any | yes | `relayforge.engineering.defect.read` | project | read-only | — |
 | PATCH | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}` | `updateDefectCase` | any | yes | `relayforge.engineering.defect.manage` | project | none | `relayforge.engineering.defect.case_updated` |
 | POST | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}/classify` | `classifyDefectCase` | any | yes | `relayforge.engineering.defect.classify` | project | none | `relayforge.engineering.defect.classified` |

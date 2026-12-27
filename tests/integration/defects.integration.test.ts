@@ -356,6 +356,14 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       .send({ verdict: 'NEED_MORE_EVIDENCE', rationale: 'No evidence yet' });
     expect(tooEarly.status).toBe(409);
 
+    // EVIDENCE_COLLECTION also cannot jump to a verdict; investigation comes first.
+    const collectingId = await moveTo('EVIDENCE_COLLECTION');
+    const tooEarlyCollecting = await api(app)
+      .post(`${defectsPath()}/${collectingId}/classify`)
+      .set(bearer(tenant.admin.token))
+      .send({ verdict: 'NEED_MORE_EVIDENCE', rationale: 'Still collecting evidence' });
+    expect(tooEarlyCollecting.status).toBe(409);
+
     const investigatingId = await moveTo('INVESTIGATING', caseId);
     const firstArtifact = await createAvailableArtifact(tenant.admin.token, 'first.log');
     const secondArtifact = await createAvailableArtifact(tenant.admin.token, 'second.log');
@@ -417,12 +425,25 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       .set(bearer(tenant.admin.token))
       .send({ artifactIds: [secondArtifact] })
       .expect(200);
+    const blankRootCause = await api(app)
+      .post(`${defectsPath()}/${investigatingId}/classify`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        verdict: 'CONFIRMED',
+        rationale: 'Both artifacts reproduce the failure',
+        rootCauseAnalysis: '   ',
+        evidenceArtifactIds: [firstArtifact],
+      });
+    expect(blankRootCause.status).toBe(400);
+
+    const rootCause = 'Release build dropped the null guard in the checkout submit handler';
     const confirmed = await api(app)
       .post(`${defectsPath()}/${investigatingId}/classify`)
       .set(bearer(tenant.admin.token))
       .send({
         verdict: 'CONFIRMED',
         rationale: 'Both artifacts reproduce the failure on the release build',
+        rootCauseAnalysis: rootCause,
         evidenceArtifactIds: [firstArtifact, secondArtifact],
       })
       .expect(200);
@@ -431,10 +452,21 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       classification: {
         verdict: 'CONFIRMED',
         rationale: 'Both artifacts reproduce the failure on the release build',
+        rootCauseAnalysis: rootCause,
         evidenceArtifactIds: [firstArtifact, secondArtifact],
         classifiedByPrincipalId: tenant.admin.principalId,
       },
     });
+    const classifiedAudits = await prisma.auditEvent.findMany({
+      where: { resourceId: caseId, action: ENGINEERING_AUDIT_ACTIONS.DEFECT_CLASSIFIED },
+    });
+    expect(
+      classifiedAudits.some(
+        (event) =>
+          (event.metadata as { rootCauseAnalysis?: string } | null)?.rootCauseAnalysis ===
+          rootCause,
+      ),
+    ).toBe(true);
     expect(
       await prisma.auditEvent.count({
         where: { resourceId: caseId, action: ENGINEERING_AUDIT_ACTIONS.DEFECT_CLASSIFIED },
@@ -568,6 +600,126 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       payload: { defectCaseId: tenant.defectCaseId, question: '  ' },
     });
     expect(blankChallenge.status).toBe(400);
+  });
+
+  it('re-validates cited evidence availability and readability when classifying', async () => {
+    const caseId = await moveTo('INVESTIGATING');
+    const readable = await createAvailableArtifact(tenant.admin.token, 'readable.log');
+    const deleted = await createAvailableArtifact(tenant.admin.token, 'deleted.log');
+    const denied = await createAvailableArtifact(tenant.admin.token, 'denied.log');
+    await api(app)
+      .post(`${defectsPath()}/${caseId}/evidence`)
+      .set(bearer(tenant.admin.token))
+      .send({ artifactIds: [readable, deleted, denied] })
+      .expect(200);
+
+    // Soft-deleted artifact can no longer ground a verdict.
+    await api(app)
+      .delete(`${projectPath()}/artifacts/${deleted}`)
+      .set(bearer(tenant.admin.token))
+      .expect(204);
+    const withDeleted = await api(app)
+      .post(`${defectsPath()}/${caseId}/classify`)
+      .set(bearer(tenant.admin.token))
+      .send({ verdict: 'CONFIRMED', rationale: 'Log proves it', evidenceArtifactIds: [deleted] });
+    expect(withDeleted.status).toBe(400);
+    expect(withDeleted.body.error.details.artifactIds).toEqual([deleted]);
+
+    // ACL denial for the classifier also blocks using the artifact as evidence.
+    await api(app)
+      .put(`${projectPath()}/acl`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        resourceType: 'artifact',
+        resourceId: denied,
+        principalId: tenant.admin.principalId,
+        permission: 'ack.artifact.read',
+        effect: 'DENY',
+      })
+      .expect(200);
+    const withDenied = await api(app)
+      .post(`${defectsPath()}/${caseId}/classify`)
+      .set(bearer(tenant.admin.token))
+      .send({ verdict: 'CONFIRMED', rationale: 'Log proves it', evidenceArtifactIds: [denied] });
+    expect(withDenied.status).toBe(400);
+    expect(withDenied.body.error.details.artifactIds).toEqual([denied]);
+
+    // A still-readable, still-available artifact works (positive control).
+    const ok = await api(app)
+      .post(`${defectsPath()}/${caseId}/classify`)
+      .set(bearer(tenant.admin.token))
+      .send({ verdict: 'CONFIRMED', rationale: 'Log proves it', evidenceArtifactIds: [readable] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.status).toBe('CONFIRMED');
+  });
+
+  it('masks artifact metadata on the evidence timeline for readers denied by artifact ACL', async () => {
+    const created = await createCase();
+    const caseId = created.body.id as string;
+    const artifactId = await createAvailableArtifact(tenant.admin.token, 'restricted.log');
+    await api(app)
+      .post(`${defectsPath()}/${caseId}/evidence`)
+      .set(bearer(tenant.admin.token))
+      .send({ artifactIds: [artifactId] })
+      .expect(200);
+    // Once any ACL entry exists for the artifact the resource is restricted,
+    // so admin/member need explicit ALLOW while the viewer is explicitly denied.
+    const grant = (principalId: string, effect: 'ALLOW' | 'DENY') =>
+      api(app)
+        .put(`${projectPath()}/acl`)
+        .set(bearer(tenant.admin.token))
+        .send({
+          resourceType: 'artifact',
+          resourceId: artifactId,
+          principalId,
+          permission: 'ack.artifact.read',
+          effect,
+        })
+        .expect(200);
+    await grant(tenant.admin.principalId, 'ALLOW');
+    await grant(tenant.member.principalId, 'ALLOW');
+    await grant(tenant.viewer.principalId, 'DENY');
+
+    const viewerDetail = await api(app)
+      .get(`${defectsPath()}/${caseId}`)
+      .set(bearer(tenant.viewer.token))
+      .expect(200);
+    expect(viewerDetail.body.evidence).toHaveLength(1);
+    expect(viewerDetail.body.evidence[0]).toMatchObject({ artifactId, artifact: null });
+
+    const memberDetail = await api(app)
+      .get(`${defectsPath()}/${caseId}`)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(memberDetail.body.evidence[0].artifact).toMatchObject({
+      id: artifactId,
+      name: 'restricted.log',
+      status: 'AVAILABLE',
+    });
+  });
+
+  it('keeps the linked work item description in sync with defect case updates', async () => {
+    const created = await createCase();
+    const caseId = created.body.id as string;
+    const workItemId = created.body.workItemId as string;
+    const updated = await api(app)
+      .patch(`${defectsPath()}/${caseId}`)
+      .set(bearer(tenant.member.token))
+      .send({ title: 'Login fails on Safari 18', description: 'Updated reproduction steps' })
+      .expect(200);
+    expect(updated.body).toMatchObject({
+      title: 'Login fails on Safari 18',
+      description: 'Updated reproduction steps',
+    });
+    const workItem = await prisma.workItem.findUniqueOrThrow({ where: { id: workItemId } });
+    expect(workItem).toMatchObject({
+      title: 'Login fails on Safari 18',
+      description: 'Updated reproduction steps',
+    });
+    const audit = await prisma.auditEvent.findFirstOrThrow({
+      where: { resourceId: caseId, action: ENGINEERING_AUDIT_ACTIONS.DEFECT_CASE_UPDATED },
+    });
+    expect(audit.metadata).toMatchObject({ workItemSynced: true });
   });
 
   it('exposes the domain permission keys used by manifest and seeds', () => {

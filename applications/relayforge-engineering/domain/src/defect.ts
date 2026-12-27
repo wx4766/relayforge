@@ -16,7 +16,9 @@ export const ENGINEERING_PERMISSIONS = {
 } as const;
 
 export const ENGINEERING_AUDIT_ACTIONS = {
-  DEFECT_CASE_CREATED: 'relayforge.engineering.defect.case_created',
+  // Canonical Engineering Pack event name from docs/architecture/05 §4.1
+  // (`eventSchemas: relayforge.engineering.defect.created` / `.classified`).
+  DEFECT_CASE_CREATED: 'relayforge.engineering.defect.created',
   DEFECT_CASE_UPDATED: 'relayforge.engineering.defect.case_updated',
   DEFECT_STATUS_CHANGED: 'relayforge.engineering.defect.status_changed',
   DEFECT_EVIDENCE_ADDED: 'relayforge.engineering.defect.evidence_added',
@@ -56,9 +58,12 @@ export const DEFECT_STATUS_TRANSITIONS: Record<DefectCaseStatus, readonly Defect
   DUPLICATE: [],
 };
 
-/** Statuses from which classification verdicts can be recorded. */
+/**
+ * Statuses from which classification verdicts can be recorded. A case must be
+ * under investigation (or waiting for more evidence) before it can be
+ * classified, so `EVIDENCE_COLLECTION` cannot jump straight to a verdict.
+ */
 export const DEFECT_CLASSIFIABLE_STATUSES: readonly DefectCaseStatus[] = [
-  'EVIDENCE_COLLECTION',
   'INVESTIGATING',
   'NEED_MORE_EVIDENCE',
 ];
@@ -228,7 +233,7 @@ function validateVerdictProposed(payload: Record<string, unknown>): string[] {
   const issues: string[] = [];
   checkAllowedKeys(
     payload,
-    ['defectCaseId', 'verdict', 'rationale', 'evidenceArtifactIds'],
+    ['defectCaseId', 'verdict', 'rationale', 'rootCauseAnalysis', 'evidenceArtifactIds'],
     issues,
   );
   checkUuid(payload, 'defectCaseId', issues);
@@ -239,7 +244,13 @@ function validateVerdictProposed(payload: Record<string, unknown>): string[] {
     issues.push(`payload.verdict must be one of ${DEFECT_CLASSIFICATION_VERDICTS.join(', ')}`);
   }
   checkString(payload, 'rationale', { min: 1, max: 4000 }, issues);
-  checkUuidArray(payload, 'evidenceArtifactIds', issues, { required: false, max: 50 });
+  checkString(payload, 'rootCauseAnalysis', { min: 1, max: 4000 }, issues, false);
+  // Definitive verdicts must cite evidence (same grounding rule as the classify API).
+  const requiresEvidence =
+    payload.verdict === 'CONFIRMED' ||
+    payload.verdict === 'NOT_A_DEFECT' ||
+    payload.verdict === 'DUPLICATE';
+  checkUuidArray(payload, 'evidenceArtifactIds', issues, { required: requiresEvidence, max: 50 });
   return issues;
 }
 

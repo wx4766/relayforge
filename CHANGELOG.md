@@ -15,10 +15,21 @@
   - 6 个领域消息 Schema 在启动时注册：`relayforge.engineering.defect.{suspected,evidence.request,evidence.submitted,challenge,clarification,verdict.proposed}@1.0`（ADR-0020 命名）；经既有消息管道校验、持久化并支持 `artifactRefs`
   - 证据集 `POST /defect-cases/{id}/evidence`：仅接受同项目、`AVAILABLE`、调用者 ACL 可读的 Artifact；唯一 `(defect_case_id, artifact_id)` 去重；记录提交人与时间
 - **M6-03 Defect Classification**
-  - `POST /defect-cases/{id}/classify`：`CONFIRMED/NOT_A_DEFECT/DUPLICATE` 强制 `rationale` + 至少一个本案证据集内的 Artifact 引用；`NEED_MORE_EVIDENCE` 可无证据；终态不可再改；审计 `relayforge.engineering.defect.classified`
+  - `POST /defect-cases/{id}/classify`：仅 `INVESTIGATING`/`NEED_MORE_EVIDENCE` 可定性；`CONFIRMED/NOT_A_DEFECT/DUPLICATE` 强制 `rationale` + 至少一个本案证据集内且当前仍 `AVAILABLE`、ACL 可读的 Artifact 引用；可选 `rootCauseAnalysis`（根因分析记录）；`NEED_MORE_EVIDENCE` 可无证据；终态不可再改；审计 `relayforge.engineering.defect.classified`
 - **API 与契约**：7 个新操作（OpenAPI 124 操作 / 90 path / 96 Schema）；授权清单 124 路由（4 公开 / 120 受保护 / 109 跨租户）；跨租户快照新增 2 张领域表
 - **E2E 黄金路径**：`tests/e2e/defect-case-flow.e2e.test.ts`（人工 + Worker + Agent Connector SDK：证据请求消息→投递→收件箱回执→预签名 Artifact 上传→证据提交→挂载→定性→审计还原）
-- **测试与文档**：40 文件 / 224 条 / 0 skipped；覆盖率 lines 92.55%、statements 91.19%、functions 97.05%、branches 80.98%（新增 `domain/src/**` 92/91/98/85 与 `defects/**` 96/95/98/82 阈值）；迁移门禁 38 表/43-5-87/7 条；`m6-implementation-record.md`、`m6-review.md`、权限目录/迁移策略/测试策略/推进表/README
+- **测试与文档**：40 文件 / 227 条 / 0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.44%（`domain/src/**` 94/94/98/90 与 `defects/**` 97/97/98/86 阈值）；迁移门禁 38 表/43-5-87/7 条；`m6-implementation-record.md`、`m6-review.md`、权限目录/迁移策略/测试策略/推进表/README
+
+### Fixed — M6 pre-merge expert review (R6-07–R6-13)
+
+- **R6-07**：`classify` 重校引用证据——软删或对定性人 ACL `DENY` 的 Artifact 不再能支撑结论（400 `details.artifactIds`）
+- **R6-08**：DefectCase 详情的 `evidence[].artifact` 按读者 `ack.artifact.read` ACL 过滤（无读权时 `null`），Artifact 查询限定 `projectId`
+- **R6-09**：补齐 06 M6-03“根因分析记录”——`rootCauseAnalysis` 写入 `defect_cases.root_cause_analysis`、API 视图、审计 metadata 与 `verdict.proposed` 消息 Schema
+- **R6-10**：`verdict.proposed` 消息 Schema 与 `classify` 规则对齐，确定性 verdict 强制 `evidenceArtifactIds`
+- **R6-11**：可定性状态收紧为 `INVESTIGATING` / `NEED_MORE_EVIDENCE`（`EVIDENCE_COLLECTION` 不可直接定性）
+- **R6-12**：DefectCase `PATCH` 同事务同步关联 WorkItem 的 `title`/`description`；审计记录 `workItemSynced`
+- **R6-13**：创建审计动作对齐 05 Manifest 为 `relayforge.engineering.defect.created`；OpenAPI `classification.verdict` 收紧为枚举并加入 `rootCauseAnalysis`
+- 测试增至 40 文件 / 227 条（新增 3 条集成用例），覆盖率阈值上调（domain 94/94/98/90、defects 97/97/98/86）
 
 ### Added — Pre-M6 closeout (2026-12-27)
 

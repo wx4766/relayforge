@@ -1177,6 +1177,7 @@ model DefectCase {
   createdByPrincipalId           String           @map("created_by_principal_id") @db.Uuid
   classificationVerdict          String?          @map("classification_verdict")
   classificationRationale        String?          @map("classification_rationale")
+  rootCauseAnalysis              String?          @map("root_cause_analysis")
   classificationEvidenceArtifactIds Json?         @map("classification_evidence_artifact_ids")
   classifiedByPrincipalId        String?          @map("classified_by_principal_id") @db.Uuid
   classifiedAt                   DateTime?        @map("classified_at")

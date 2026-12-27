@@ -204,6 +204,7 @@ describe.skipIf(!testDatabaseUrl)('M6 E2E: suspected defect to classified defect
       .send({
         verdict: 'CONFIRMED',
         rationale: 'The stack trace reproduces the checkout failure on the release build',
+        rootCauseAnalysis: 'Checkout handler dereferences an optional order context',
         evidenceArtifactIds: [artifact.id],
       })
       .expect(200);
@@ -212,6 +213,7 @@ describe.skipIf(!testDatabaseUrl)('M6 E2E: suspected defect to classified defect
       workItemId,
       classification: {
         verdict: 'CONFIRMED',
+        rootCauseAnalysis: 'Checkout handler dereferences an optional order context',
         evidenceArtifactIds: [artifact.id],
         classifiedByPrincipalId: tenant.admin.principalId,
       },

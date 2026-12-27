@@ -20,7 +20,7 @@
 | M4 Durable Work（WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision） | ✅ 已完成并合入 `main` |
 | 测试加固（覆盖率门禁、防跳过、worker 进程级、并发强化） | ✅ 已完成并合入 `main` |
 | M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | ✅ 已完成并合入 `main` |
-| M6 Engineering Pack — DefectCase（状态机、证据协作、定性、领域消息 Schema） | 🟡 核心薄切完成（领域权限扩展待批准后合入 `main`） |
+| M6 Engineering Pack — DefectCase（状态机、证据协作、定性、根因分析、领域消息 Schema） | ✅ 已完成并合入 `main` |
 | M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
 
 ## 架构概览

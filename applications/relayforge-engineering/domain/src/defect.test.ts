@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFECT_CASE_STATUSES,
+  DEFECT_CLASSIFIABLE_STATUSES,
   DEFECT_CLASSIFICATION_VERDICTS,
   DEFECT_STATUS_TRANSITIONS,
   DEFECT_VERDICT_STATUS,
@@ -57,9 +58,18 @@ describe('Engineering Pack DefectCase domain model', () => {
       DUPLICATE: 'DUPLICATE',
       NEED_MORE_EVIDENCE: 'NEED_MORE_EVIDENCE',
     });
+    // Classification requires investigation; collecting evidence cannot jump to a verdict.
+    expect(DEFECT_CLASSIFIABLE_STATUSES).toEqual(['INVESTIGATING', 'NEED_MORE_EVIDENCE']);
+    expect(DEFECT_CLASSIFIABLE_STATUSES).not.toContain('EVIDENCE_COLLECTION');
   });
 
   it('declares domain permissions and audit actions in the domain namespace', () => {
+    expect(ENGINEERING_AUDIT_ACTIONS.DEFECT_CASE_CREATED).toBe(
+      'relayforge.engineering.defect.created',
+    );
+    expect(ENGINEERING_AUDIT_ACTIONS.DEFECT_CLASSIFIED).toBe(
+      'relayforge.engineering.defect.classified',
+    );
     expect(Object.values(ENGINEERING_PERMISSIONS)).toEqual([
       'relayforge.engineering.defect.read',
       'relayforge.engineering.defect.create',
@@ -181,6 +191,48 @@ describe('Engineering Pack DefectCase domain model', () => {
         defectCaseId: CASE_ID,
         verdict: 'NEED_MORE_EVIDENCE',
         rationale: 'Not enough data yet',
+      }),
+    ).toEqual([]);
+    expect(
+      issuesFor(schema, {
+        defectCaseId: CASE_ID,
+        verdict: 'CONFIRMED',
+        rationale: 'Reproduced from the log',
+        rootCauseAnalysis: 'Null guard removed from the checkout handler',
+        evidenceArtifactIds: [ARTIFACT_A],
+      }),
+    ).toEqual([]);
+    expect(
+      issuesFor(schema, {
+        defectCaseId: CASE_ID,
+        verdict: 'CONFIRMED',
+        rationale: 'Reproduced from the log',
+        rootCauseAnalysis: '   ',
+        evidenceArtifactIds: [ARTIFACT_A],
+      }),
+    ).toContain('payload.rootCauseAnalysis must not be blank');
+    // Definitive verdict proposals must cite evidence, matching the classify API rule.
+    expect(
+      issuesFor(schema, {
+        defectCaseId: CASE_ID,
+        verdict: 'CONFIRMED',
+        rationale: 'Looks broken',
+      }),
+    ).toContain('payload.evidenceArtifactIds is required');
+    expect(
+      issuesFor(schema, {
+        defectCaseId: CASE_ID,
+        verdict: 'DUPLICATE',
+        rationale: 'Same as #12',
+        evidenceArtifactIds: [],
+      }),
+    ).toContain('payload.evidenceArtifactIds must contain at least one UUID');
+    expect(
+      issuesFor(schema, {
+        defectCaseId: CASE_ID,
+        verdict: 'NOT_A_DEFECT',
+        rationale: 'Expected behaviour',
+        evidenceArtifactIds: [ARTIFACT_A],
       }),
     ).toEqual([]);
     expect(
