@@ -228,4 +228,4 @@
 | 2026-12-27 | M5 合并入 `main`（`788a2c2`）；M3 收口：SDK Artifact 上传、6 个创建/启动接口 `Idempotency-Key`、跨项目 Artifact 消息引用用例、架构门禁 R7；收口合入 `main`（`6490f9f`） | `fix/m3-closeout-adr` → `main` |
 | 2026-12-27 | M6 DefectCase 领域薄切：`defect_cases`/`defect_case_evidence`、状态机、证据集、定性、6 个领域消息 Schema、首条 E2E 黄金路径；40 文件 224 条 0 skipped | `feat/m6-defect-case` |
 | 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
-| 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main` |
+| 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main`（`94c587b`） |
