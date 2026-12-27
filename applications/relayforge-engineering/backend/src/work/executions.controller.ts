@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import {
@@ -35,9 +45,17 @@ export class ExecutionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('workItemId', UuidPipe) workItemId: string,
     @Body() dto: StartExecutionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ExecutionView> {
-    return this.executions.start(actor, projectId, workItemId, dto, getRequestContext(req));
+    return this.executions.start(
+      actor,
+      projectId,
+      workItemId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Get('executions/:executionId')

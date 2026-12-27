@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-27
-> **当前分支**：`feat/m5-evidence`（基于 `main` `9290025`；M5 权限模型扩展待批准后合入 `main`）
-> **当前阶段**：M4 与测试加固已合入 `main`（`f835c8d`、`9290025`）→ M5 Evidence 核心薄切完成（Artifact 元数据/ACL/对象存储/上传下载/消息真实引用）
+> **当前分支**：`fix/m3-closeout-adr`（基于 `main` `788a2c2`；M3 收口与 ADR 落地完成后转 `feat/m6-defect-case`）
+> **当前阶段**：M5 已合入 `main`（`788a2c2`）→ M5 后复盘完成：ADR-0018/0019/0020、D-02/D-03/D-05 关闭、M3 收口（SDK Artifact 上传 / 6 个创建类写接口幂等 / 跨项目引用用例）→ 启动 M6 DefectCase
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -18,20 +18,20 @@
 
 | 里程碑 | 目标 | 状态 | 可验证证据 | 下一步 |
 |---|---|---|---|---|
-| **M0 工程基线** | Monorepo、CI、AGENTS.md、ADR-0001~0017、测试/迁移/安全检查设施 | ✅ | `pnpm check`、`pnpm build` | — |
+| **M0 工程基线** | Monorepo、CI、AGENTS.md、ADR-0001~0020、测试/迁移/安全检查设施 | ✅ | `pnpm check`、`pnpm build` | — |
 | **M1 ACK Foundation** | 身份认证、组织/项目/团队、成员与 RBAC/ACL、跨租户越权基线 | ✅ | 提交 `696ae87` + `6a39816`；全量 101 条测试（当时） | — |
 | **M2 ACK Collaboration** | Agent Registry、会话、频道/公告、消息/线程 | ✅ | 提交 `7f66333` + `8d7074e`；合入 `main` `2dab08d`；全量 141 条测试 | — |
 | **M2.5 收口** | 审计发现的契约/文档/门禁缺口 | ✅ | 81 操作 `x-ack-*` 元数据 + 端点目录；授权脚本支持多控制器；权限目录/索引/前端文案修正 | — |
 | **M3 Reliable Delivery** | Outbox/Inbox、Delivery/Receipt、重试/DLQ、幂等键、Connector SDK、公告异步 Fan-out | ✅ | 28 文件 166 条测试；迁移 4 条/28 表；OpenAPI 81 操作；Connector CLI 实跑；合入 `main` `fcb60ff` | 补全项见 §4 |
 | **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | ✅ | 33 文件 182 条测试（含加固）；迁移 5 条/35 表；OpenAPI 111 操作；权限扩展获批；合入 `main` `f835c8d` | — |
 | **测试加固（M4 后）** | 覆盖率门禁、防跳过门禁、worker 进程级测试、10–12 并发强化、修复 dev/worker 启动脚本 | ✅ | 33 文件 182 条；覆盖率 lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%；`pnpm test:ci` 0 skipped；合入 `main` `9290025` | — |
-| **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | 🟡 | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限模型扩展待批准 | 完成待批准：权限扩展获批后合入 `main` |
+| **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | ✅ | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限扩展获批；合入 `main` `788a2c2` | — |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性 | ⬜ | 仅 `domain` 常量基线 | — |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-27 M5 实跑）**：`pnpm check` 通过（无 DB：89 passed / 114 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（36 表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、6 条迁移记录、幂等重跑）；全量 `pnpm test:ci` 通过（`36 files / 203 tests passed`，0 skipped；覆盖率 lines 92.26%、statements 90.86%、functions 96.96%、branches 80.49%，阈值含 `artifacts/**` 89/86/94/74 与 `scripts/check-test-results.mjs` 均通过）；`pnpm build`、`pnpm check:audit` 通过。
+**全局门禁基线（2026-12-27 M5 + 收口实跑）**：`pnpm check` 通过（无 DB：91 passed / 117 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（36 表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、6 条迁移记录、幂等重跑）；全量 `pnpm test:ci` 通过（`36 files / 208 tests passed`，0 skipped；覆盖率 lines 92.31%、statements 90.90%、functions 96.83%、branches 80.49%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm build`、`pnpm check:audit` 通过。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -49,6 +49,7 @@
 | C1 | M4 Durable Work 核心薄切（WorkItem / Execution-Lease / Session / Workflow-Decision） | ✅ | 111 操作、35 表、36/5/72；深度评审 R4-01–R4-06 修复；M4 集成 7 / 契约 1 / 单元 6 |
 | C2 | 测试加固（覆盖率、防跳过、worker 进程级、并发强化） | ✅ | `pnpm test:ci`：33 文件 182 条、0 skipped、覆盖率达标；修复 F-01 `dev`/`worker` 启动脚本；详见 `docs/development/test-hardening.md` |
 | C3 | M5 Evidence 核心薄切（Artifact 元数据/ACL/Provenance、对象存储适配器、上传/下载/删除、消息真实引用） | ✅ | 117 操作；36 文件 203 条；迁移 36 表/39 权限/78 映射；S3 兼容端到端冒烟通过；评审 R5-01–R5-08 处理；详见 `docs/development/m5-implementation-record.md` |
+| C4 | M5 后复盘收口：ADR-0018/0019/0020、勘误 #7–#12、D-02/D-03 关闭、SDK Artifact 上传、6 个创建类写接口幂等、跨项目 Artifact 引用用例、OBS 增补 | ✅ | 36 文件 208 条 0 skipped；一致性规则 R7；`pnpm check`（无 DB 91 passed / 117 skipped）、`test:ci`、`build`、`audit`、`migration` 通过（见提交） |
 
 ## 3. M0–M2 已完成清单（验收留痕）
 
@@ -117,6 +118,32 @@
 
 **M5 验收要点**：未授权（项目成员/ACL/跨租户）不能读元数据或获取下载 URL；Finalize 服务端重算并比对大小与 SHA-256，不一致 → REJECTED + 删对象 + 审计；对象键由服务端生成且不暴露；不可信输入仅做大小与摘要校验、不解析不执行；消息 `artifactRefs` 必须指向同项目 AVAILABLE 且发送者可读的 Artifact。
 
+## 4.3 计划偏差与裁决（2026-12-27 M5 后复盘）
+
+| 编号 | 偏差 | 裁决 | 记录 |
+|---|---|---|---|
+| G-01 | ACK 运行时位置与 AGENTS 字面不一致（运行时在后端 ~14.6k 行 vs `packages/ack-*` ~1.2k 行契约/常量/SDK） | Phase 1–4 采用“契约包 + 单体内核模块”；M9 抽取为准入条件；新增架构门禁 R7 | ADR-0018 |
+| G-02 | 可观测性（Trace/Metrics/OTel）无里程碑承接，而 01 §5 标“基础版必须”、ADR-0013 已接受 | 新增 OBS-01/OBS-02（§4.4），排在 M8 前置；Phase 1 不追认已满足 | doc-errata #8 |
+| G-03 | 05 §16“第一阶段必须”Domain Pack Manifest/Registry vs 06 排到 M9 | 以 06 为准；M6 仅落地领域运行时所需 Schema 注册/领域权限/Artifact Type 字符串；Manifest/Contract Registry 归 M9 | doc-errata #7 |
+| G-04 | 控制台无排期（01 §9 / 04 §16 有页面清单，06 无任务） | D-03 裁决：与 M6/M7 并行交付 3 页面最小控制台（项目工作台、DefectCase 详情与证据时间线、人工审批中心） | 本表 D-03 |
+| G-05 | 本地 MinIO 社区镜像不可拉取 | 本地 compose 改 `adobe/s3mock`（非持久）；生产仍任意 S3 兼容；`S3_AUTO_CREATE_BUCKET` 本地便利 | ADR-0019 |
+| G-06 | M3 原始范围未闭合（SDK Artifact 上传、速率限制、幂等覆盖、Inbox 分页） | SDK Artifact 上传与 6 个创建类写接口幂等已补；其余记入 §4.4 | doc-errata #12 |
+
+## 4.4 计划增补与待清欠账（M8 前置 / M8）
+
+| 编号 | 事项 | 归属 | 状态 |
+|---|---|---|---|
+| OBS-01 | OTel 语义与关联：`requestId` → `trace_id` 透传（HTTP、Outbox、Delivery、消息、Execution、Decision），结构化日志字段，采样与敏感字段约束（ADR-0013） | M8 前置 | ⬜ |
+| OBS-02 | 指标：在线 Agent、投递成功率、处理速率、重试/死信、WorkItem 完成率、Execution 失败率、Lease 过期、审批延迟、Artifact 失败、越权拒绝（低基数、不含敏感载荷） | M8 | ⬜ |
+| Q-01 | E2E 套件（`tests/e2e`）：首条为 M6 DefectCase 黄金路径（testing-strategy 原定 M2+，补课） | M6 | 🔄 进行中 |
+| Q-02 | 可靠性测试（`tests/reliability`）：Backend/Worker 崩溃、DB 断连、Agent 断线、DLQ 恢复、Artifact 上传中断 | M8 | ⬜ |
+| Q-03 | 公告发布速率限制（M3-04 范围） | M8 前 | ⬜ |
+| Q-04 | Inbox 数据库侧分页（替换内存过滤分页） | M8 前 | ⬜ |
+| Q-05 | 其余写接口 `Idempotency-Key`：WorkItem PATCH、Execution renew/complete/fail/cancel、Session participant add/remove 与 close、Workflow event/cancel、Decision approve/reject、Artifact finalize/download-url | M8 前（统一处理） | 🟡 创建/启动类 6 个接口已完成 |
+| Q-06 | Connector SDK/CLI Artifact 上传（M3-03 范围） | M3 收口 | ✅ SDK 完成（单元 + 真实 HTTP 集成）；CLI 命令未加 |
+| Q-07 | 独立审查与 PR/CI 真实运行：当前评审由同一实现 Agent 完成，仓库无 remote/PR，`.github/workflows/ci.yml` 未在托管平台执行 | 流程治理 | ⬜ 待人类决定托管仓库/远程 |
+| Q-08 | 领域表与 ACK 表分目录管理的「目录分治」：目前仍在同一 `prisma/migrations` 目录（M6 起以迁移名前缀区分，M9 抽取时拆目录） | M9 | ⬜ 记录偏离 |
+
 ## 5. 端到端金色路径（所有里程碑的验收主线）
 
 > 目标：一个真实测试 Agent 与开发 Agent，经由 RelayForge 完成 `疑似问题 → 证据 → 多轮协作 → 定性 → Patch → 回归验证 → 人类合入审批`。
@@ -128,7 +155,7 @@
 | 3. DIRECT/GROUP/频道/公告与消息收发 | M2 ✅ | ✅ 可用（API 层） |
 | 4. 消息可靠送达、离线 Inbox 拉取、回执 | M3 | ✅（核心闭环；补全项见 §4） |
 | 5. 疑似问题 WorkItem + 协作 Session + 执行/租约 + Decision | M4 | ✅（通用能力与审批闭环；领域 DefectCase 在 M6） |
-| 6. 证据 Artifact 上传/下载/溯源 | M5 | ✅（核心闭环；权限扩展待批准后合入 main） |
+| 6. 证据 Artifact 上传/下载/溯源 | M5 | ✅（核心闭环；已合入 main `788a2c2`；Connector SDK 上传已补） |
 | 7. DefectCase 定性、Patch、验证 | M6–M7 | ⬜ |
 | 8. 人类审批合入 + 审计还原 | M4 / M7 | 🟡（M4 决策记录/人类审批/审计已落地；Git 合入审批在 M7） |
 | 9. 人类可在控制台完成第 1–8 步 | 前端最小控制台 | ⬜ |
@@ -138,10 +165,10 @@
 | 编号 | 事项 | 建议方案 | 状态 |
 |---|---|---|---|
 | D-01 | M4 Collaboration Session 与消息的关联方式 | 已采用默认方案：Session 绑定专属 GROUP Conversation，参与者即会话成员；不修改 `messages` 表结构 | ✅ 已落地 |
-| D-02 | Schema 命名/版本约定差异（AGENTS §6 `relayforge.<domain>.<thing>.vN` vs 信封 `schema + schemaVersion`） | 信封 canonical 标识采用 `schema + schemaVersion`；内置 `ack.*`；M6 前以 ADR 明确 `.vN` 与 `schemaVersion` 映射 | ⛔ 待确认（进入 M6 前） |
-| D-03 | 前端最小控制台排期 | 建议 M4 后立即启动最小控制台（项目/工作项/协作房间/审批/审计），不等待 M8 | ⛔ 待确认 |
+| D-02 | Schema 命名/版本约定差异（AGENTS §6 `relayforge.<domain>.<thing>.vN` vs 信封 `schema + schemaVersion`） | 信封 canonical 为 `schema` + `schemaVersion`；Manifest 的 `.vN` 等价于主版本 N（`schemaVersion = N.0`）；兼容策略与事件命名规则见 ADR | ✅ 已裁决（ADR-0020，2026-12-27） |
+| D-03 | 前端最小控制台排期 | 与 M6/M7 并行交付 3 页面最小控制台（项目工作台、DefectCase 详情与证据时间线、人工审批中心）；其余页面 M8 后 | ✅ 已裁决（2026-12-27） |
 | D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已获老汪批准，随 `feat/m4-durable-work` 合入 `main`（`f835c8d`，2026-12-26） | ✅ 已完成 |
-| D-05 | M5 权限模型扩展（新增 3 权限 `ack.artifact.read/create/manage`、6 条角色映射、拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作、ACL 资源类型 `artifact` 且 `ack.artifact.read` 受 ACL 控制） | 已在 `feat/m5-evidence` 实现并通过全量 203 条测试；按 AGENTS.md §9 需老汪批准权限模型变更后才能合入 `main` | ⛔ 待批准合并 |
+| D-05 | M5 权限模型扩展（新增 3 权限 `ack.artifact.read/create/manage`、6 条角色映射、拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作、ACL 资源类型 `artifact` 且 `ack.artifact.read` 受 ACL 控制） | 已获老汪批准，随 `feat/m5-evidence` 合入 `main`（`788a2c2`，2026-12-27） | ✅ 已完成 |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -163,3 +190,5 @@
 | 2026-12-26 | 测试加固完成：覆盖率门禁（lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%）、防跳过门禁、worker 真实进程测试、10–12 并发强化；修复 F-01（`dev`/`worker` 的 `tsx` 启动无法解析 Nest DI，改为 tsc 构建后 node 运行）；182 条测试 0 skipped | `feat/test-hardening` |
 | 2026-12-26 | 合并前第二轮自检（补组织禁用契约，111/111 操作有响应契约）；老汪批准后 M4 与测试加固合入 `main`（合并提交 `f835c8d`、`9290025`） | `main` |
 | 2026-12-27 | M5 Evidence 核心薄切完成：Artifact 元数据/Provenance/版本、预签名上传/下载、Finalize 校验、软删除与保留窗口、资源 ACL、消息真实 Artifact 引用；评审 R5-01–R5-08 修复/规避；36 文件 203 条 0 skipped；权限模型扩展待批准后合入 `main` | `feat/m5-evidence` |
+| 2026-12-27 | 目标偏移与质量复盘（对照原始 6 份文档）；D-02/D-03/D-05 关闭；新增 ADR-0018/0019/0020 与勘误 #7–#12；OBS/Q 欠账入表 | 本分支 |
+| 2026-12-27 | M5 合并入 `main`（`788a2c2`）；M3 收口：SDK Artifact 上传、6 个创建/启动接口 `Idempotency-Key`、跨项目 Artifact 消息引用用例、架构门禁 R7 | `fix/m3-closeout-adr` |

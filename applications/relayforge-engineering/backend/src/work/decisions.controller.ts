@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -29,9 +30,10 @@ export class DecisionsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Body() dto: CreateDecisionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<DecisionView> {
-    return this.decisions.create(actor, projectId, dto, getRequestContext(req));
+    return this.decisions.create(actor, projectId, dto, getRequestContext(req), idempotencyKey);
   }
 
   @Get()

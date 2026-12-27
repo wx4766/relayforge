@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -35,9 +36,10 @@ export class ArtifactsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Body() dto: CreateArtifactDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ArtifactUploadTicket> {
-    return this.artifacts.create(actor, projectId, dto, getRequestContext(req));
+    return this.artifacts.create(actor, projectId, dto, getRequestContext(req), idempotencyKey);
   }
 
   @Get()

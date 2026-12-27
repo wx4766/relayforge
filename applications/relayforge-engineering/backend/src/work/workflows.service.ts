@@ -5,6 +5,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toWorkflowInstance } from '../common/serializers';
 import { PolicyService } from '../policy/policy.service';
@@ -37,6 +38,7 @@ export class WorkflowsService {
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
     private readonly registry: WorkflowRegistry,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   definitions(
@@ -54,6 +56,7 @@ export class WorkflowsService {
     projectId: string,
     dto: CreateWorkflowInstanceDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<WorkflowInstanceView> {
     const scope = await this.policy.requireProject(
       actor,
@@ -88,183 +91,190 @@ export class WorkflowsService {
       }
     }
     const now = new Date();
-    const instance = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.workflowInstance.create({
-        data: {
-          projectId,
-          workItemId: dto.workItemId ?? null,
-          definitionKey: definition.key,
-          definitionVersion: definition.version,
-          status: 'RUNNING',
-          ...(dto.context ? { state: dto.context as Prisma.InputJsonValue } : {}),
-          createdByPrincipalId: actor.principalId,
-        },
-      });
-      let current = created;
-      const step = definition.initialStep;
-      let decisionRequestedAudit: {
-        decisionId: string;
-        decisionType: string;
-        resourceType: string;
-        resourceId: string;
-        action: string;
-        expiresAt: string | null;
-      } | null = null;
-
-      if (step.type === 'REQUEST_DECISION') {
-        const expiresAt = dto.expiresInSeconds
-          ? new Date(now.getTime() + dto.expiresInSeconds * 1000)
-          : null;
-        const decision = await tx.decision.create({
+    return this.idempotency.execute<WorkflowInstanceView>({
+      actor,
+      scope: 'POST /projects/:projectId/workflow-instances',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const created = await tx.workflowInstance.create({
           data: {
             projectId,
-            workflowInstanceId: created.id,
-            workItemId: created.workItemId,
-            decisionType: step.decisionType,
-            title: dto.title ?? null,
-            resourceType: created.workItemId ? 'work_item' : 'workflow_instance',
-            resourceId: created.workItemId ?? created.id,
-            action: step.action,
-            requestedByPrincipalId: actor.principalId,
-            expiresAt,
+            workItemId: dto.workItemId ?? null,
+            definitionKey: definition.key,
+            definitionVersion: definition.version,
+            status: 'RUNNING',
+            ...(dto.context ? { state: dto.context as Prisma.InputJsonValue } : {}),
+            createdByPrincipalId: actor.principalId,
           },
         });
-        current = await tx.workflowInstance.update({
-          where: { id: created.id },
-          data: {
-            status: 'WAITING_DECISION',
-            waitingDecisionId: decision.id,
-            version: { increment: 1 },
-          },
-        });
-        decisionRequestedAudit = {
-          decisionId: decision.id,
-          decisionType: step.decisionType,
-          resourceType: decision.resourceType,
-          resourceId: decision.resourceId,
-          action: step.action,
-          expiresAt: expiresAt?.toISOString() ?? null,
-        };
-      } else if (step.type === 'WAIT_FOR_EVENT') {
-        current = await tx.workflowInstance.update({
-          where: { id: created.id },
-          data: {
-            status: 'WAITING_EVENT',
-            waitingEventName: step.eventName,
-            version: { increment: 1 },
-          },
-        });
-      } else {
-        current = await tx.workflowInstance.update({
-          where: { id: created.id },
-          data: { status: 'COMPLETED', completedAt: now, version: { increment: 1 } },
-        });
-      }
+        let current = created;
+        const step = definition.initialStep;
+        let decisionRequestedAudit: {
+          decisionId: string;
+          decisionType: string;
+          resourceType: string;
+          resourceId: string;
+          action: string;
+          expiresAt: string | null;
+        } | null = null;
 
-      if (decisionRequestedAudit) {
+        if (step.type === 'REQUEST_DECISION') {
+          const expiresAt = dto.expiresInSeconds
+            ? new Date(now.getTime() + dto.expiresInSeconds * 1000)
+            : null;
+          const decision = await tx.decision.create({
+            data: {
+              projectId,
+              workflowInstanceId: created.id,
+              workItemId: created.workItemId,
+              decisionType: step.decisionType,
+              title: dto.title ?? null,
+              resourceType: created.workItemId ? 'work_item' : 'workflow_instance',
+              resourceId: created.workItemId ?? created.id,
+              action: step.action,
+              requestedByPrincipalId: actor.principalId,
+              expiresAt,
+            },
+          });
+          current = await tx.workflowInstance.update({
+            where: { id: created.id },
+            data: {
+              status: 'WAITING_DECISION',
+              waitingDecisionId: decision.id,
+              version: { increment: 1 },
+            },
+          });
+          decisionRequestedAudit = {
+            decisionId: decision.id,
+            decisionType: step.decisionType,
+            resourceType: decision.resourceType,
+            resourceId: decision.resourceId,
+            action: step.action,
+            expiresAt: expiresAt?.toISOString() ?? null,
+          };
+        } else if (step.type === 'WAIT_FOR_EVENT') {
+          current = await tx.workflowInstance.update({
+            where: { id: created.id },
+            data: {
+              status: 'WAITING_EVENT',
+              waitingEventName: step.eventName,
+              version: { increment: 1 },
+            },
+          });
+        } else {
+          current = await tx.workflowInstance.update({
+            where: { id: created.id },
+            data: { status: 'COMPLETED', completedAt: now, version: { increment: 1 } },
+          });
+        }
+
+        if (decisionRequestedAudit) {
+          await this.audit.record({
+            client: tx,
+            organizationId: scope.organization.id,
+            projectId,
+            actorPrincipalId: actor.principalId,
+            actorKind: actor.kind,
+            action: AUDIT_ACTIONS.DECISION_REQUESTED,
+            resourceType: 'decision',
+            resourceId: decisionRequestedAudit.decisionId,
+            outcome: 'SUCCESS',
+            requestId: ctx.requestId,
+            metadata: {
+              workflowInstanceId: created.id,
+              decisionType: decisionRequestedAudit.decisionType,
+              resourceType: decisionRequestedAudit.resourceType,
+              resourceId: decisionRequestedAudit.resourceId,
+              action: decisionRequestedAudit.action,
+              expiresAt: decisionRequestedAudit.expiresAt,
+            },
+          });
+        }
         await this.audit.record({
           client: tx,
           organizationId: scope.organization.id,
           projectId,
           actorPrincipalId: actor.principalId,
           actorKind: actor.kind,
-          action: AUDIT_ACTIONS.DECISION_REQUESTED,
-          resourceType: 'decision',
-          resourceId: decisionRequestedAudit.decisionId,
-          outcome: 'SUCCESS',
-          requestId: ctx.requestId,
-          metadata: {
-            workflowInstanceId: created.id,
-            decisionType: decisionRequestedAudit.decisionType,
-            resourceType: decisionRequestedAudit.resourceType,
-            resourceId: decisionRequestedAudit.resourceId,
-            action: decisionRequestedAudit.action,
-            expiresAt: decisionRequestedAudit.expiresAt,
-          },
-        });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.WORKFLOW_CREATED,
-        resourceType: 'workflow_instance',
-        resourceId: created.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          definitionKey: definition.key,
-          definitionVersion: definition.version,
-          status: current.status,
-          workItemId: current.workItemId,
-          waitingDecisionId: current.waitingDecisionId,
-          waitingEventName: current.waitingEventName,
-        },
-      });
-      if (current.status === 'COMPLETED') {
-        await this.audit.record({
-          client: tx,
-          organizationId: scope.organization.id,
-          projectId,
-          actorPrincipalId: actor.principalId,
-          actorKind: actor.kind,
-          action: AUDIT_ACTIONS.WORKFLOW_COMPLETED,
+          action: AUDIT_ACTIONS.WORKFLOW_CREATED,
           resourceType: 'workflow_instance',
           resourceId: created.id,
           outcome: 'SUCCESS',
           requestId: ctx.requestId,
-          metadata: { definitionKey: definition.key },
-        });
-      }
-
-      // Human waits must not hold an execution lease: release the creator's
-      // own active lease on the linked work item when entering a wait state.
-      if (
-        (current.status === 'WAITING_DECISION' || current.status === 'WAITING_EVENT') &&
-        current.workItemId
-      ) {
-        const lease = await tx.lease.findFirst({
-          where: {
+          metadata: {
+            definitionKey: definition.key,
+            definitionVersion: definition.version,
+            status: current.status,
             workItemId: current.workItemId,
-            status: 'ACTIVE',
-            agentPrincipalId: actor.principalId,
+            waitingDecisionId: current.waitingDecisionId,
+            waitingEventName: current.waitingEventName,
           },
         });
-        if (lease) {
-          const released = await tx.lease.updateMany({
-            where: { id: lease.id, status: 'ACTIVE' },
-            data: { status: 'RELEASED' },
+        if (current.status === 'COMPLETED') {
+          await this.audit.record({
+            client: tx,
+            organizationId: scope.organization.id,
+            projectId,
+            actorPrincipalId: actor.principalId,
+            actorKind: actor.kind,
+            action: AUDIT_ACTIONS.WORKFLOW_COMPLETED,
+            resourceType: 'workflow_instance',
+            resourceId: created.id,
+            outcome: 'SUCCESS',
+            requestId: ctx.requestId,
+            metadata: { definitionKey: definition.key },
           });
-          if (released.count === 1) {
-            await tx.execution.updateMany({
-              where: { id: lease.executionId, status: 'RUNNING' },
-              data: { status: 'WAITING' },
+        }
+
+        // Human waits must not hold an execution lease: release the creator's
+        // own active lease on the linked work item when entering a wait state.
+        if (
+          (current.status === 'WAITING_DECISION' || current.status === 'WAITING_EVENT') &&
+          current.workItemId
+        ) {
+          const lease = await tx.lease.findFirst({
+            where: {
+              workItemId: current.workItemId,
+              status: 'ACTIVE',
+              agentPrincipalId: actor.principalId,
+            },
+          });
+          if (lease) {
+            const released = await tx.lease.updateMany({
+              where: { id: lease.id, status: 'ACTIVE' },
+              data: { status: 'RELEASED' },
             });
-            await this.audit.record({
-              client: tx,
-              organizationId: scope.organization.id,
-              projectId,
-              actorPrincipalId: actor.principalId,
-              actorKind: actor.kind,
-              action: AUDIT_ACTIONS.EXECUTION_WAITING,
-              resourceType: 'execution',
-              resourceId: lease.executionId,
-              outcome: 'SUCCESS',
-              requestId: ctx.requestId,
-              metadata: {
-                leaseId: lease.id,
-                workItemId: current.workItemId,
-                workflowInstanceId: created.id,
-              },
-            });
+            if (released.count === 1) {
+              await tx.execution.updateMany({
+                where: { id: lease.executionId, status: 'RUNNING' },
+                data: { status: 'WAITING' },
+              });
+              await this.audit.record({
+                client: tx,
+                organizationId: scope.organization.id,
+                projectId,
+                actorPrincipalId: actor.principalId,
+                actorKind: actor.kind,
+                action: AUDIT_ACTIONS.EXECUTION_WAITING,
+                resourceType: 'execution',
+                resourceId: lease.executionId,
+                outcome: 'SUCCESS',
+                requestId: ctx.requestId,
+                metadata: {
+                  leaseId: lease.id,
+                  workItemId: current.workItemId,
+                  workflowInstanceId: created.id,
+                },
+              });
+            }
           }
         }
-      }
-      return current;
+        const view = toWorkflowInstance(current);
+        return { result: view, response: view };
+      },
     });
-    return toWorkflowInstance(instance);
   }
 
   async list(

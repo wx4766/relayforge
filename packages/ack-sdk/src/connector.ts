@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AckSdkConfigurationError, normalizeBaseUrl, type AckClientConfig } from './config';
 
 /**
@@ -18,7 +18,7 @@ export type FetchLike = (
   init: {
     method: string;
     headers: Record<string, string>;
-    body?: string;
+    body?: string | Uint8Array;
     signal?: AbortSignal;
   },
 ) => Promise<FetchResponseLike>;
@@ -104,6 +104,43 @@ export interface AckAgentTokenResponse {
   accessToken: string;
   expiresIn: number;
   principal: { id: string; kind: string; displayName: string };
+}
+
+export interface AckArtifact {
+  id: string;
+  projectId: string;
+  name: string;
+  artifactType: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  version: number;
+  supersedesArtifactId: string | null;
+  status: 'PENDING_UPLOAD' | 'AVAILABLE' | 'REJECTED' | 'DELETED';
+  sourcePrincipalId: string;
+  workItemId: string | null;
+  executionId: string | null;
+  retentionUntil: string | null;
+  availableAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AckArtifactUploadInput {
+  projectId: string;
+  name: string;
+  contentType: string;
+  bytes: Uint8Array;
+  artifactType?: string;
+  workItemId?: string;
+  executionId?: string;
+  retentionUntil?: string;
+}
+
+export interface AckArtifactDownloadTicket {
+  url: string;
+  method: 'GET';
+  expiresAt: string;
 }
 
 export interface AckPollOptions {
@@ -347,6 +384,68 @@ export class AckConnector {
       results.push(current);
     }
     return results;
+  }
+
+  /**
+   * Uploads an Artifact through the M5 presign/finalize flow (M3-03 closeout):
+   * create upload ticket -> PUT bytes to the presigned URL -> finalize.
+   * The presigned PUT carries only the ticket headers (never the bearer token).
+   */
+  async uploadArtifact(input: AckArtifactUploadInput): Promise<AckArtifact> {
+    const bytes = input.bytes;
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const ticket = await this.request<{
+      artifact: AckArtifact;
+      upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string };
+    }>('POST', `projects/${encodeURIComponent(input.projectId)}/artifacts`, {
+      body: {
+        name: input.name,
+        contentType: input.contentType,
+        sizeBytes: bytes.byteLength,
+        sha256,
+        ...(input.artifactType ? { artifactType: input.artifactType } : {}),
+        ...(input.workItemId ? { workItemId: input.workItemId } : {}),
+        ...(input.executionId ? { executionId: input.executionId } : {}),
+        ...(input.retentionUntil ? { retentionUntil: input.retentionUntil } : {}),
+      },
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let uploadResponse: FetchResponseLike;
+    try {
+      uploadResponse = await this.fetchImpl(ticket.upload.url, {
+        method: ticket.upload.method,
+        headers: { ...ticket.upload.headers },
+        body: bytes,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!uploadResponse.ok) {
+      throw new AckConnectorHttpError(
+        uploadResponse.status,
+        'ARTIFACT_UPLOAD_FAILED',
+        `Artifact object upload failed with status ${uploadResponse.status}`,
+        uploadResponse.headers.get('x-request-id'),
+        null,
+      );
+    }
+    return this.request<AckArtifact>(
+      'POST',
+      `projects/${encodeURIComponent(input.projectId)}/artifacts/${encodeURIComponent(ticket.artifact.id)}/finalize`,
+    );
+  }
+
+  /** Issues a short-lived download URL for an available Artifact (owner or ACL reader). */
+  async getArtifactDownloadUrl(
+    projectId: string,
+    artifactId: string,
+  ): Promise<AckArtifactDownloadTicket> {
+    return this.request<AckArtifactDownloadTicket>(
+      'POST',
+      `projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifactId)}/download-url`,
+    );
   }
 
   private messagePath(target: AckConnectorTarget): string {

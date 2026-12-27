@@ -10,6 +10,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toWorkItem } from '../common/serializers';
 import { PolicyService } from '../policy/policy.service';
@@ -44,6 +45,7 @@ export class WorkItemsService {
     private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   async create(
@@ -51,6 +53,7 @@ export class WorkItemsService {
     projectId: string,
     dto: CreateWorkItemDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<WorkItemView> {
     const scope = await this.policy.requireProject(
       actor,
@@ -69,37 +72,44 @@ export class WorkItemsService {
         ctx,
       );
     }
-    const item = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.workItem.create({
-        data: {
+    return this.idempotency.execute<WorkItemView>({
+      actor,
+      scope: 'POST /projects/:projectId/work-items',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const created = await tx.workItem.create({
+          data: {
+            projectId,
+            title: dto.title,
+            description: dto.description ?? null,
+            priority: dto.priority ?? 'NORMAL',
+            assigneePrincipalId: dto.assigneePrincipalId ?? null,
+            ...(dto.domainRef ? { domainRef: dto.domainRef as Prisma.InputJsonValue } : {}),
+            createdByPrincipalId: actor.principalId,
+          },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
           projectId,
-          title: dto.title,
-          description: dto.description ?? null,
-          priority: dto.priority ?? 'NORMAL',
-          assigneePrincipalId: dto.assigneePrincipalId ?? null,
-          ...(dto.domainRef ? { domainRef: dto.domainRef as Prisma.InputJsonValue } : {}),
-          createdByPrincipalId: actor.principalId,
-        },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.WORK_ITEM_CREATED,
-        resourceType: 'work_item',
-        resourceId: created.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          priority: created.priority,
-          assigneePrincipalId: created.assigneePrincipalId,
-        },
-      });
-      return created;
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.WORK_ITEM_CREATED,
+          resourceType: 'work_item',
+          resourceId: created.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            priority: created.priority,
+            assigneePrincipalId: created.assigneePrincipalId,
+          },
+        });
+        const view = toWorkItem(created);
+        return { result: view, response: view };
+      },
     });
-    return toWorkItem(item);
   }
 
   async list(

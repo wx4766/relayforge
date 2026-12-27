@@ -11,6 +11,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toDecision } from '../common/serializers';
 import { PolicyService } from '../policy/policy.service';
@@ -39,6 +40,7 @@ export class DecisionsService {
     private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   async create(
@@ -46,6 +48,7 @@ export class DecisionsService {
     projectId: string,
     dto: CreateDecisionDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<DecisionView> {
     const scope = await this.policy.requireProject(
       actor,
@@ -88,45 +91,52 @@ export class DecisionsService {
     const expiresAt = dto.expiresInSeconds
       ? new Date(now.getTime() + dto.expiresInSeconds * 1000)
       : null;
-    const decision = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.decision.create({
-        data: {
+    return this.idempotency.execute<DecisionView>({
+      actor,
+      scope: 'POST /projects/:projectId/decisions',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const created = await tx.decision.create({
+          data: {
+            projectId,
+            workItemId: dto.workItemId ?? null,
+            decisionType,
+            title: dto.title ?? null,
+            resourceType,
+            resourceId,
+            action,
+            requestedByPrincipalId: actor.principalId,
+            reason: dto.reason ?? null,
+            ...(dto.payload ? { payload: dto.payload as Prisma.InputJsonValue } : {}),
+            expiresAt,
+          },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
           projectId,
-          workItemId: dto.workItemId ?? null,
-          decisionType,
-          title: dto.title ?? null,
-          resourceType,
-          resourceId,
-          action,
-          requestedByPrincipalId: actor.principalId,
-          reason: dto.reason ?? null,
-          ...(dto.payload ? { payload: dto.payload as Prisma.InputJsonValue } : {}),
-          expiresAt,
-        },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.DECISION_REQUESTED,
-        resourceType: 'decision',
-        resourceId: created.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          decisionType,
-          resourceType,
-          resourceId,
-          action,
-          workItemId: dto.workItemId ?? null,
-          expiresAt: expiresAt?.toISOString() ?? null,
-        },
-      });
-      return created;
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.DECISION_REQUESTED,
+          resourceType: 'decision',
+          resourceId: created.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            decisionType,
+            resourceType,
+            resourceId,
+            action,
+            workItemId: dto.workItemId ?? null,
+            expiresAt: expiresAt?.toISOString() ?? null,
+          },
+        });
+        const view = toDecision(created);
+        return { result: view, response: view };
+      },
     });
-    return toDecision(decision);
   }
 
   async list(

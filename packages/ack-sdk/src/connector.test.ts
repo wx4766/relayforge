@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   AckConnector,
@@ -26,7 +27,7 @@ interface RecordedCall {
   url: string;
   method: string;
   headers: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
 }
 
 function scriptedFetch(
@@ -114,7 +115,7 @@ describe('AckConnector', () => {
     expect(page.total).toBe(0);
     expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({ url: `${BASE}/agent/auth`, method: 'POST' });
-    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
+    expect(JSON.parse(String(calls[0]?.body ?? '{}'))).toEqual({
       credentialId: 'cred-1',
       secret: 'secret-1',
     });
@@ -195,7 +196,7 @@ describe('AckConnector', () => {
     const sendCall = calls[1];
     expect(sendCall?.url).toBe(`${BASE}/projects/project-1/conversations/conversation-1/messages`);
     expect(sendCall?.headers['idempotency-key']).toBe('key-1');
-    expect(JSON.parse(sendCall?.body ?? '{}')).toEqual({
+    expect(JSON.parse(String(sendCall?.body ?? '{}'))).toEqual({
       intent: 'NOTIFY',
       payload: { text: 'hello' },
     });
@@ -344,5 +345,158 @@ describe('AckConnector', () => {
       ),
     ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
     expect(connector.bufferedCount).toBe(0);
+  });
+
+  it('uploads an artifact through create/PUT/finalize and issues a download ticket', async () => {
+    const bytes = new TextEncoder().encode('evidence bytes');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const artifact = {
+      id: 'artifact-1',
+      projectId: 'project-1',
+      name: 'log.txt',
+      artifactType: 'file',
+      contentType: 'text/plain',
+      sizeBytes: bytes.byteLength,
+      sha256,
+      version: 1,
+      supersedesArtifactId: null,
+      status: 'AVAILABLE',
+      sourcePrincipalId: 'agent-1',
+      workItemId: null,
+      executionId: null,
+      retentionUntil: null,
+      availableAt: '2026-12-27T00:00:00.000Z',
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    };
+    const { fetchImpl, calls } = scriptedFetch((call) => {
+      if (call.url.endsWith('/agent/auth')) return jsonResponse(200, TOKEN);
+      if (call.method === 'POST' && call.url.endsWith('/projects/project-1/artifacts')) {
+        return jsonResponse(201, {
+          artifact: { ...artifact, status: 'PENDING_UPLOAD' },
+          upload: {
+            url: 'https://storage.example/upload/123',
+            method: 'PUT',
+            headers: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-27T00:15:00.000Z',
+          },
+        });
+      }
+      if (call.method === 'PUT' && call.url === 'https://storage.example/upload/123') {
+        return jsonResponse(200, {});
+      }
+      if (call.method === 'POST' && call.url.endsWith('/artifacts/artifact-1/finalize')) {
+        return jsonResponse(200, artifact);
+      }
+      if (call.method === 'POST' && call.url.endsWith('/artifacts/artifact-1/download-url')) {
+        return jsonResponse(200, {
+          url: 'https://storage.example/download/123',
+          method: 'GET',
+          expiresAt: '2026-12-27T00:20:00.000Z',
+        });
+      }
+      throw new Error(`unexpected call ${call.method} ${call.url}`);
+    });
+    const connector = new AckConnector({
+      baseUrl: BASE,
+      credentialId: 'cred-1',
+      secret: 'secret-1',
+      fetchImpl,
+    });
+
+    const uploaded = await connector.uploadArtifact({
+      projectId: 'project-1',
+      name: 'log.txt',
+      contentType: 'text/plain',
+      bytes,
+    });
+    expect(uploaded).toEqual(artifact);
+
+    const createCall = calls.find(
+      (call) => call.method === 'POST' && call.url.endsWith('/projects/project-1/artifacts'),
+    );
+    expect(JSON.parse(String(createCall?.body))).toEqual({
+      name: 'log.txt',
+      contentType: 'text/plain',
+      sizeBytes: bytes.byteLength,
+      sha256,
+    });
+    const putCall = calls.find((call) => call.method === 'PUT');
+    expect(putCall?.url).toBe('https://storage.example/upload/123');
+    // The presigned PUT uses exactly the ticket headers and never leaks the bearer token.
+    expect(putCall?.headers).toEqual({ 'Content-Type': 'text/plain' });
+    expect(putCall?.body).toEqual(bytes);
+    // Finalize happens only after the bytes were uploaded.
+    const order = calls.map((call) => `${call.method} ${call.url}`);
+    expect(order.findIndex((entry) => entry.startsWith('PUT '))).toBeLessThan(
+      order.findIndex((entry) => entry.endsWith('/finalize')),
+    );
+
+    const download = await connector.getArtifactDownloadUrl('project-1', 'artifact-1');
+    expect(download).toEqual({
+      url: 'https://storage.example/download/123',
+      method: 'GET',
+      expiresAt: '2026-12-27T00:20:00.000Z',
+    });
+  });
+
+  it('fails with a typed error when the presigned object upload is rejected', async () => {
+    const bytes = new TextEncoder().encode('evidence bytes');
+    const { fetchImpl, calls } = scriptedFetch((call) => {
+      if (call.url.endsWith('/agent/auth')) return jsonResponse(200, TOKEN);
+      if (call.method === 'POST' && call.url.endsWith('/projects/project-1/artifacts')) {
+        return jsonResponse(201, {
+          artifact: {
+            id: 'artifact-1',
+            projectId: 'project-1',
+            name: 'log.txt',
+            artifactType: 'file',
+            contentType: 'text/plain',
+            sizeBytes: bytes.byteLength,
+            sha256: 'a'.repeat(64),
+            version: 1,
+            supersedesArtifactId: null,
+            status: 'PENDING_UPLOAD',
+            sourcePrincipalId: 'agent-1',
+            workItemId: null,
+            executionId: null,
+            retentionUntil: null,
+            availableAt: null,
+            createdAt: '2026-12-27T00:00:00.000Z',
+            updatedAt: '2026-12-27T00:00:00.000Z',
+          },
+          upload: {
+            url: 'https://storage.example/upload/denied',
+            method: 'PUT',
+            headers: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-27T00:15:00.000Z',
+          },
+        });
+      }
+      if (call.method === 'PUT') {
+        return jsonResponse(403, {}, { 'x-request-id': 'upload-req-1' });
+      }
+      throw new Error(`unexpected call ${call.method} ${call.url}`);
+    });
+    const connector = new AckConnector({
+      baseUrl: BASE,
+      credentialId: 'cred-1',
+      secret: 'secret-1',
+      fetchImpl,
+    });
+    await expect(
+      connector.uploadArtifact({
+        projectId: 'project-1',
+        name: 'log.txt',
+        contentType: 'text/plain',
+        bytes,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AckConnectorHttpError',
+      status: 403,
+      code: 'ARTIFACT_UPLOAD_FAILED',
+      requestId: 'upload-req-1',
+    });
+    expect(calls.some((call) => call.url.endsWith('/finalize'))).toBe(false);
   });
 });
