@@ -96,3 +96,14 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
   - 不删除列、不修改既有列、不回填数据；唯一结构变更是对 `message_artifacts` 增加外键（additive constraint）。
 - 不引入破坏性变更；`pnpm test:migration` 校验 36 张表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、六条迁移记录与幂等重跑。
 - 回滚策略：forward-fix 新迁移（如需撤回外键，新增迁移 `DROP CONSTRAINT`）；本迁移无 DROP/类型收窄/数据回填。
+
+## M6 基线
+
+- `20261227060000_m6_defect_case_domain`（additive only，forward-fix 回滚；领域权限扩展待人类批准后随合并生效）：
+  - 新增枚举 `DefectCaseStatus`（`SUSPECTED`、`EVIDENCE_COLLECTION`、`INVESTIGATING`、`NEED_MORE_EVIDENCE`、`CONFIRMED`、`NOT_A_DEFECT`、`DUPLICATE`）。
+  - 新增领域表 2 张（RelayForge Engineering Pack 拥有）：`defect_cases`（`project_id NOT NULL`、FK→`projects` CASCADE、`work_item_id` 唯一逻辑引用、定性字段、`(project_id, status, created_at)` 等索引）与 `defect_case_evidence`（唯一 `(defect_case_id, artifact_id)`，索引 `(project_id, defect_case_id)`、`(artifact_id)`）。
+  - 幂等种子：4 项领域权限、9 条角色权限（`ON CONFLICT DO NOTHING`），累计 43 权限 / 5 角色 / 87 条角色权限映射（权限扩展待人类批准后随合并生效）。
+  - **已知偏离（Q-08 / doc-errata #13）**：领域表暂与 ACK 通用表共用 `prisma/migrations` 目录（以迁移名前缀与文件头标注归属）；05 §3.4 / AGENTS §5 的“分目录管理”顺延到 M9 抽取时执行。
+  - 仅新增表/枚举/索引/外键（`defect_cases.project_id`），不修改 ACK 既有表、不删列、不回填数据。
+- 不引入破坏性变更；`pnpm test:migration` 校验 38 张表、43/5/87 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、七条迁移记录与幂等重跑。
+- 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

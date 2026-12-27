@@ -70,7 +70,7 @@ for (const [pathKey, item] of Object.entries(openapi.paths)) {
 
 describe('endpoint governance contract', () => {
   it('documents every operation with complete x-ack-* metadata', () => {
-    expect(rows.length).toBe(117);
+    expect(rows.length).toBe(124);
     for (const { key, op } of rows) {
       expect(op['x-ack-actor'], `${key} actor`).toBeTypeOf('string');
       expect(ACTORS.has(op['x-ack-actor'] as string), `${key} actor value`).toBe(true);

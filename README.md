@@ -20,7 +20,8 @@
 | M4 Durable Work（WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision） | ✅ 已完成并合入 `main` |
 | 测试加固（覆盖率门禁、防跳过、worker 进程级、并发强化） | ✅ 已完成并合入 `main` |
 | M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | ✅ 已完成并合入 `main` |
-| M6–M9 | 进行中（M6 DefectCase 启动）；见 `docs/development/milestone-tracker.md` |
+| M6 Engineering Pack — DefectCase（状态机、证据协作、定性、根因分析、领域消息 Schema） | ✅ 已完成并合入 `main` |
+| M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
 
 ## 架构概览
 
@@ -69,19 +70,19 @@ pnpm dev:frontend
 ```
 
 后端在启动时强制要求 `AUTH_JWT_SECRET`（至少 32 个字符），缺失或过弱会立即失败退出。
-认证、授权与协作接口见 `packages/ack-api/openapi/openapi.yaml`（M5：117 条操作，含 Agent Registry、会话、频道/公告、消息/线程、Delivery/Inbox/回执、工作项、执行/租约、协作会话、工作流与决策、Artifact/Evidence）；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌；参考 Agent 连接器见 `examples/connector-cli/`。
+认证、授权与协作接口见 `packages/ack-api/openapi/openapi.yaml`（M6：124 条操作，含 Agent Registry、会话、频道/公告、消息/线程、Delivery/Inbox/回执、工作项、执行/租约、协作会话、工作流与决策、Artifact/Evidence、DefectCase）；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌；参考 Agent 连接器见 `examples/connector-cli/`。
 
 ## 质量门禁
 
 ```bash
 pnpm check          # format + lint + typecheck + architecture + secrets + authz coverage + tests
 pnpm build          # 构建全部包与前后端
-pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（117 条路由）
+pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（124 条路由）
 pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查
 pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
 pnpm test:integration # 认证 / 组织 / 授权 / 协作（Agent Registry、会话、频道、消息）集成测试（需 TEST_DATABASE_URL）
-pnpm test:contract  # OpenAPI 契约测试（M1–M5，需 TEST_DATABASE_URL）
-pnpm test:security  # 跨租户越权测试基线（117 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
+pnpm test:contract  # OpenAPI 契约测试（M1–M6，需 TEST_DATABASE_URL）
+pnpm test:security  # 跨租户越权测试基线（124 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
 pnpm test:coverage  # 全量覆盖率报告并校验阈值（需 TEST_DATABASE_URL）
 pnpm test:ci        # 全量测试 + 覆盖率阈值 + 防跳过门禁（CI quality job 使用，禁止 skipped）
 pnpm check:audit    # 依赖漏洞扫描
@@ -124,6 +125,8 @@ examples/    示例（后续里程碑补充）
 - M4 评审记录：`docs/development/m4-review.md`
 - M5 实施记录：`docs/development/m5-implementation-record.md`
 - M5 评审记录：`docs/development/m5-review.md`
+- M6 实施记录：`docs/development/m6-implementation-record.md`
+- M6 评审记录：`docs/development/m6-review.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

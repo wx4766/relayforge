@@ -31,3 +31,5 @@
 | 10 | AGENTS §1/§2 vs 02 §18 与实际结构 | AGENTS 称 ACK 位于 `packages/ack-*`，实际 ACK 运行时（约 1.46 万行）在 RelayForge backend 的领域无关模块中，`packages/ack-*` 为契约/常量/SDK/适配契约（约 1,178 行） | **ADR-0018** 记录 Phase 1–4“契约包 + 单体内核模块”形态与 M9 抽取准入；新增架构门禁 R7 保证内核模块不得引入领域包；AGENTS.md 正文暂不改，M9 抽取后由人类决定是否更新 |
 | 11 | ADR-0009 本地条款 vs 实际 `docker-compose.yml` | ADR-0009 约定本地用 MinIO；MinIO 社区镜像已无法从 Docker Hub/Quay 拉取，M5 改为 `adobe/s3mock` | **ADR-0019** 正式替代 ADR-0009 的本地落地条款（生产仍为任意 S3 兼容存储）；已在 `.env.example` 注明 `S3_AUTO_CREATE_BUCKET` 本地便利开关 |
 | 12 | M3 原始范围未闭合 | M3-03 范围含 SDK 上传 Artifact；M3-04 含速率限制；M3-01 幂等仅覆盖消息/公告 5 个写接口；Inbox 分页为内存实现 | SDK Artifact 上传与创建类写接口（6 个）`Idempotency-Key` 已在 M3 收口分支补齐；公告速率限制、Inbox 数据库侧分页、其余状态迁移写接口幂等保留为 M8 前待办（推进表 §4.4）；原始范围不追认 |
+
+| 13 | 05 §3.4 / AGENTS §5 vs 迁移目录 | 领域表应与 ACK 通用表分目录管理；M6 的 `defect_cases` / `defect_case_evidence` 暂与 ACK 表共用 `prisma/migrations` 目录（以迁移名前缀与文件头标注归属） | 记录为已知偏离 Q-08；M9 抽取 Domain Pack 时按命名空间拆分并迁移历史迁移簿；`pnpm test:migration` 已校验 43/5/87 种子与 38 张表 |

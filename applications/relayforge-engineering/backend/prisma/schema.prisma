@@ -238,6 +238,16 @@ enum ArtifactStatus {
   DELETED
 }
 
+enum DefectCaseStatus {
+  SUSPECTED
+  EVIDENCE_COLLECTION
+  INVESTIGATING
+  NEED_MORE_EVIDENCE
+  CONFIRMED
+  NOT_A_DEFECT
+  DUPLICATE
+}
+
 // ---------------------------------------------------------------------------
 // Identity (M1-01)
 // ---------------------------------------------------------------------------
@@ -419,6 +429,7 @@ model Project {
   workflowInstances       WorkflowInstance[]
   decisions               Decision[]
   artifacts               Artifact[]
+  defectCases             DefectCase[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -1147,4 +1158,53 @@ model Decision {
   @@index([workItemId])
   @@index([resourceType, resourceId])
   @@map("decisions")
+}
+
+// ---------------------------------------------------------------------------
+// RelayForge Engineering Pack — domain tables (M6, docs/architecture/05 §3.4)
+// ---------------------------------------------------------------------------
+
+/// Suspected defect collaboration case (M6-01). Domain-owned table; ACK tables
+/// never reference it — WorkItem links back only through opaque `domainRef`.
+model DefectCase {
+  id                             String           @id @default(uuid()) @db.Uuid
+  projectId                      String           @map("project_id") @db.Uuid
+  title                          String
+  description                    String?
+  severity                       String?
+  status                         DefectCaseStatus @default(SUSPECTED)
+  workItemId                     String?          @unique @map("work_item_id") @db.Uuid
+  createdByPrincipalId           String           @map("created_by_principal_id") @db.Uuid
+  classificationVerdict          String?          @map("classification_verdict")
+  classificationRationale        String?          @map("classification_rationale")
+  rootCauseAnalysis              String?          @map("root_cause_analysis")
+  classificationEvidenceArtifactIds Json?         @map("classification_evidence_artifact_ids")
+  classifiedByPrincipalId        String?          @map("classified_by_principal_id") @db.Uuid
+  classifiedAt                   DateTime?        @map("classified_at")
+  createdAt                      DateTime         @default(now()) @map("created_at")
+  updatedAt                      DateTime         @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt])
+  @@index([projectId, workItemId])
+  @@map("defect_cases")
+}
+
+/// Evidence set for a defect case: approved, readable, AVAILABLE artifacts linked
+/// to the case (M6-02). `artifact_id` and `submitted_by_principal_id` are logical
+/// references validated by the application service.
+model DefectCaseEvidence {
+  id                     String   @id @default(uuid()) @db.Uuid
+  projectId              String   @map("project_id") @db.Uuid
+  defectCaseId           String   @map("defect_case_id") @db.Uuid
+  artifactId             String   @map("artifact_id") @db.Uuid
+  note                   String?
+  submittedByPrincipalId String   @map("submitted_by_principal_id") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  @@unique([defectCaseId, artifactId])
+  @@index([projectId, defectCaseId])
+  @@index([artifactId])
+  @@map("defect_case_evidence")
 }

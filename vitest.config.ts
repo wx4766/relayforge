@@ -34,6 +34,7 @@ export default defineConfig({
       'tests/contract/**/*.test.ts',
       'tests/integration/**/*.test.ts',
       'tests/security/**/*.test.ts',
+      'tests/e2e/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 15_000,
@@ -56,10 +57,10 @@ export default defineConfig({
         '**/src/worker.ts',
         'tests/**',
       ],
-      // Baseline recorded on a migrated TEST_DATABASE_URL (M5: 36 files / 203
-      // tests): lines 92.15%, statements 90.76%, functions 96.81%, branches
-      // 80.33%; artifacts module lines 90.4%, statements 87.3%, functions 95.6%,
-      // branches 76.0%. Thresholds sit just below baseline so regressions fail.
+      // Baseline recorded on a migrated TEST_DATABASE_URL (M6 expert review:
+      // 40 files / 227 tests): lines 92.62%, statements 91.33%, functions
+      // 97.06%, branches 81.44%; domain lines 95.0%, defects lines 98.3%.
+      // Thresholds sit just below baseline so regressions fail.
       thresholds: {
         lines: 90,
         statements: 89,
@@ -95,6 +96,18 @@ export default defineConfig({
           statements: 86,
           functions: 94,
           branches: 74,
+        },
+        'applications/*/backend/src/defects/**': {
+          lines: 97,
+          statements: 97,
+          functions: 98,
+          branches: 86,
+        },
+        'applications/*/domain/src/**': {
+          lines: 94,
+          statements: 94,
+          functions: 98,
+          branches: 90,
         },
       },
     },

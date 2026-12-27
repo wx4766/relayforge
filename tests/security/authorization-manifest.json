@@ -847,6 +847,64 @@
       "path": "/api/v1/projects/:projectId/artifacts/:artifactId",
       "permission": "ack.artifact.manage",
       "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/defect-cases",
+      "permission": "relayforge.engineering.defect.create",
+      "crossTenant": true,
+      "body": {
+        "title": "Intruder defect case"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/defect-cases",
+      "permission": "relayforge.engineering.defect.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/defect-cases/:defectCaseId",
+      "permission": "relayforge.engineering.defect.read",
+      "crossTenant": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/:projectId/defect-cases/:defectCaseId",
+      "permission": "relayforge.engineering.defect.manage",
+      "crossTenant": true,
+      "body": {
+        "title": "Intruder edit"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/defect-cases/:defectCaseId/status",
+      "permission": "relayforge.engineering.defect.manage",
+      "crossTenant": true,
+      "body": {
+        "status": "EVIDENCE_COLLECTION"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/defect-cases/:defectCaseId/evidence",
+      "permission": "relayforge.engineering.defect.manage",
+      "crossTenant": true,
+      "body": {
+        "artifactIds": ["00000000-0000-4000-8000-000000000001"]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/defect-cases/:defectCaseId/classify",
+      "permission": "relayforge.engineering.defect.classify",
+      "crossTenant": true,
+      "body": {
+        "verdict": "NEED_MORE_EVIDENCE",
+        "rationale": "Intruder classification"
+      }
     }
   ]
 }

@@ -48,6 +48,7 @@ const UUID_PARAM_DEFAULTS = [
   'workflowInstanceId',
   'decisionId',
   'artifactId',
+  'defectCaseId',
 ];
 
 function resolvePath(path: string, target: TenantFixture): string {
@@ -70,6 +71,7 @@ function resolvePath(path: string, target: TenantFixture): string {
   resolved = resolved.replace(':workflowInstanceId', target.workflowInstanceId);
   resolved = resolved.replace(':decisionId', target.decisionId);
   resolved = resolved.replace(':artifactId', target.artifactId);
+  resolved = resolved.replace(':defectCaseId', target.defectCaseId);
   return resolved;
 }
 
@@ -141,6 +143,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       workflowInstances,
       decisions,
       artifacts,
+      defectCases,
+      defectCaseEvidence,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -400,6 +404,34 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
           deletedAt: true,
         },
       }),
+      prisma.defectCase.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          title: true,
+          description: true,
+          severity: true,
+          status: true,
+          workItemId: true,
+          createdByPrincipalId: true,
+          classificationVerdict: true,
+          classificationRationale: true,
+          classifiedByPrincipalId: true,
+          classifiedAt: true,
+        },
+      }),
+      prisma.defectCaseEvidence.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          defectCaseId: true,
+          artifactId: true,
+          note: true,
+          submittedByPrincipalId: true,
+        },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -432,6 +464,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       workflowInstances,
       decisions,
       artifacts,
+      defectCases,
+      defectCaseEvidence,
     });
   }
 
@@ -451,8 +485,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(113);
-    expect(crossTenantEndpoints.length).toBe(102);
+    expect(protectedEndpoints.length).toBe(120);
+    expect(crossTenantEndpoints.length).toBe(109);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {
