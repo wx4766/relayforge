@@ -15,6 +15,7 @@
 | `development/` | `m2-implementation-record.md` / `m2-review.md` | — | M2 实施记录与评审记录 |
 | `development/` | `m3-implementation-record.md` / `m3-review.md` | — | M3 可靠投递实施记录与评审记录 |
 | `development/` | `m4-implementation-record.md` / `m4-review.md` | — | M4 持久工作实施记录与评审记录 |
+| `development/` | `m5-implementation-record.md` / `m5-review.md` | — | M5 Evidence（Artifact/对象存储）实施记录与评审记录 |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |

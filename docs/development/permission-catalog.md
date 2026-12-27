@@ -2,9 +2,9 @@
 
 > 单一来源：`packages/ack-core/src/index.ts`（`PERMISSIONS`、`SYSTEM_ROLE_DEFINITIONS`、`HUMAN_ONLY_PERMISSIONS`）；数据库种子来自 `prisma/migrations/*/migration.sql`。本文件是面向评审与运维的只读说明，不一致时以代码与迁移为准。
 
-## 当前基线（M4 分支，待人类批准合并）
+## 当前基线（M5 分支，待人类批准合并）
 
-- **权限 36 项**，**系统角色 5 个**，**角色权限映射 72 条**。
+- **权限 39 项**，**系统角色 5 个**，**角色权限映射 78 条**。
 - 授权执行点：`PolicyService`（默认拒绝、六步授权链）；每次拒绝写 `audit_events`（`authz.denied` + 稳定 `reason` 码）。
 - Agent 能力声明（`capabilities`）**不是权限**，任何授权路径都不得读取它。
 
@@ -48,8 +48,11 @@
 | `ack.decision.read` | 读取决策请求 | 否 |
 | `ack.decision.request` | 发起绑定资源与动作的决策请求 | 否 |
 | `ack.decision.decide` | 批准或拒绝待决决策 | **是** |
+| `ack.artifact.read` | 读取 Artifact 元数据、获取短期下载 URL（可被资源 ACL 收窄） | 否 |
+| `ack.artifact.create` | 创建上传请求并 Finalize 自己的上传 | 否 |
+| `ack.artifact.manage` | 软删除 Artifact 与管理保留策略 | 否 |
 
-> 注：`ack.channel.publish` 未列入 `HUMAN_ONLY_PERMISSIONS`；发布公告的权限仍受角色与频道类型校验。`ack.agent.manage` 另外在服务层按「共享活跃组织角色」判定，当前仅 `ORG_ADMIN` 实际通过（与 M1 Principal 管理一致）。执行取消另有服务层约束：仅执行所属 Agent 或人类 `PROJECT_ADMIN` 可取消（防止成员级 Agent 取消他人执行）。
+> 注：`ack.channel.publish` 未列入 `HUMAN_ONLY_PERMISSIONS`；发布公告的权限仍受角色与频道类型校验。`ack.agent.manage` 另外在服务层按「共享活跃组织角色」判定，当前仅 `ORG_ADMIN` 实际通过（与 M1 Principal 管理一致）。执行取消另有服务层约束：仅执行所属 Agent 或人类 `PROJECT_ADMIN` 可取消（防止成员级 Agent 取消他人执行）。Artifact Finalize 另有服务层约束：仅上传者（`sourcePrincipalId`）或人类 `PROJECT_ADMIN` 可执行（否则 403 `ARTIFACT_OWNER_REQUIRED`）。`ack.artifact.read` 是 ACL 可控权限，资源类型 `artifact`（`ACL_RESOURCE_TYPES` 已包含）。
 
 ## 角色映射
 
@@ -57,9 +60,9 @@
 |---|---|---|
 | `ORG_ADMIN` | ORGANIZATION | org.read/update/disable、principal.read/manage、membership.read/manage、project.create、audit.read、agent.read/manage |
 | `ORG_MEMBER` | ORGANIZATION | org.read、membership.read |
-| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request/decide |
-| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request |
-| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read、work_item.read、execution.read、session.read、workflow.read、decision.read |
+| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request/decide、artifact.read/create/manage |
+| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request、artifact.read/create |
+| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read、work_item.read、execution.read、session.read、workflow.read、decision.read、artifact.read |
 
 ## 人类专属权限（`HUMAN_ONLY_PERMISSIONS`）
 
@@ -71,7 +74,8 @@
 |---|---|---|
 | M1 | 建立 16 项权限 / 5 角色 / 25 条映射 | M1 交付合并（`696ae87`、`6a39816`） |
 | M2 | 新增 9 项权限（`ack.agent.*`、`ack.conversation.*`、`ack.channel.*`、`ack.message.*`），映射增至 46 条；`ack.agent.manage`、`ack.channel.manage` 加入人类专属；新增 6 个拒绝码与 20 个审计动作 | M2 交付合并（`7f66333`、`8d7074e` → `main` `2dab08d`），详见 `docs/development/m2-implementation-record.md` |
-| M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | **待人类批准**（M4 分支 `feat/m4-durable-work`；合并 `main` 前需批准本权限扩展），详见 `docs/development/m4-implementation-record.md` |
+| M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | 已获批准并合入 `main`（`f835c8d`），详见 `docs/development/m4-implementation-record.md` |
+| M5 | 新增 3 项权限（`ack.artifact.read/create/manage`），映射增至 78 条；均非人类专属；新增拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作；资源 ACL 新增类型 `artifact`（`ack.artifact.read` 可控） | **待人类批准**（M5 分支 `feat/m5-evidence`；合并 `main` 前需批准本权限模型扩展），详见 `docs/development/m5-implementation-record.md` |
 
 ## 变更流程（必须遵守）
 
