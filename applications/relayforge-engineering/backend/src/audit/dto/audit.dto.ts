@@ -18,6 +18,16 @@ export class ListAuditQueryDto {
   outcome?: AuditOutcome;
 
   @SkipIfUndefined()
+  @IsString()
+  @Length(1, 64)
+  resourceType?: string;
+
+  @SkipIfUndefined()
+  @IsString()
+  @Length(1, 128)
+  resourceId?: string;
+
+  @SkipIfUndefined()
   @Type(() => Number)
   @IsInt()
   @Min(1)

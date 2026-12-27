@@ -36,7 +36,12 @@
     "bootstrap:admin": "pnpm --filter @relayforge/engineering-backend run bootstrap",
     "dev:frontend": "pnpm --filter @relayforge/engineering-frontend run dev",
     "db:up": "docker compose up -d postgres s3mock",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "demo:up": "node scripts/demo-up.mjs",
+    "demo:seed": "node scripts/demo-seed.mjs",
+    "demo:agent": "node scripts/demo-agent.mjs",
+    "demo:down": "docker compose down",
+    "demo:smoke": "node scripts/console-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

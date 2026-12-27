@@ -1,134 +1,236 @@
 import { useCallback, useEffect, useState } from 'react';
-
-interface HealthPayload {
-  status: string;
-  service: string;
-  version: string;
-  timestamp: string;
-  requestId: string;
-}
-
-type ProbeState =
-  | { kind: 'loading' }
-  | { kind: 'ok'; payload: HealthPayload; latencyMs: number }
-  | { kind: 'error'; message: string };
-
-const HEALTH_URL = '/api/v1/health';
-
-const PLANNED_MODULES = [
-  { title: '项目工作台', detail: '组织、项目、团队与成员权限边界' },
-  { title: 'Agent 接入', detail: 'Outbound Connector、心跳与凭证状态' },
-  { title: '协作会话', detail: 'DIRECT / GROUP / 公告 / WorkItem Session' },
-  { title: '缺陷协作', detail: '疑似问题、证据时间线、Patch 与验证' },
-  { title: '人工审批', detail: '合并授权与高风险操作 Decision' },
-  { title: '审计与可观测', detail: '关键操作追踪、投递与执行状态' },
-];
+import { api, errorMessage, getSession, onSessionChange, type Session } from './lib/api';
+import { parseHash, type Route } from './lib/router';
+import type { Organization, Project } from './lib/types';
+import { Notice } from './components/Notice';
+import { ApprovalsPage } from './pages/ApprovalsPage';
+import { DefectDetailPage } from './pages/DefectDetailPage';
+import { LoginPage } from './pages/LoginPage';
+import { WorkspacePage } from './pages/WorkspacePage';
 
 export function App() {
-  const [probe, setProbe] = useState<ProbeState>({ kind: 'loading' });
+  const [session, setSession] = useState<Session | null>(getSession());
+  const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [orgId, setOrgId] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [booting, setBooting] = useState(false);
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
 
-  const check = useCallback(async () => {
-    const started = performance.now();
-    try {
-      const response = await fetch(HEALTH_URL, { headers: { accept: 'application/json' } });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const payload = (await response.json()) as HealthPayload;
-      setProbe({ kind: 'ok', payload, latencyMs: Math.round(performance.now() - started) });
-    } catch (error) {
-      setProbe({
-        kind: 'error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      });
-    }
+  useEffect(() => onSessionChange(setSession), []);
+
+  useEffect(() => {
+    const onHash = () => setRoute(parseHash(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => {
-    void check();
-    const timer = window.setInterval(() => void check(), 10_000);
-    return () => window.clearInterval(timer);
-  }, [check]);
+    if (!session) {
+      setOrgs([]);
+      setProjects([]);
+      setOrgId('');
+      setProjectId('');
+      setBootError(null);
+      return;
+    }
+    let cancelled = false;
+    setBooting(true);
+    setBootError(null);
+    void (async () => {
+      try {
+        const list = await api.listOrganizations();
+        if (cancelled) return;
+        setOrgs(list);
+        const saved = localStorage.getItem('rf.console.org');
+        const organization = list.find((item) => item.id === saved) ?? list[0];
+        setOrgId(organization?.id ?? '');
+      } catch (err) {
+        if (!cancelled) setBootError(errorMessage(err));
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
+  useEffect(() => {
+    setPendingCount(null);
+    if (!orgId) {
+      setProjects([]);
+      setProjectId('');
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await api.listProjects(orgId);
+        if (cancelled) return;
+        setProjects(list);
+        const saved = localStorage.getItem('rf.console.project');
+        const project = list.find((item) => item.id === saved) ?? list[0];
+        setProjectId(project?.id ?? '');
+      } catch (err) {
+        if (!cancelled) setBootError(errorMessage(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId]);
+
+  const handlePendingCount = useCallback((count: number | null) => {
+    setPendingCount(count);
+  }, []);
+
+  if (!session) {
+    return <LoginPage />;
+  }
+
+  const organization = orgs.find((item) => item.id === orgId) ?? null;
+  const project = projects.find((item) => item.id === projectId) ?? null;
+  const effectiveRoute: Route = route.name === 'login' ? { name: 'workspace' } : route;
+  const activeNav = effectiveRoute.name === 'approvals' ? 'approvals' : 'workspace';
 
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">
+        <a className="brand" href="#/">
           <span className="brand-mark" aria-hidden="true">
             RF
           </span>
           <div>
             <h1>RelayForge</h1>
-            <p>Governed Human + Agent Collaboration Platform</p>
+            <p>Governed Human + Agent Collaboration</p>
           </div>
+        </a>
+        <nav className="nav" aria-label="主导航">
+          <a
+            href="#/"
+            className={`nav-link ${activeNav === 'workspace' ? 'nav-link--active' : ''}`}
+          >
+            项目工作台
+          </a>
+          <a
+            href="#/approvals"
+            className={`nav-link ${activeNav === 'approvals' ? 'nav-link--active' : ''}`}
+          >
+            人工审批
+            {pendingCount !== null && pendingCount > 0 && (
+              <span className="nav-badge">{pendingCount}</span>
+            )}
+          </a>
+        </nav>
+        <div className="topbar-right">
+          {orgs.length > 1 && (
+            <select
+              className="select select--compact"
+              aria-label="切换组织"
+              value={orgId}
+              onChange={(event) => {
+                localStorage.setItem('rf.console.org', event.target.value);
+                setOrgId(event.target.value);
+              }}
+            >
+              {orgs.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {projects.length > 1 && (
+            <select
+              className="select select--compact"
+              aria-label="切换项目"
+              value={projectId}
+              onChange={(event) => {
+                localStorage.setItem('rf.console.project', event.target.value);
+                setProjectId(event.target.value);
+              }}
+            >
+              {projects.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <span
+            className="user-chip"
+            title={session.principal.email ?? session.principal.displayName}
+          >
+            {session.principal.displayName}
+            <span className={`kind-tag kind-tag--${session.principal.kind.toLowerCase()}`}>
+              {session.principal.kind === 'HUMAN' ? '人类' : 'Agent'}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => void api.logout()}
+          >
+            退出
+          </button>
         </div>
-        <span className={`status-pill status-pill--${probe.kind}`}>
-          {probe.kind === 'loading' && '正在探测后端…'}
-          {probe.kind === 'ok' && `后端在线 · ${probe.latencyMs} ms`}
-          {probe.kind === 'error' && '后端不可达'}
-        </span>
       </header>
 
       <main className="content">
-        <section className="hero">
-          <p className="eyebrow">Phase 1 · ACK 协作内核</p>
-          <h2>受治理的跨 Agent 协作工作区</h2>
-          <p className="lede">
-            连接运行在不同环境中的异构 Agent
-            与人类成员：先定性、再修复，结论关联证据，关键决策由人掌握。
-          </p>
-        </section>
-
-        <section className="grid">
-          <article className="card">
-            <h3>系统状态</h3>
-            {probe.kind === 'ok' && (
-              <dl className="facts">
-                <div>
-                  <dt>服务</dt>
-                  <dd>{probe.payload.service}</dd>
-                </div>
-                <div>
-                  <dt>版本</dt>
-                  <dd>{probe.payload.version}</dd>
-                </div>
-                <div>
-                  <dt>请求追踪 ID</dt>
-                  <dd className="mono">{probe.payload.requestId}</dd>
-                </div>
-                <div>
-                  <dt>探测时间</dt>
-                  <dd>{new Date(probe.payload.timestamp).toLocaleString('zh-CN')}</dd>
-                </div>
-              </dl>
-            )}
-            {probe.kind === 'loading' && <p className="muted">正在请求 /api/v1/health…</p>}
-            {probe.kind === 'error' && (
-              <p className="error">
-                无法连接后端（{probe.message}）。请确认后端已在 3000 端口启动。
-              </p>
-            )}
-          </article>
-
-          <article className="card">
-            <h3>工作区蓝图</h3>
+        {bootError && (
+          <Notice tone="error" message={bootError} onDismiss={() => setBootError(null)} />
+        )}
+        {booting && !organization && <p className="empty">正在加载工作区…</p>}
+        {!booting && !organization && !bootError && (
+          <section className="card empty-state">
+            <h2>还没有可用组织</h2>
             <p className="muted">
-              M1 身份与权限、M2 协作内核已通过 API 交付；控制台页面将沿真实协作主线逐步补齐。
+              运行 <code>pnpm demo:seed</code> 创建演示组织与项目，或通过 API 创建组织。
             </p>
-            <ul className="modules">
-              {PLANNED_MODULES.map((item) => (
-                <li key={item.title}>
-                  <strong>{item.title}</strong>
-                  <span>{item.detail}</span>
-                </li>
-              ))}
-            </ul>
-          </article>
-        </section>
+          </section>
+        )}
+        {organization && !project && !booting && (
+          <section className="card empty-state">
+            <h2>组织下还没有项目</h2>
+            <p className="muted">
+              当前组织「{organization.name}」没有项目。运行 <code>pnpm demo:seed</code>{' '}
+              创建演示项目。
+            </p>
+          </section>
+        )}
+        {organization && project && effectiveRoute.name === 'workspace' && (
+          <WorkspacePage
+            key={project.id}
+            organization={organization}
+            project={project}
+            onPendingCount={handlePendingCount}
+          />
+        )}
+        {organization && project && effectiveRoute.name === 'defect' && (
+          <DefectDetailPage
+            key={`${project.id}:${effectiveRoute.id}`}
+            organization={organization}
+            project={project}
+            defectId={effectiveRoute.id}
+          />
+        )}
+        {organization && project && effectiveRoute.name === 'approvals' && (
+          <ApprovalsPage
+            key={project.id}
+            organization={organization}
+            project={project}
+            currentPrincipalId={session.principal.id}
+            selectedId={effectiveRoute.id}
+            onPendingCount={handlePendingCount}
+          />
+        )}
       </main>
 
       <footer className="footer">
-        RelayForge · ACK Agent Collaboration Kernel · 所有权限在服务端校验
+        RelayForge · ACK Agent Collaboration Kernel · 控制台（D-03）· 所有权限在服务端校验
       </footer>
     </div>
   );

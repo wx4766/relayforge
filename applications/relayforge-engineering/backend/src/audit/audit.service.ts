@@ -27,6 +27,8 @@ export interface AuditListFilter {
   projectId?: string;
   action?: string;
   outcome?: AuditOutcome;
+  resourceType?: string;
+  resourceId?: string;
   limit: number;
   offset: number;
 }
@@ -77,6 +79,8 @@ export class AuditService {
       ...(filter.projectId ? { projectId: filter.projectId } : {}),
       ...(filter.action ? { action: filter.action } : {}),
       ...(filter.outcome ? { outcome: filter.outcome } : {}),
+      ...(filter.resourceType ? { resourceType: filter.resourceType } : {}),
+      ...(filter.resourceId ? { resourceId: filter.resourceId } : {}),
     };
     const items = await this.prisma.auditEvent.findMany({
       where,

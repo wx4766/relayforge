@@ -913,6 +913,8 @@ paths:
         - $ref: '#/components/parameters/AuditProjectId'
         - $ref: '#/components/parameters/AuditAction'
         - $ref: '#/components/parameters/AuditOutcome'
+        - $ref: '#/components/parameters/AuditResourceType'
+        - $ref: '#/components/parameters/AuditResourceId'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
       responses:
@@ -6422,6 +6424,22 @@ components:
           - SUCCESS
           - DENIED
           - FAILURE
+    AuditResourceType:
+      name: resourceType
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    AuditResourceId:
+      name: resourceId
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
     Limit:
       name: limit
       in: query
