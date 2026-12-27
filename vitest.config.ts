@@ -57,9 +57,9 @@ export default defineConfig({
         '**/src/worker.ts',
         'tests/**',
       ],
-      // Baseline recorded on a migrated TEST_DATABASE_URL (M6 expert review:
-      // 40 files / 227 tests): lines 92.62%, statements 91.33%, functions
-      // 97.06%, branches 81.44%; domain lines 95.0%, defects lines 98.3%.
+      // Baseline recorded on a migrated TEST_DATABASE_URL (Phase 2 console:
+      // 44 files / 238 tests): lines 92.62%, statements 91.33%, functions
+      // 97.06%, branches 81.52%; domain lines 95.0%, defects lines 98.3%.
       // Thresholds sit just below baseline so regressions fail.
       thresholds: {
         lines: 90,

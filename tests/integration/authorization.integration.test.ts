@@ -767,6 +767,20 @@ describe.skipIf(!testDatabaseUrl)('M1-03 membership / RBAC / ACL enforcement', (
       expect(event.projectId).toBe(tenant.projectId);
     }
 
+    // Audit events can be narrowed to one resource for a detail timeline.
+    const byResource = await api(app)
+      .get(
+        `${orgPath}/audit-events?projectId=${tenant.projectId}&resourceType=team&resourceId=${tenant.teamId}&limit=50`,
+      )
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    expect(byResource.body.items.length).toBeGreaterThanOrEqual(1);
+    for (const event of byResource.body.items) {
+      expect(event.resourceType).toBe('team');
+      expect(event.resourceId).toBe(tenant.teamId);
+      expect(event.projectId).toBe(tenant.projectId);
+    }
+
     // A project from another organization cannot be used as an audit filter.
     const otherOrg = await api(app)
       .post('/api/v1/organizations')

@@ -17,6 +17,8 @@
 | `development/` | `m4-implementation-record.md` / `m4-review.md` | — | M4 持久工作实施记录与评审记录 |
 | `development/` | `m5-implementation-record.md` / `m5-review.md` | — | M5 Evidence（Artifact/对象存储）实施记录与评审记录 |
 | `development/` | `m6-implementation-record.md` / `m6-review.md` | — | M6 DefectCase（Engineering Pack 首个领域）实施记录与评审记录 |
+| `development/` | `console-demo-plan.md` | — | Phase 2 最小控制台与可演示闭环（D-03）详细计划 |
+| `development/` | `dogfood-notes.md` | — | Dogfood 记录模板与首轮真实摩擦点（M7 输入） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |

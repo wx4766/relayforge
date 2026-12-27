@@ -52,6 +52,8 @@ export class AuditController {
       projectId: query.projectId,
       action: query.action,
       outcome: query.outcome,
+      ...(query.resourceType ? { resourceType: query.resourceType } : {}),
+      ...(query.resourceId ? { resourceId: query.resourceId } : {}),
       limit: query.limit ?? 50,
       offset: query.offset ?? 0,
     });

@@ -2,7 +2,7 @@
 
 > **更新日期**：2026-12-27
 > **当前分支**：`main`
-> **当前阶段**：M5 与收口已合入 `main`（`788a2c2`、`6490f9f`）→ M6 DefectCase 核心薄切 + 合并前专家自审完成并合入 `main`（`ff86fd6`：领域表/状态机/证据集/定性/根因分析/领域消息 Schema/E2E 黄金路径）→ 下一步 M7 / 最小控制台
+> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 下一步 M7（按 dogfood 输入裁剪）
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -27,11 +27,12 @@
 | **测试加固（M4 后）** | 覆盖率门禁、防跳过门禁、worker 进程级测试、10–12 并发强化、修复 dev/worker 启动脚本 | ✅ | 33 文件 182 条；覆盖率 lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%；`pnpm test:ci` 0 skipped；合入 `main` `9290025` | — |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | ✅ | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限扩展获批；合入 `main` `788a2c2` | — |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` `ff86fd6` | — |
+| **Phase 2 控制台与演示（D-03）** | 3 页面控制台（工作台/DefectCase 详情/审批中心）、一键 demo、浏览器黄金路径、自用记录 | ✅ | 44 文件 238 条（+11 前端单测，0 skipped）；`pnpm demo:up` 全新数据卷实跑；`console-smoke.mjs` 真实 Chromium 走通并 12 张截图零控制台错误；`console-demo-plan.md` / `dogfood-notes.md` | 云端 CI 待 GitHub 登录（P1-01）；M7 按 dogfood 输入启动 |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-27 M6 专家自审实跑）**：`pnpm check` 通过（无 DB：99 passed / 128 skipped）；全新 PostgreSQL 上 `pnpm test:migration` PASSED（38 表、43/5/87 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、7 条迁移记录、幂等重跑）；全量 `pnpm test:ci` 通过（`40 files / 227 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.44%，阈值含 `domain/src/**` 94/94/98/90、`defects/**` 97/97/98/86 与 `scripts/check-test-results.mjs` 均通过）；`pnpm build`、`pnpm check:audit` 通过。
+**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -156,6 +157,25 @@
 
 **M6 验收要点**：可表达“疑似”而非预设 Bug（`SUSPECTED`）；状态转换有规则和审计；领域数据在 Engineering Pack 表、ACK 表不含领域字段（`work_items.domain_ref` 仅不透明引用）；结论包含依据与证据引用；证据不足可保持 `NEED_MORE_EVIDENCE`；消息与 Artifact 分离；每个证据可追溯来源（Artifact + 消息 sender + 证据集提交人）。
 
+## 4.6 Phase 2 · 最小控制台与可演示闭环（D-03）
+
+**计划文档**：`docs/development/console-demo-plan.md`（详细 WBS、页面设计、演示脚本与验收剧本）。
+
+| 编号 | 工作项 | 验收 | 状态 |
+|---|---|---|---|
+| P0-01 | 详细计划 + 推进表登记 | `console-demo-plan.md` 入库 | ✅ |
+| P0-02 | 审计接口支持 `resourceType`/`resourceId` 过滤 | 旧参数不变；过滤生效；OpenAPI + 集成测试 | ✅ |
+| P0-03 | 后端托管前端产物（`FRONTEND_DIST_DIR`） | `GET /` 返回控制台；未设置行为不变 | ✅ |
+| P0-04 | 前端会话/API 客户端/hash 路由/布局 | 自动刷新、401 回登录、单测 | ✅ |
+| P0-05 | 登录 + 项目工作台 | 列表/统计/筛选/新建缺陷 | ✅ |
+| P0-06 | DefectCase 详情（证据/消息/审计/定性） | 上传挂载下载、请求证据、定性、双时间线 | ✅ |
+| P0-07 | 人工审批中心 | 待决筛选、Approve/Reject、发起审批 | ✅ |
+| P0-08 | 一键 demo（seed/agent/up + CLI upload/serve） | `pnpm demo:up` 起全栈并走通演示剧本 | ✅ |
+| P0-09 | Playwright 浏览器实测与截图 | 黄金路径无控制台错误 + 截图留证 | ✅ |
+| P0-10 | 文档与全量门禁 | README/CHANGELOG/测试策略；`check`/`test:ci`/`build` 通过 | ✅ |
+| P1-01 | 云端仓库 + CI 首次真实运行（Q-07） | 需 GitHub 登录后执行 | ⛔ 待 GitHub 登录 |
+| P1-02 | Dogfood 记录 | 首轮自用摩擦点 ≥5 条 | ✅ |
+
 ## 5. 端到端金色路径（所有里程碑的验收主线）
 
 > 目标：一个真实测试 Agent 与开发 Agent，经由 RelayForge 完成 `疑似问题 → 证据 → 多轮协作 → 定性 → Patch → 回归验证 → 人类合入审批`。
@@ -169,6 +189,7 @@
 | 5. 疑似问题 WorkItem + 协作 Session + 执行/租约 + Decision | M4 | ✅（通用能力与审批闭环；领域 DefectCase 在 M6） |
 | 6. 证据 Artifact 上传/下载/溯源 | M5 | ✅（核心闭环；已合入 main `788a2c2`；Connector SDK 上传已补） |
 | 7. DefectCase 定性、Patch、验证 | M6–M7 | 🟡（M6：DefectCase + 证据 + 定性闭环；Patch/验证在 M7） |
+| 8. 浏览器控制台最小闭环（D-03：工作台/DefectCase 详情/审批中心） | Phase 2 | ✅ 已完成（`console-demo-plan.md`；`pnpm demo:up` + `console-smoke.mjs` 真实 Chromium 走通） |
 | 8. 人类审批合入 + 审计还原 | M4 / M7 | 🟡（M4 决策记录/人类审批/审计已落地；Git 合入审批在 M7） |
 | 9. 人类可在控制台完成第 1–8 步 | 前端最小控制台 | ⬜ |
 
@@ -207,3 +228,4 @@
 | 2026-12-27 | M5 合并入 `main`（`788a2c2`）；M3 收口：SDK Artifact 上传、6 个创建/启动接口 `Idempotency-Key`、跨项目 Artifact 消息引用用例、架构门禁 R7；收口合入 `main`（`6490f9f`） | `fix/m3-closeout-adr` → `main` |
 | 2026-12-27 | M6 DefectCase 领域薄切：`defect_cases`/`defect_case_evidence`、状态机、证据集、定性、6 个领域消息 Schema、首条 E2E 黄金路径；40 文件 224 条 0 skipped | `feat/m6-defect-case` |
 | 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
+| 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main` |
