@@ -152,3 +152,14 @@
 | 架构门禁 | `scripts/check-architecture.mjs` | 规则增至 7 条：R7 要求后端 ACK 运行时模块不得 import 领域包（仅 `defects/` 等领域模块例外） |
 
 > 截至 M6 交付（含合并前专家自审）：带 `TEST_DATABASE_URL` 的全量测试为 **40 个文件 / 227 条**（0 skipped）；覆盖率 lines 92.62%（2777/2998）、statements 91.33%（2889/3163）、functions 97.06%（695/716）、branches 81.44%（1633/2005）；目录阈值 `applications/*/domain/src/**`（94/94/98/90）与 `applications/*/backend/src/defects/**`（97/97/98/86）；`pnpm check` 无数据库时 **99 passed / 128 skipped**（18 文件通过 / 22 跳过）；OpenAPI 124 操作 / 90 path / 96 Schema；授权清单 124 路由（4 公开 / 120 受保护 / 109 跨租户）。
+
+## Phase 2 控制台与演示测试基线
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| 前端纯逻辑单测（11） | `applications/relayforge-engineering/frontend/src/lib/{format,transitions,router,sha256}.test.ts` | 字节/时间格式化与审计动作中文映射；状态机镜像（可转换状态、可定性状态、终态）；hash 路由解析/往返；SHA-256 十六进制与 Node `crypto` 对照 |
+| 审计资源过滤（扩展） | `tests/integration/authorization.integration.test.ts` | `audit-events?projectId&resourceType=team&resourceId=...` 仅返回该资源事件（控制台详情时间线数据源） |
+| 浏览器黄金路径 | `scripts/console-smoke.mjs`（非 CI 必跑，需 `pnpm demo:up`） | 真实 Chromium：登录 → 工作台 → 新建疑似缺陷 → 请求证据 → Worker + Demo Agent 自动上传并回复 → 挂载 Agent Artifact → 浏览器直传证据（预签名 PUT + CORS + finalize）→ 调查中 → 定性（根因 + 证据）→ 审批通过（Agent 发起）→ 自发审批显示职责分离提示 → 工作台确认；断言 0 控制台错误并输出 12 张截图 |
+| 演示脚本 | `scripts/demo-{up,seed,agent}.mjs`、`examples/connector-cli/relayforge-agent.mjs` | seed 幂等重跑（复用项目/Agent/会话/样例案件；审批请求由 Agent 发起）；`demo:up` 全新数据卷起全栈；CLI 新增 `upload` / `serve` 自动应答证据请求 |
+
+> 截至 Phase 2 交付：带 `TEST_DATABASE_URL` 的全量测试为 **44 个文件 / 238 条**（0 skipped）；覆盖率 lines 92.62%（2777/2998）、statements 91.33%（2889/3163）、functions 97.06%（695/716）、branches 81.52%（1641/2013）；`pnpm check` 无数据库时 **110 passed / 128 skipped**（22 文件通过 / 22 跳过）。前端 TSX 不纳入 V8 覆盖率统计，交互正确性由 `console-smoke.mjs` 的真实浏览器走查与截图兜底。

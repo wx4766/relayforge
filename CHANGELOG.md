@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Added — Phase 2 minimal console & demo (D-03)
+
+- **Console**（React 19 + Vite 7，`applications/relayforge-engineering/frontend`，~2.1k 行）：hash 路由 + `sessionStorage` 会话 + 单飞刷新令牌；登录页；项目工作台（统计、状态筛选、新建疑似缺陷、Agent 在线状态、待决审批）；DefectCase 详情（状态流转、编辑、证据集 + 浏览器预签名直传/挂载/下载、协作消息 + `evidence.request` 发送、定性表单含根因与证据勾选、审计时间线）；人工审批中心（待决/全部、通过/拒绝、发起合并授权、发起人自审禁用提示）
+- **Backend additive**：审计事件支持 `resourceType`/`resourceId` 过滤（OpenAPI 参数 + 集成测试，仍为 124 操作）；`FRONTEND_DIST_DIR` 可选同源托管控制台构建产物（`main.ts`）
+- **One-command demo**：`pnpm demo:up`（compose Postgres + s3mock → 迁移 → 构建 → 后端 → seed → worker + demo Agent）；`pnpm demo:seed`（走真实 HTTP，幂等；待决合并授权由 Agent 发起）；`pnpm demo:agent`；`pnpm demo:down`；Connector CLI 新增 `upload <projectId> <file>` 与 `serve`（收到 `evidence.request` 自动上传合成日志并回复 `evidence.submitted` + `artifactRefs`）
+- **Verification**：`scripts/console-smoke.mjs` 用真实 Chromium 走通登录→工作台→新建缺陷→证据请求→Agent 自动回复→挂载→浏览器直传（含 CORS 预检）→定性（根因+证据）→审批→工作台确认；0 控制台错误，12 张截图（关键 3 张入 `docs/assets/console/`）
+- **Tests**：前端纯逻辑单测 4 文件 / 11 条（format / transitions / router / sha256）；全量 **44 文件 / 238 条 / 0 skipped**，覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%；`pnpm check` 无 DB 110 passed / 128 skipped
+- **Docs**：`docs/development/console-demo-plan.md`（WBS/设计/验收/结果）、`docs/development/dogfood-notes.md`（首轮 9 条真实摩擦点，M7 输入）、README 一键演示与截图、testing-strategy Phase 2 基线、推进表 §4.6 完成
+- **Fixed during build**：单管理员演示的自审批死路（种子改为 Agent 发起审批；控制台对发起人禁用通过/拒绝并提示 `SELF_APPROVAL_FORBIDDEN`）；移动端缺陷表格隐藏次要列以保持可读；登录页内联代码不再折行
+- **Pending（需人类）**：P1-01 云端 CI 首次真实运行——沙箱无 GitHub 凭据/SSH key；在本机执行 `gh auth login && gh repo create relayforge --private --source . --push` 后 GitHub Actions 即可运行 `.github/workflows/ci.yml`
+
 ### Added — M6 DefectCase (Engineering Pack thin slice)
 
 - **M6-01 DefectCase**

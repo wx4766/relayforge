@@ -21,6 +21,7 @@
 | 测试加固（覆盖率门禁、防跳过、worker 进程级、并发强化） | ✅ 已完成并合入 `main` |
 | M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | ✅ 已完成并合入 `main` |
 | M6 Engineering Pack — DefectCase（状态机、证据协作、定性、根因分析、领域消息 Schema） | ✅ 已完成并合入 `main` |
+| Phase 2 最小控制台与演示（D-03：工作台 / DefectCase 详情与证据时间线 / 人工审批中心、`pnpm demo:up`、浏览器黄金路径） | ✅ 已完成（`docs/development/console-demo-plan.md`） |
 | M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
 
 ## 架构概览
@@ -72,6 +73,34 @@ pnpm dev:frontend
 后端在启动时强制要求 `AUTH_JWT_SECRET`（至少 32 个字符），缺失或过弱会立即失败退出。
 认证、授权与协作接口见 `packages/ack-api/openapi/openapi.yaml`（M6：124 条操作，含 Agent Registry、会话、频道/公告、消息/线程、Delivery/Inbox/回执、工作项、执行/租约、协作会话、工作流与决策、Artifact/Evidence、DefectCase）；登录 `POST /api/v1/auth/login` 获取访问令牌与刷新令牌；参考 Agent 连接器见 `examples/connector-cli/`。
 
+## 一键演示（Phase 2 · 最小控制台）
+
+```bash
+pnpm install
+# 起 Postgres + s3mock → 迁移 → 构建 → backend（同源托管控制台）→ seed → worker + Demo Agent
+pnpm demo:up
+```
+
+打开 <http://localhost:3000>，使用演示账号 `demo@relayforge.local` / `RelayForge-demo-2026` 登录。Ctrl+C 停止应用进程（数据容器保留，`pnpm demo:down` 停止）。
+
+**演示剧本（约 3 分钟）**
+
+1. 项目工作台查看示例 DefectCase、在线 Agent 与待决审批；
+2. 新建疑似缺陷 → 推进到「收集证据」；
+3. 在协作消息里发送证据请求（领域消息 `relayforge.engineering.defect.evidence.request`）→ Demo Agent 轮询收件箱后自动上传日志 Artifact 并回复 `evidence.submitted`（点「刷新消息」查看）；
+4. 挂载 Agent 上传的 Artifact，或直接上传本地证据（浏览器预签名直传 S3 + SHA-256 校验）；
+5. 推进到「调查中」→ 填写依据/根因并勾选证据 → 提交定性；
+6. 在「人工审批」通过/拒绝待决 Decision（发起人不能自审：`SELF_APPROVAL_FORBIDDEN`）；审计时间线还原全过程。
+
+| 工作台 | DefectCase 详情 | 人工审批中心 |
+|---|---|---|
+| ![工作台](docs/assets/console/workspace.png) | ![详情](docs/assets/console/defect-detail.png) | ![审批](docs/assets/console/approvals.png) |
+
+- 脚本：`pnpm demo:up`（全栈 + seed）、`pnpm demo:seed`（仅种子，可重复执行）、`pnpm demo:agent`（单独启动 Demo Agent）、`pnpm demo:down`。
+- 浏览器冒烟：`pnpm demo:smoke`（等价 `node scripts/console-smoke.mjs`；需先 `demo:up`，需要 Playwright/Chromium；走完黄金路径并断言 0 控制台错误，截图输出到 `.demo/screenshots/`）。
+- 远程 / NAS 部署要点：`pnpm build` 后运行 `node applications/relayforge-engineering/backend/dist/main.js`，设置 `DATABASE_URL`、`AUTH_JWT_SECRET`、`FRONTEND_DIST_DIR=applications/relayforge-engineering/frontend/dist`、`S3_ENDPOINT=http://<NAS-IP>:9000`（**必须是浏览器可达地址**，否则预签名上传/下载失败）；s3mock 重启即丢对象数据，仅用于演示，长期使用请换持久化 S3 兼容存储。详见 `docs/development/console-demo-plan.md`。
+- 仅启动前端开发服务器：`pnpm dev:frontend`（Vite 5173，代理 `/api` 到 3000）。
+
 ## 质量门禁
 
 ```bash
@@ -95,8 +124,8 @@ docs/        产品、架构、ADR、规格、开发规范与路线图
 packages/    ACK 通用内核包（core / api / sdk / adapters）
 applications/relayforge-engineering/  RelayForge Engineering Pack（backend / frontend / domain / integrations）
 tests/       unit / integration / contract / e2e / reliability / eval
-scripts/     门禁脚本（架构检查、密钥扫描、迁移测试）
-examples/    示例（后续里程碑补充）
+scripts/     门禁脚本（架构检查、密钥扫描、迁移测试）+ 演示与冒烟（demo-up / demo-seed / demo-agent / console-smoke）
+examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 ```
 
 ## 文档索引
@@ -127,6 +156,8 @@ examples/    示例（后续里程碑补充）
 - M5 评审记录：`docs/development/m5-review.md`
 - M6 实施记录：`docs/development/m6-implementation-record.md`
 - M6 评审记录：`docs/development/m6-review.md`
+- Phase 2 控制台与演示计划：`docs/development/console-demo-plan.md`
+- Dogfood 记录：`docs/development/dogfood-notes.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献
