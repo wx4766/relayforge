@@ -174,6 +174,8 @@ async function main() {
       'session_participants',
       'workflow_instances',
       'decisions',
+      'defect_cases',
+      'defect_case_evidence',
     ];
     for (const table of expectedTables) {
       const exists = await query(client, `select to_regclass('public.${table}') as name`);
@@ -187,9 +189,12 @@ async function main() {
         (select count(*)::int from roles) as roles,
         (select count(*)::int from role_permissions) as role_permissions`,
     );
-    assert(seedCounts[0]?.permissions === 39, '39 permissions seeded');
+    assert(
+      seedCounts[0]?.permissions === 43,
+      '43 permissions seeded (39 ACK + 4 Engineering Pack)',
+    );
     assert(seedCounts[0]?.roles === 5, '5 system roles seeded');
-    assert(seedCounts[0]?.role_permissions === 78, '78 role-permission grants seeded');
+    assert(seedCounts[0]?.role_permissions === 87, '87 role-permission grants seeded');
 
     const immutability = await query(
       client,
@@ -237,6 +242,10 @@ async function main() {
     assert(
       names.includes('20261226050000_m5_evidence'),
       'migration 20261226050000_m5_evidence recorded as applied',
+    );
+    assert(
+      names.includes('20261227060000_m6_defect_case_domain'),
+      'migration 20261227060000_m6_defect_case_domain recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

@@ -47,6 +47,8 @@ export interface TenantFixture {
   decisionId: string;
   /** M5 fixture: an AVAILABLE artifact owned by the tenant admin. */
   artifactId: string;
+  /** M6 fixture: a SUSPECTED defect case owned by the tenant admin (linked work item). */
+  defectCaseId: string;
 }
 
 export interface TwoTenantFixture {
@@ -314,6 +316,17 @@ export async function seedTenantFixture(
     },
   });
 
+  const defectCaseResponse = await api(app)
+    .post(`/api/v1/projects/${projectId}/defect-cases`)
+    .set(bearer(adminLogin.accessToken))
+    .send({ title: 'Fixture Defect Case', severity: 'MEDIUM' });
+  if (defectCaseResponse.status !== 201) {
+    throw new Error(
+      `seed defect case failed: ${defectCaseResponse.status} ${JSON.stringify(defectCaseResponse.body)}`,
+    );
+  }
+  const defectCaseId = defectCaseResponse.body.id as string;
+
   return {
     organizationId,
     admin: {
@@ -358,6 +371,7 @@ export async function seedTenantFixture(
     workflowInstanceId,
     decisionId,
     artifactId,
+    defectCaseId,
   };
 }
 

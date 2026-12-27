@@ -8,7 +8,8 @@ info:
     and audit queries. M2 adds Agent Registry (M2-01), conversations (M2-02), channels/channel announcements
     (M2-03), append-only messages/threads (M2-04), reliable delivery (M3 outbox/delivery/inbox) and
     durable work (M4 work items, executions/leases, collaboration sessions, workflows and decisions) and
-    evidence artifacts with presigned object storage access (M5).
+    evidence artifacts with presigned object storage access (M5) and RelayForge Engineering Pack
+    defect-case collaboration (M6).
     All errors use the unified envelope; cross-tenant identifiers are reported as 404.
 servers:
   - url: /api/v1
@@ -53,6 +54,8 @@ tags:
     description: First-class decision requests, approvals, rejections and expiry
   - name: artifacts
     description: Artifact metadata, presigned uploads/downloads, versioning and provenance
+  - name: defects
+    description: RelayForge Engineering Pack defect cases, evidence collaboration and classification
 paths:
   /health:
     get:
@@ -5897,6 +5900,405 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /projects/{projectId}/defect-cases:
+    post:
+      operationId: createDefectCase
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.create
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - work_item.created
+        - relayforge.engineering.defect.case_created
+      summary: Create a suspected defect case linked to a work item
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDefectCaseRequest'
+      responses:
+        '201':
+          description: Suspected defect case created with linked work item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      operationId: listDefectCases
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List defect cases in the project
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - SUSPECTED
+              - EVIDENCE_COLLECTION
+              - INVESTIGATING
+              - NEED_MORE_EVIDENCE
+              - CONFIRMED
+              - NOT_A_DEFECT
+              - DUPLICATE
+        - name: severity
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LOW
+              - MEDIUM
+              - HIGH
+              - CRITICAL
+      responses:
+        '200':
+          description: Defect case list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DefectCase'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/defect-cases/{defectCaseId}:
+    get:
+      operationId: getDefectCase
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read a defect case with its evidence set and classification
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DefectCaseId'
+      responses:
+        '200':
+          description: Defect case detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateDefectCase
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.defect.case_updated
+      summary: Update defect case descriptive fields
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DefectCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDefectCaseRequest'
+      responses:
+        '200':
+          description: Defect case updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/defect-cases/{defectCaseId}/status:
+    post:
+      operationId: transitionDefectCase
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.defect.status_changed
+      summary: Transition a defect case along the M6 investigation state machine
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DefectCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitionDefectCaseRequest'
+      responses:
+        '200':
+          description: Defect case status transitioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Transition not allowed from the current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/defect-cases/{defectCaseId}/evidence:
+    post:
+      operationId: addDefectCaseEvidence
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.defect.evidence_added
+      summary: Attach available, readable artifacts to the defect case evidence set
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DefectCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddDefectEvidenceRequest'
+      responses:
+        '200':
+          description: Evidence attached (duplicates are ignored)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/defect-cases/{defectCaseId}/classify:
+    post:
+      operationId: classifyDefectCase
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.defect.classify
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.defect.classified
+      summary: Record a classification verdict with rationale and evidence references
+      tags:
+        - defects
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/DefectCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassifyDefectCaseRequest'
+      responses:
+        '200':
+          description: Defect case classified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefectCaseDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Defect case cannot be classified from the current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -5904,6 +6306,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    DefectCaseId:
+      name: defectCaseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ArtifactId:
       name: artifactId
       in: path
@@ -8599,3 +9008,322 @@ components:
         - contentType
         - sizeBytes
         - sha256
+    DefectCase:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        severity:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - SUSPECTED
+            - EVIDENCE_COLLECTION
+            - INVESTIGATING
+            - NEED_MORE_EVIDENCE
+            - CONFIRMED
+            - NOT_A_DEFECT
+            - DUPLICATE
+        workItemId:
+          type: string
+          format: uuid
+          nullable: true
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        classification:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            verdict:
+              type: string
+            rationale:
+              type: string
+            evidenceArtifactIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+            classifiedByPrincipalId:
+              type: string
+              format: uuid
+              nullable: true
+            classifiedAt:
+              type: string
+              format: date-time
+              nullable: true
+          required:
+            - verdict
+            - rationale
+            - evidenceArtifactIds
+            - classifiedByPrincipalId
+            - classifiedAt
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - title
+        - description
+        - severity
+        - status
+        - workItemId
+        - createdByPrincipalId
+        - classification
+        - createdAt
+        - updatedAt
+    DefectCaseEvidenceItem:
+      type: object
+      additionalProperties: false
+      properties:
+        artifactId:
+          type: string
+          format: uuid
+        note:
+          type: string
+          nullable: true
+        submittedByPrincipalId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        artifact:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            artifactType:
+              type: string
+            contentType:
+              type: string
+            sizeBytes:
+              type: integer
+            sha256:
+              type: string
+            status:
+              type: string
+          required:
+            - id
+            - name
+            - artifactType
+            - contentType
+            - sizeBytes
+            - sha256
+            - status
+      required:
+        - artifactId
+        - note
+        - submittedByPrincipalId
+        - createdAt
+        - artifact
+    DefectCaseDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        severity:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - SUSPECTED
+            - EVIDENCE_COLLECTION
+            - INVESTIGATING
+            - NEED_MORE_EVIDENCE
+            - CONFIRMED
+            - NOT_A_DEFECT
+            - DUPLICATE
+        workItemId:
+          type: string
+          format: uuid
+          nullable: true
+        createdByPrincipalId:
+          type: string
+          format: uuid
+        classification:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            verdict:
+              type: string
+            rationale:
+              type: string
+            evidenceArtifactIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+            classifiedByPrincipalId:
+              type: string
+              format: uuid
+              nullable: true
+            classifiedAt:
+              type: string
+              format: date-time
+              nullable: true
+          required:
+            - verdict
+            - rationale
+            - evidenceArtifactIds
+            - classifiedByPrincipalId
+            - classifiedAt
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/DefectCaseEvidenceItem'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - title
+        - description
+        - severity
+        - status
+        - workItemId
+        - createdByPrincipalId
+        - classification
+        - evidence
+        - createdAt
+        - updatedAt
+    CreateDefectCaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        severity:
+          type: string
+          enum:
+            - LOW
+            - MEDIUM
+            - HIGH
+            - CRITICAL
+      required:
+        - title
+    UpdateDefectCaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        severity:
+          type: string
+          enum:
+            - LOW
+            - MEDIUM
+            - HIGH
+            - CRITICAL
+      required: []
+    TransitionDefectCaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - SUSPECTED
+            - EVIDENCE_COLLECTION
+            - INVESTIGATING
+            - NEED_MORE_EVIDENCE
+            - CONFIRMED
+            - NOT_A_DEFECT
+            - DUPLICATE
+        note:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+        - status
+    AddDefectEvidenceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        artifactIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
+        note:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+        - artifactIds
+    ClassifyDefectCaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        verdict:
+          type: string
+          enum:
+            - CONFIRMED
+            - NOT_A_DEFECT
+            - DUPLICATE
+            - NEED_MORE_EVIDENCE
+        rationale:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        evidenceArtifactIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+      required:
+        - verdict
+        - rationale

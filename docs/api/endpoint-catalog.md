@@ -169,6 +169,18 @@
 | POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/approve` | `approveDecision` | human | no | `ack.decision.decide` | project | none | `decision.approved`, `workflow.completed` |
 | POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/reject` | `rejectDecision` | human | no | `ack.decision.decide` | project | none | `decision.rejected`, `workflow.failed` |
 
+### defects
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/defect-cases` | `listDefectCases` | any | yes | `relayforge.engineering.defect.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/defect-cases` | `createDefectCase` | any | yes | `relayforge.engineering.defect.create` | project | idempotency-key | `work_item.created`, `relayforge.engineering.defect.case_created` |
+| GET | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}` | `getDefectCase` | any | yes | `relayforge.engineering.defect.read` | project | read-only | — |
+| PATCH | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}` | `updateDefectCase` | any | yes | `relayforge.engineering.defect.manage` | project | none | `relayforge.engineering.defect.case_updated` |
+| POST | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}/classify` | `classifyDefectCase` | any | yes | `relayforge.engineering.defect.classify` | project | none | `relayforge.engineering.defect.classified` |
+| POST | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}/evidence` | `addDefectCaseEvidence` | any | yes | `relayforge.engineering.defect.manage` | project | none | `relayforge.engineering.defect.evidence_added` |
+| POST | `/api/v1/projects/{projectId}/defect-cases/{defectCaseId}/status` | `transitionDefectCase` | any | yes | `relayforge.engineering.defect.manage` | project | none | `relayforge.engineering.defect.status_changed` |
+
 ### 执行与租约
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -227,4 +239,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |
 
-> 共 117 个操作。
+> 共 124 个操作。

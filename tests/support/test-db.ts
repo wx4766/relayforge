@@ -22,6 +22,8 @@ const MUTABLE_TABLES = [
   'audience_snapshot_members',
   'audience_snapshots',
   'artifacts',
+  'defect_case_evidence',
+  'defect_cases',
   'message_artifacts',
   'messages',
   'threads',

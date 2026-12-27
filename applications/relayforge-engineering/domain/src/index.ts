@@ -23,3 +23,5 @@ export const ENGINEERING_DECISION_TYPES = [
   'relayforge.engineering.merge-authorization',
   'relayforge.engineering.production-change-approval',
 ] as const;
+
+export * from './defect';
