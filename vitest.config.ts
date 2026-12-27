@@ -56,10 +56,10 @@ export default defineConfig({
         '**/src/worker.ts',
         'tests/**',
       ],
-      // Baseline recorded by test-hardening on a migrated TEST_DATABASE_URL
-      // (full 33 files / 182 tests): lines 92.2%, statements 90.9%,
-      // functions 96.9%, branches 80.6%. Thresholds sit just below baseline so
-      // regressions fail while normal churn stays green.
+      // Baseline recorded on a migrated TEST_DATABASE_URL (M5: 36 files / 203
+      // tests): lines 92.15%, statements 90.76%, functions 96.81%, branches
+      // 80.33%; artifacts module lines 90.4%, statements 87.3%, functions 95.6%,
+      // branches 76.0%. Thresholds sit just below baseline so regressions fail.
       thresholds: {
         lines: 90,
         statements: 89,
@@ -89,6 +89,12 @@ export default defineConfig({
           statements: 81,
           functions: 91,
           branches: 69,
+        },
+        'applications/*/backend/src/artifacts/**': {
+          lines: 89,
+          statements: 86,
+          functions: 94,
+          branches: 74,
         },
       },
     },

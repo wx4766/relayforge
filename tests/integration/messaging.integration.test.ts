@@ -1,7 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
+import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
+import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {
@@ -17,6 +20,7 @@ describe.skipIf(!testDatabaseUrl)('M2-04 Messages and threads', () => {
   let prisma: TestDatabase;
   let tenants: TwoTenantFixture;
   let tenant: TenantFixture;
+  let storage: InMemoryObjectStorage;
 
   const projectsPath = () => '/api/v1/projects';
   const conversationsPath = (projectId: string = tenant.projectId) =>
@@ -28,8 +32,34 @@ describe.skipIf(!testDatabaseUrl)('M2-04 Messages and threads', () => {
 
   const state: Record<string, string> = {};
 
+  async function createAvailableArtifact(name: string): Promise<string> {
+    const bytes = Buffer.from(`evidence:${name}`, 'utf8');
+    const created = await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/artifacts`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        name,
+        contentType: 'text/plain',
+        sizeBytes: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      })
+      .expect(201);
+    const artifactId = created.body.artifact.id as string;
+    storage.putObject(
+      ArtifactsService.storageKeyFor(tenant.projectId, artifactId),
+      bytes,
+      'text/plain',
+    );
+    await api(app)
+      .post(`${projectsPath()}/${tenant.projectId}/artifacts/${artifactId}/finalize`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    return artifactId;
+  }
+
   beforeAll(async () => {
     app = await createTestApp();
+    storage = app.get(OBJECT_STORAGE) as InMemoryObjectStorage;
     prisma = createTestPrisma();
     await resetDatabase(prisma);
     const a = await seedTenantFixture(app, prisma, 'a');
@@ -89,8 +119,8 @@ describe.skipIf(!testDatabaseUrl)('M2-04 Messages and threads', () => {
       ]),
     );
 
-    const artifactA = randomUUID();
-    const artifactB = randomUUID();
+    const artifactA = await createAvailableArtifact('evidence-a.txt');
+    const artifactB = await createAvailableArtifact('evidence-b.txt');
     const correlationId = randomUUID();
     const causationId = randomUUID();
     const full = await sendMessage(

@@ -84,3 +84,15 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
   - 仅新增表/枚举/索引/外键，不修改既有表、不删列、不回填数据。
 - 不引入破坏性变更；`pnpm test:migration` 校验 35 张表、36/5/72 种子、`messages_immutable` 触发器、五条迁移记录与幂等重跑。
 - 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。
+
+## M5 基线
+
+- `20261226050000_m5_evidence`（additive only，forward-fix 回滚；权限模型扩展待人类批准后随合并生效）：
+  - 新增枚举：`ArtifactStatus`（`PENDING_UPLOAD`、`AVAILABLE`、`REJECTED`、`DELETED`）。
+  - 新增表 `artifacts`（项目级，`project_id NOT NULL`）：元数据、`sha256`、`size_bytes`、`version`、`supersedes_artifact_id`、`storage_key`（唯一，服务端生成）、`source_principal_id`、`work_item_id`、`execution_id`、`retention_until`、`available_at`、`deleted_at`。
+  - 外键：`project_id → projects`（CASCADE）、`source_principal_id → principals`（RESTRICT）、`supersedes_artifact_id → artifacts`（SET NULL）；并将 `message_artifacts.artifact_id → artifacts(id)` 由逻辑引用升级为真实外键（RESTRICT）。升级前无存量数据（M5 前该列为逻辑 UUID）；若存在引用，迁移会因外键校验失败而整体回滚，需先清理/回填孤儿引用（本仓库无生产数据）。
+  - 索引：`(project_id, created_at)`、`(project_id, status)`、`(project_id, work_item_id)`、`(project_id, execution_id)`；`storage_key` 唯一。
+  - 幂等种子：3 项新权限、6 条新角色权限（`ON CONFLICT DO NOTHING`），累计 39 权限 / 5 角色 / 78 条角色权限映射（权限扩展待人类批准后随合并生效）。
+  - 不删除列、不修改既有列、不回填数据；唯一结构变更是对 `message_artifacts` 增加外键（additive constraint）。
+- 不引入破坏性变更；`pnpm test:migration` 校验 36 张表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、六条迁移记录与幂等重跑。
+- 回滚策略：forward-fix 新迁移（如需撤回外键，新增迁移 `DROP CONSTRAINT`）；本迁移无 DROP/类型收窄/数据回填。

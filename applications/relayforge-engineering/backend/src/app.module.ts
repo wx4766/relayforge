@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AclModule } from './acl/acl.module';
 import { AgentsModule } from './agents/agents.module';
+import { ArtifactsModule } from './artifacts/artifacts.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ChannelsModule } from './channels/channels.module';
@@ -34,6 +35,7 @@ import { WorkModule } from './work/work.module';
     MessagingModule,
     DeliveryModule,
     WorkModule,
+    ArtifactsModule,
   ],
 })
 export class AppModule {}

@@ -119,10 +119,22 @@
 
 | 项 | 位置 | 门禁与实测 |
 |---|---|---|
-| 覆盖率 | `vitest.config.ts`（`@vitest/coverage-v8`），范围：`packages/*/src` 与 `applications/*/{backend,domain,integrations}/src`；排除测试、`dist`、`main.ts`、`worker.ts` | 全量基线（带 DB，33 文件 / 182 条）：lines **92.32%**（2357/2553）、statements **91.04%**（2441/2681）、functions **97.04%**（592/610）、branches **80.73%**（1362/1687）；阈值 lines 90 / statements 89 / functions 95 / branches 78，另有 `ack-core`、`work`、`policy`、`messaging`、`delivery` 目录阈值 |
+| 覆盖率 | `vitest.config.ts`（`@vitest/coverage-v8`），范围：`packages/*/src` 与 `applications/*/{backend,domain,integrations}/src`；排除测试、`dist`、`main.ts`、`worker.ts` | 全量基线（带 DB，33 文件 / 182 条）：lines **92.32%**（2357/2553）、statements **91.04%**（2441/2681）、functions **97.04%**（592/610）、branches **80.73%**（1362/1687）；阈值 lines 90 / statements 89 / functions 95 / branches 78，另有 `ack-core`、`work`、`policy`、`messaging`、`delivery`、`artifacts`（M5 新增）目录阈值 |
 | 防跳过 | `scripts/check-test-results.mjs` + `pnpm test:ci` | 读取 `test-results/results.json`；存在 skipped 或 failed 即失败；本地部分运行需 `ALLOW_SKIPPED_TESTS=1`（仅警告） |
 | 并发强化 | 5 个集成测试文件 | refresh 轮换 10 并发；频道订阅 12 并发；`Idempotency-Key` 12 并发；租约启动 10 并发；工作项状态转换 10 并发；决策审批 10 并发 |
 | Worker 进程级 | `tests/integration/worker-process.integration.test.ts` | 真实 `node dist/worker.js` 子进程；发现并修复 `dev`/`worker` 脚本用 `tsx` 无法解析 Nest DI 的缺陷 |
 | CI 调整 | `.github/workflows/ci.yml` | `quality` job 增加 PostgreSQL service，先迁移再跑 `pnpm test:ci`（全量 + 覆盖率阈值 + 防跳过）；`migration` job 专注 `pnpm test:migration`；`authorization` job 保留集成与跨租户安全专项 |
 
 > 截至测试加固：带 `TEST_DATABASE_URL` 的全量测试为 **33 个文件 / 182 条**；`pnpm check` 无数据库时为 **76 passed / 106 skipped**（16 文件通过、17 文件跳过）。
+
+## M5 测试基线明细
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| Artifact 集成（7） | `tests/integration/artifacts.integration.test.ts` | 上传票据（服务端生成 key、不暴露 storageKey、拒绝调用者指定 key/来源、TTL 900s、元数据校验）；Finalize（对象缺失保持 PENDING、非上传者 403 `ARTIFACT_OWNER_REQUIRED`、成功后 AVAILABLE、幂等不重复审计）；下载 URL（300s、仅 AVAILABLE、每次签发审计）；大小/哈希不符 → REJECTED + 删除对象 + 终态 409；资源 ACL（ALLOW/DENY 读取、列表与下载、ACL 资源需同项目）；Provenance（execution 派生工作项、外来工作项 404、不一致 400、supersedes 递增版本、retention 过去 400）；软删除与保留窗口（幂等 204、对象删除、已删 404/列表隐藏）；消息 `artifactRefs` 校验（仅 AVAILABLE 同项目 ACL 可读；失败无消息/Outbox 副作用） |
+| M5 契约（1） | `tests/contract/m5-api.contract.test.ts` | 6 个 Artifact 操作真实响应（201 上传票据、200 元数据/列表/Finalize/下载票据、204 删除、409 错误信封）对照 OpenAPI |
+| M5 单元（13） | `tests/unit/m5-components.test.ts` | 39 权限/78 映射与 M5 权限、非人类专属、ACL 可控边界；Artifact 元数据正则（名称控制字符/类型/MIME/SHA-256/大小）；对象存储配置与驱动选择；`InMemoryObjectStorage` 存取/摘要/删除；`S3ObjectStorage` 预签名（`X-Amz-SignedHeaders=content-type;host`、无 `x-amz-checksum-crc32`）、下载 disposition 与 UTF-8 文件名、流式 SHA-256/缺失对象/删除命令、自动建桶一次 |
+| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 117 条（4 公开 + 113 受保护，102 条 `crossTenant`）；快照新增 `artifacts` 表；夹具新增 AVAILABLE Artifact（`tenant.artifactId`） |
+| 迁移门禁 | `scripts/migration-test.mjs` | 36 张表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、6 条迁移记录、幂等重跑 |
+
+> 截至 M5 交付：带 `TEST_DATABASE_URL` 的全量测试为 **36 个文件 / 203 条**（0 skipped）；覆盖率 lines 92.26%（2551/2765）、statements 90.86%（2647/2913）、functions 96.96%（640/660）、branches 80.49%（1490/1851）；新增 `artifacts/**` 目录阈值 lines 89 / statements 86 / functions 94 / branches 74；`pnpm check` 无数据库时 **89 passed / 114 skipped**；OpenAPI 117 操作 / 85 path / 88 Schema；授权清单 117 路由（4 公开 / 113 受保护 / 102 跨租户）。

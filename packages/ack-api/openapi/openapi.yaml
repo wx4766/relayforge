@@ -7,7 +7,8 @@ info:
     identity & authentication (ADR-0007), organization/project/team, membership, RBAC + resource ACL (ADR-0008)
     and audit queries. M2 adds Agent Registry (M2-01), conversations (M2-02), channels/channel announcements
     (M2-03), append-only messages/threads (M2-04), reliable delivery (M3 outbox/delivery/inbox) and
-    durable work (M4 work items, executions/leases, collaboration sessions, workflows and decisions).
+    durable work (M4 work items, executions/leases, collaboration sessions, workflows and decisions) and
+    evidence artifacts with presigned object storage access (M5).
     All errors use the unified envelope; cross-tenant identifiers are reported as 404.
 servers:
   - url: /api/v1
@@ -50,6 +51,8 @@ tags:
     description: Persisted workflow instances with controlled steps
   - name: decisions
     description: First-class decision requests, approvals, rejections and expiry
+  - name: artifacts
+    description: Artifact metadata, presigned uploads/downloads, versioning and provenance
 paths:
   /health:
     get:
@@ -5555,6 +5558,339 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /projects/{projectId}/artifacts:
+    post:
+      operationId: createArtifact
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.create
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - artifact.upload_requested
+      summary: Create an artifact upload request and return a short-lived upload URL
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArtifactRequest'
+      responses:
+        '201':
+          description: Artifact pending upload with a presigned upload ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactUploadTicket'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership or ACL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      operationId: listArtifacts
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List artifact metadata in the project (ACL-filtered, deleted excluded)
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          required: false
+          description: Filter by artifact status (deleted artifacts are never listed)
+          schema:
+            type: string
+            enum:
+              - PENDING_UPLOAD
+              - AVAILABLE
+              - REJECTED
+        - name: artifactType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: workItemId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: executionId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Artifact metadata list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Artifact'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership or ACL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/artifacts/{artifactId}:
+    get:
+      operationId: getArtifact
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read artifact metadata (deleted artifacts appear as not found)
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ArtifactId'
+      responses:
+        '200':
+          description: Artifact metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Artifact'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership or ACL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteArtifact
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.manage
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - artifact.deleted
+      summary: Soft-delete an artifact (refused while under retention)
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ArtifactId'
+      responses:
+        '204':
+          description: Artifact deleted
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership or ACL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict (for example a retention window)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/artifacts/{artifactId}/finalize:
+    post:
+      operationId: finalizeArtifact
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.create
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - artifact.available
+        - artifact.finalize_rejected
+      summary: Verify uploaded object size and SHA-256, then mark the artifact available
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ArtifactId'
+      responses:
+        '200':
+          description: Artifact available (idempotent when already available)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Artifact'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or uploader boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Upload object missing or metadata hash/size mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/artifacts/{artifactId}/download-url:
+    post:
+      operationId: createArtifactDownloadUrl
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.read
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - artifact.download_url_issued
+      summary: Issue a short-lived download URL for an available artifact
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ArtifactId'
+      responses:
+        '200':
+          description: Short-lived download ticket
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactDownloadTicket'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership or ACL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Artifact is not available for download
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -5562,6 +5898,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    ArtifactId:
+      name: artifactId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     WorkItemId:
       name: workItemId
       in: path
@@ -8087,3 +8430,166 @@ components:
           minLength: 1
           maxLength: 2000
       required: []
+    Artifact:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        artifactType:
+          type: string
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+        sha256:
+          type: string
+        version:
+          type: integer
+        supersedesArtifactId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum:
+            - PENDING_UPLOAD
+            - AVAILABLE
+            - REJECTED
+            - DELETED
+        sourcePrincipalId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+          nullable: true
+        executionId:
+          type: string
+          format: uuid
+          nullable: true
+        retentionUntil:
+          type: string
+          format: date-time
+          nullable: true
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - projectId
+        - name
+        - artifactType
+        - contentType
+        - sizeBytes
+        - sha256
+        - version
+        - supersedesArtifactId
+        - status
+        - sourcePrincipalId
+        - workItemId
+        - executionId
+        - retentionUntil
+        - availableAt
+        - createdAt
+        - updatedAt
+    ArtifactUploadTicket:
+      type: object
+      additionalProperties: false
+      properties:
+        artifact:
+          $ref: '#/components/schemas/Artifact'
+        upload:
+          type: object
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+            method:
+              type: string
+              enum:
+                - PUT
+            headers:
+              type: object
+              additionalProperties:
+                type: string
+            expiresAt:
+              type: string
+              format: date-time
+          required:
+            - url
+            - method
+            - headers
+            - expiresAt
+      required:
+        - artifact
+        - upload
+    ArtifactDownloadTicket:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+          enum:
+            - GET
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - url
+        - method
+        - expiresAt
+    CreateArtifactRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        artifactType:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,99}$'
+        contentType:
+          type: string
+          minLength: 3
+          maxLength: 127
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 104857600
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        supersedesArtifactId:
+          type: string
+          format: uuid
+        workItemId:
+          type: string
+          format: uuid
+        executionId:
+          type: string
+          format: uuid
+        retentionUntil:
+          type: string
+          format: date-time
+      required:
+        - name
+        - contentType
+        - sizeBytes
+        - sha256

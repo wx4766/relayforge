@@ -443,7 +443,7 @@ describe.skipIf(!testDatabaseUrl)('M2 API responses validate against the OpenAPI
       .send({
         intent: 'REQUEST',
         payload: { text: 'Contract conversation message' },
-        artifactRefs: [randomUUID()],
+        artifactRefs: [tenant.artifactId],
       });
     expectContract(
       'POST',

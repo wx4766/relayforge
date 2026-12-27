@@ -9,6 +9,7 @@ import {
 import { ERROR_CODES } from '@relayforge/ack-api';
 import type {
   AgentRegistration,
+  Artifact,
   Channel,
   ChannelMember,
   CollaborationSession,
@@ -685,6 +686,37 @@ export class PolicyService {
       });
     }
     return { scope, workflowInstance };
+  }
+
+  /**
+   * Artifact metadata access (M5-01): project-scoped, with resource ACL
+   * narrowing on `ack.artifact.read`. Deleted artifacts remain resolvable so
+   * callers can apply their own not-found semantics.
+   */
+  async requireArtifact(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    artifactId: string,
+    permission: string,
+    ctx: RequestContext,
+  ): Promise<{ scope: ProjectScope; artifact: Artifact }> {
+    const scope = await this.requireProject(actor, projectId, permission, ctx, {
+      resource: { type: 'artifact', id: artifactId },
+    });
+    const artifact = await this.prisma.artifact.findFirst({
+      where: { id: artifactId, projectId: scope.project.id },
+    });
+    if (!artifact) {
+      return await this.resourceNotFound(actor, {
+        organizationId: scope.organization.id,
+        projectId: scope.project.id,
+        resourceType: 'artifact',
+        resourceId: artifactId,
+        permission,
+        requestId: ctx.requestId,
+      });
+    }
+    return { scope, artifact };
   }
 
   /**

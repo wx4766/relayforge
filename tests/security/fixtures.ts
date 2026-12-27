@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
 import { bootstrapInitialAdmin } from '../../applications/relayforge-engineering/backend/src/bootstrap/bootstrap';
 import type { TestDatabase } from '../support/test-db';
 import { api, bearer, loginHuman, TEST_PASSWORD } from '../support/http';
@@ -44,6 +45,8 @@ export interface TenantFixture {
   executionId: string;
   workflowInstanceId: string;
   decisionId: string;
+  /** M5 fixture: an AVAILABLE artifact owned by the tenant admin. */
+  artifactId: string;
 }
 
 export interface TwoTenantFixture {
@@ -293,6 +296,24 @@ export async function seedTenantFixture(
   }
   const executionId = execution.body.id as string;
 
+  const artifactId = randomUUID();
+  await prisma.artifact.create({
+    data: {
+      id: artifactId,
+      projectId,
+      name: 'Fixture evidence log',
+      artifactType: 'file',
+      contentType: 'text/plain',
+      sizeBytes: 16,
+      sha256: createHash('sha256').update('fixture artifact').digest('hex'),
+      version: 1,
+      storageKey: `projects/${projectId}/artifacts/${artifactId}`,
+      sourcePrincipalId: adminLogin.principalId,
+      status: 'AVAILABLE',
+      availableAt: new Date(),
+    },
+  });
+
   return {
     organizationId,
     admin: {
@@ -336,6 +357,7 @@ export async function seedTenantFixture(
     executionId,
     workflowInstanceId,
     decisionId,
+    artifactId,
   };
 }
 

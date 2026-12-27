@@ -4,6 +4,30 @@
 
 ## [Unreleased]
 
+### Added — M5 Evidence (thin slice)
+
+- **M5-01 Artifact Metadata**
+  - 迁移 `20261226050000_m5_evidence`：`artifacts` 表 + `ArtifactStatus` 枚举 + `message_artifacts.artifact_id` 外键；39 权限 / 5 角色 / 78 角色映射种子
+  - 元数据：名称、类型、MIME、大小、SHA-256、版本（`supersedesArtifactId` 递增）、Provenance（来源主体、工作项/执行关联，执行自动派生工作项）、保留窗口、软删除
+  - 权限 `ack.artifact.read` / `ack.artifact.create` / `ack.artifact.manage`（均非人类专属）；拒绝码 `ARTIFACT_OWNER_REQUIRED`；5 个审计动作；资源 ACL 新增 `artifact` 类型（`ack.artifact.read` 可控）
+  - 6 个 OpenAPI 操作（117 操作 / 85 path / 88 Schema）：创建上传请求、列表、元数据、Finalize、下载 URL、删除
+- **M5-02 Object Storage Adapter**
+  - `ObjectStorage` 接口 + `S3ObjectStorage`（AWS SDK v3：预签名 PUT/GET、HEAD、流式 SHA-256、删除、Content-Type 签入签名头、禁用预签名请求体校验和、`S3_AUTO_CREATE_BUCKET` 首次自动建桶）+ `InMemoryObjectStorage`
+  - Finalize 服务端先 HEAD 再流式校验大小与 SHA-256；不一致 → `REJECTED` + 删除对象 + 审计；对象缺失 409 保持 `PENDING_UPLOAD`；幂等 finalize
+  - 下载 URL 300s、附件 disposition（UTF-8 `filename*`）、每次签发审计；删除需 `ack.artifact.manage`，保留窗口内 409，对象尽力删除
+  - 消息 `artifactRefs` 接入真实 Artifact（同事务校验存在/同项目/`AVAILABLE`/发送者 ACL 可读），失败 400 无副作用
+  - 本地编排：MinIO 社区镜像不可从 Docker Hub 拉取，`docker-compose.yml` 本地对象存储改用 `adobe/s3mock`（端口 9000→9090），`pnpm db:up` 同步
+  - 测试：36 文件 203 条（M5 新增集成 7 / 契约 1 / 单元 13）；覆盖率 lines 92.26%、statements 90.86%、functions 96.96%、branches 80.49%（新增 `artifacts/**` 阈值）；迁移门禁 36 表/39/5/78/6 条 + 外键
+  - 文档：`docs/development/m5-implementation-record.md`、`m5-review.md`、权限目录/迁移策略/测试策略/推进表/README
+
+### Fixed — M5 review
+
+- 预签名上传 URL 使用 `signableHeaders: content-type`，PUT 必须携带声明 MIME（原先仅 `host` 被签名）
+- S3Client `requestChecksumCalculation`/`responseChecksumValidation` 设为 `WHEN_REQUIRED`，避免 `x-amz-checksum-crc32` 写入预签名 URL 导致真实上传校验失败
+- Finalize 先 HEAD 校验大小上限再流式摘要，拒绝超大对象前不读取内容
+- 本地首上传自动建桶（`S3_AUTO_CREATE_BUCKET`）；文件名模式改为 `[^\p{Cc}]` Unicode 类别（ESLint `no-control-regex` 且覆盖 C1 控制字符）
+- Finalize 失败审计记录实际调用者而非来源主体
+
 ### Added — M1 ACK Foundation
 
 - **M1-01 Principal 与认证（ADR-0007）**

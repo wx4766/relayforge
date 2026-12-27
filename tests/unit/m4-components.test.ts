@@ -14,10 +14,10 @@ import {
 } from '../../applications/relayforge-engineering/backend/src/work/validation';
 
 describe('M4 permission baseline in @relayforge/ack-core', () => {
-  it('exposes 36 permissions and 72 role grants with M4 project mappings', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(36);
+  it('exposes 39 permissions and 78 role grants with M4/M5 project mappings', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(39);
     const grants = SYSTEM_ROLE_DEFINITIONS.reduce((sum, role) => sum + role.permissions.length, 0);
-    expect(grants).toBe(72);
+    expect(grants).toBe(78);
     const role = (key: string) =>
       SYSTEM_ROLE_DEFINITIONS.find((entry) => entry.key === key)?.permissions ?? [];
     const admin = role(SYSTEM_ROLES.PROJECT_ADMIN);

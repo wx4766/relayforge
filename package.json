@@ -35,7 +35,7 @@
     "dev:worker": "pnpm --filter @relayforge/engineering-backend run worker",
     "bootstrap:admin": "pnpm --filter @relayforge/engineering-backend run bootstrap",
     "dev:frontend": "pnpm --filter @relayforge/engineering-frontend run dev",
-    "db:up": "docker compose up -d postgres minio",
+    "db:up": "docker compose up -d postgres s3mock",
     "db:down": "docker compose down"
   },
   "devDependencies": {
