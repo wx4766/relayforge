@@ -87,7 +87,7 @@
 | M2 | 新增 9 项权限（`ack.agent.*`、`ack.conversation.*`、`ack.channel.*`、`ack.message.*`），映射增至 46 条；`ack.agent.manage`、`ack.channel.manage` 加入人类专属；新增 6 个拒绝码与 20 个审计动作 | M2 交付合并（`7f66333`、`8d7074e` → `main` `2dab08d`），详见 `docs/development/m2-implementation-record.md` |
 | M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | 已获批准并合入 `main`（`f835c8d`），详见 `docs/development/m4-implementation-record.md` |
 | M5 | 新增 3 项权限（`ack.artifact.read/create/manage`），映射增至 78 条；均非人类专属；新增拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作；资源 ACL 新增类型 `artifact`（`ack.artifact.read` 可控） | 已获批准并合入 `main`（`788a2c2`，2026-12-27），详见 `docs/development/m5-implementation-record.md` |
-| M6 | 新增 4 项领域权限（`relayforge.engineering.defect.read/create/manage/classify`），映射增至 87 条；均非人类专属；新增 5 个领域审计动作（ACL 不适用领域权限） | 已获批准并合入 `main`（2026-12-27，D-06），详见 `docs/development/m6-implementation-record.md` |
+| M6 | 新增 4 项领域权限（`relayforge.engineering.defect.read/create/manage/classify`），映射增至 87 条；均非人类专属；新增 5 个领域审计动作（ACL 不适用领域权限） | 已获批准并合入 `main`（2026-12-27，D-06，合并提交 `ff86fd6`），详见 `docs/development/m6-implementation-record.md` |
 
 ## 变更流程（必须遵守）
 

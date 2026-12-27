@@ -66,4 +66,4 @@ pnpm build / pnpm check:audit                             PASS / 无已知漏洞
 
 ## 审批与合并
 
-- **D-06**（4 项领域权限 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作）：老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准 D-06；经 R6-07–R6-13 修复并全量验证后，`feat/m6-defect-case` 以 `--no-ff` 合入 `main`（合并提交见推进表 §8）。
+- **D-06**（4 项领域权限 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作）：老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准 D-06；经 R6-07–R6-13 修复并全量验证后，`feat/m6-defect-case` 以 `--no-ff` 合入 `main`（合并提交 `ff86fd6`）。

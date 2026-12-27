@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-27
-> **当前分支**：`feat/m6-defect-case`（基于 `main` `6490f9f`；合并前第二轮专家自审 R6-07–R6-13 已修复，D-06 获批准，合入 `main`）
-> **当前阶段**：M5 与收口已合入 `main`（`788a2c2`、`6490f9f`）→ M6 DefectCase 核心薄切 + 合并前专家自审完成（领域表/状态机/证据集/定性/根因分析/领域消息 Schema/E2E 黄金路径）→ 下一步 M7 / 最小控制台
+> **当前分支**：`main`
+> **当前阶段**：M5 与收口已合入 `main`（`788a2c2`、`6490f9f`）→ M6 DefectCase 核心薄切 + 合并前专家自审完成并合入 `main`（`ff86fd6`：领域表/状态机/证据集/定性/根因分析/领域消息 Schema/E2E 黄金路径）→ 下一步 M7 / 最小控制台
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -26,7 +26,7 @@
 | **M4 Durable Work** | WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision | ✅ | 33 文件 182 条测试（含加固）；迁移 5 条/35 表；OpenAPI 111 操作；权限扩展获批；合入 `main` `f835c8d` | — |
 | **测试加固（M4 后）** | 覆盖率门禁、防跳过门禁、worker 进程级测试、10–12 并发强化、修复 dev/worker 启动脚本 | ✅ | 33 文件 182 条；覆盖率 lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%；`pnpm test:ci` 0 skipped；合入 `main` `9290025` | — |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | ✅ | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限扩展获批；合入 `main` `788a2c2` | — |
-| **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` | — |
+| **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` `ff86fd6` | — |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
@@ -181,7 +181,7 @@
 | D-03 | 前端最小控制台排期 | 与 M6/M7 并行交付 3 页面最小控制台（项目工作台、DefectCase 详情与证据时间线、人工审批中心）；其余页面 M8 后 | ✅ 已裁决（2026-12-27） |
 | D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已获老汪批准，随 `feat/m4-durable-work` 合入 `main`（`f835c8d`，2026-12-26） | ✅ 已完成 |
 | D-05 | M5 权限模型扩展（新增 3 权限 `ack.artifact.read/create/manage`、6 条角色映射、拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作、ACL 资源类型 `artifact` 且 `ack.artifact.read` 受 ACL 控制） | 已获老汪批准，随 `feat/m5-evidence` 合入 `main`（`788a2c2`，2026-12-27） | ✅ 已完成 |
-| D-06 | M6 领域权限模型扩展（新增 4 项 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作） | 老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准；经 R6-07–R6-13 修复后随 `feat/m6-defect-case` 合入 `main`（227 条测试 0 skipped） | ✅ 已完成 |
+| D-06 | M6 领域权限模型扩展（新增 4 项 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作） | 老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准；经 R6-07–R6-13 修复后随 `feat/m6-defect-case` 合入 `main`（`ff86fd6`，227 条测试 0 skipped） | ✅ 已完成 |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -206,4 +206,4 @@
 | 2026-12-27 | 目标偏移与质量复盘（对照原始 6 份文档）；D-02/D-03/D-05 关闭；新增 ADR-0018/0019/0020 与勘误 #7–#12；OBS/Q 欠账入表 | 本分支 |
 | 2026-12-27 | M5 合并入 `main`（`788a2c2`）；M3 收口：SDK Artifact 上传、6 个创建/启动接口 `Idempotency-Key`、跨项目 Artifact 消息引用用例、架构门禁 R7；收口合入 `main`（`6490f9f`） | `fix/m3-closeout-adr` → `main` |
 | 2026-12-27 | M6 DefectCase 领域薄切：`defect_cases`/`defect_case_evidence`、状态机、证据集、定性、6 个领域消息 Schema、首条 E2E 黄金路径；40 文件 224 条 0 skipped | `feat/m6-defect-case` |
-| 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main` | `feat/m6-defect-case` → `main` |
+| 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
