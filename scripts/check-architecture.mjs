@@ -9,6 +9,9 @@
  *   R4  Frontend never imports backend/domain/integrations or ACK core internals.
  *   R5  Domain/integrations packages never import backend or frontend.
  *   R6  Backend never imports frontend code.
+ *   R7  Backend ACK runtime modules (everything outside domain-owned modules
+ *       such as src/defects) never import the engineering domain/integrations
+ *       packages (ADR-0018).
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -84,6 +87,13 @@ function resolvesInto(file, specifier, targetDir) {
   const resolved = path.resolve(path.dirname(file), specifier);
   return resolved === targetDir || resolved.startsWith(`${targetDir}${path.sep}`);
 }
+
+/** Backend directories that are allowed to depend on the domain pack (ADR-0018). */
+const DOMAIN_MODULE_PREFIXES = [
+  'applications/relayforge-engineering/backend/src/defects/',
+  'applications/relayforge-engineering/backend/src/cli/',
+  'applications/relayforge-engineering/backend/src/bootstrap/',
+];
 
 const violations = [];
 const scanned = new Set();
@@ -171,6 +181,28 @@ function scanImports(file) {
       }
     }
   }
+
+  // R7: ACK runtime modules must stay domain-neutral; only domain-owned
+  // backend modules (ADR-0018) may import the engineering domain pack.
+  if (
+    rel.startsWith('applications/relayforge-engineering/backend/') &&
+    !DOMAIN_MODULE_PREFIXES.some((prefix) => rel.startsWith(prefix))
+  ) {
+    for (const specifier of imports) {
+      const domainImport =
+        specifier === '@relayforge/engineering-domain' ||
+        specifier === '@relayforge/engineering-integrations' ||
+        resolvesInto(file, specifier, domainRoot) ||
+        resolvesInto(file, specifier, integrationsRoot);
+      if (domainImport) {
+        addViolation(
+          'R7',
+          rel,
+          `ACK runtime module must not import the domain pack "${specifier}" (ADR-0018)`,
+        );
+      }
+    }
+  }
 }
 
 // R1: ACK package manifests must not depend on other workspace packages.
@@ -205,7 +237,7 @@ for (const root of ['packages', 'applications']) {
   }
 }
 
-console.log(`Architecture check — scanned ${scanned.size} source files, 6 rules`);
+console.log(`Architecture check — scanned ${scanned.size} source files, 7 rules`);
 if (violations.length > 0) {
   for (const violation of violations) {
     console.error(`[FAIL] ${violation.rule} ${violation.file}: ${violation.detail}`);

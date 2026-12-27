@@ -118,7 +118,7 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/artifacts` | `listArtifacts` | any | yes | `ack.artifact.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/artifacts` | `createArtifact` | any | yes | `ack.artifact.create` | project | none | `artifact.upload_requested` |
+| POST | `/api/v1/projects/{projectId}/artifacts` | `createArtifact` | any | yes | `ack.artifact.create` | project | idempotency-key | `artifact.upload_requested` |
 | DELETE | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `deleteArtifact` | any | yes | `ack.artifact.manage` | project | natural | `artifact.deleted` |
 | GET | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `getArtifact` | any | yes | `ack.artifact.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/download-url` | `createArtifactDownloadUrl` | any | yes | `ack.artifact.read` | project | none | `artifact.download_url_issued` |
@@ -164,7 +164,7 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/decisions` | `listDecisions` | any | yes | `ack.decision.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/decisions` | `createDecision` | any | yes | `ack.decision.request` | project | none | `decision.requested` |
+| POST | `/api/v1/projects/{projectId}/decisions` | `createDecision` | any | yes | `ack.decision.request` | project | idempotency-key | `decision.requested` |
 | GET | `/api/v1/projects/{projectId}/decisions/{decisionId}` | `getDecision` | any | yes | `ack.decision.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/approve` | `approveDecision` | human | no | `ack.decision.decide` | project | none | `decision.approved`, `workflow.completed` |
 | POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/reject` | `rejectDecision` | human | no | `ack.decision.decide` | project | none | `decision.rejected`, `workflow.failed` |
@@ -179,7 +179,7 @@
 | POST | `/api/v1/projects/{projectId}/executions/{executionId}/fail` | `failExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.failed`, `execution.lease_expired` |
 | POST | `/api/v1/projects/{projectId}/executions/{executionId}/lease/renew` | `renewExecutionLease` | agent | yes | `ack.execution.manage` | project | natural | `execution.lease_renewed`, `execution.lease_expired` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `listWorkItemExecutions` | any | yes | `ack.execution.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.started`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.started`, `execution.lease_expired` |
 
 ### 协作会话
 
@@ -191,7 +191,7 @@
 | POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `addSessionParticipant` | any | yes | `ack.session.manage` | project | none | `session.participant.added` |
 | DELETE | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants/{principalId}` | `removeSessionParticipant` | any | yes | `ack.session.manage` | project | natural | `session.participant.removed` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `listWorkItemSessions` | any | yes | `ack.session.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `createSession` | any | yes | `ack.session.manage` | project | none | `session.created` |
+| POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `createSession` | any | yes | `ack.session.manage` | project | idempotency-key | `session.created` |
 
 ### 团队
 
@@ -211,7 +211,7 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/work-items` | `listWorkItems` | any | yes | `ack.work_item.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/work-items` | `createWorkItem` | any | yes | `ack.work_item.manage` | project | none | `work_item.created` |
+| POST | `/api/v1/projects/{projectId}/work-items` | `createWorkItem` | any | yes | `ack.work_item.manage` | project | idempotency-key | `work_item.created` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `getWorkItem` | any | yes | `ack.work_item.read` | project | read-only | — |
 | PATCH | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `updateWorkItem` | any | yes | `ack.work_item.manage` | project | none | `work_item.updated`, `work_item.status_changed` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/history` | `getWorkItemHistory` | any | yes | `ack.work_item.read` | project | read-only | — |
@@ -222,7 +222,7 @@
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/workflow-definitions` | `listWorkflowDefinitions` | any | yes | `ack.workflow.read` | project | read-only | — |
 | GET | `/api/v1/projects/{projectId}/workflow-instances` | `listWorkflowInstances` | any | yes | `ack.workflow.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/workflow-instances` | `createWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.created`, `decision.requested`, `workflow.completed`, `execution.waiting` |
+| POST | `/api/v1/projects/{projectId}/workflow-instances` | `createWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.created`, `decision.requested`, `workflow.completed`, `execution.waiting` |
 | GET | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}` | `getWorkflowInstance` | any | yes | `ack.workflow.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |

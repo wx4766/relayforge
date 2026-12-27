@@ -594,5 +594,73 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
     const denied = await send([availableId]);
     expect(denied.status).toBe(400);
     expect(await prisma.message.count()).toBe(messageCountBefore + 1);
+
+    // An AVAILABLE artifact from another project cannot be referenced either
+    // (M1-04 indirect cross-project reference through Artifact/Message).
+    const foreignBytes = defaultBytes('foreign');
+    const foreignCreated = await api(app)
+      .post(`/api/v1/projects/${tenant.secondaryProjectId}/artifacts`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        name: 'foreign.txt',
+        contentType: 'text/plain',
+        sizeBytes: foreignBytes.length,
+        sha256: sha256(foreignBytes),
+      })
+      .expect(201);
+    const foreignId = foreignCreated.body.artifact.id as string;
+    storage.putObject(
+      ArtifactsService.storageKeyFor(tenant.secondaryProjectId, foreignId),
+      foreignBytes,
+      'text/plain',
+    );
+    await api(app)
+      .post(`/api/v1/projects/${tenant.secondaryProjectId}/artifacts/${foreignId}/finalize`)
+      .set(bearer(tenant.admin.token))
+      .expect(200);
+    const crossProjectRef = await send([foreignId]);
+    expect(crossProjectRef.status).toBe(400);
+    expect(crossProjectRef.body.error.details.artifactIds).toEqual([foreignId]);
+    expect(await prisma.message.count()).toBe(messageCountBefore + 1);
+  });
+
+  it('honors Idempotency-Key on artifact upload request creation', async () => {
+    const bytes = defaultBytes('idem');
+    const key = `artifact-${randomUUID()}`;
+    const body = {
+      name: 'idem.txt',
+      contentType: 'text/plain',
+      sizeBytes: bytes.length,
+      sha256: sha256(bytes),
+    };
+    const send = () =>
+      api(app)
+        .post(artifactsPath())
+        .set(bearer(tenant.member.token))
+        .set('Idempotency-Key', key)
+        .send(body);
+    const first = await send();
+    const second = await send();
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.body.artifact.id).toBe(first.body.artifact.id);
+    expect(second.body.upload.url).toBe(first.body.upload.url);
+    expect(await prisma.artifact.count({ where: { name: 'idem.txt' } })).toBe(1);
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          resourceId: first.body.artifact.id,
+          action: AUDIT_ACTIONS.ARTIFACT_UPLOAD_REQUESTED,
+        },
+      }),
+    ).toBe(1);
+
+    const conflict = await api(app)
+      .post(artifactsPath())
+      .set(bearer(tenant.member.token))
+      .set('Idempotency-Key', key)
+      .send({ ...body, name: 'different.txt' });
+    expect(conflict.status).toBe(409);
+    expect(await prisma.artifact.count({ where: { name: 'idem.txt' } })).toBe(1);
   });
 });

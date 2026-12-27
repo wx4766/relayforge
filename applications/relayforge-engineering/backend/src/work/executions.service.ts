@@ -10,6 +10,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toExecution } from '../common/serializers';
 import { PolicyService, type OrganizationScope, type ProjectScope } from '../policy/policy.service';
@@ -39,6 +40,7 @@ export class ExecutionsService {
     private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   private async denyAgentRequired(
@@ -182,6 +184,7 @@ export class ExecutionsService {
     workItemId: string,
     dto: StartExecutionDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ExecutionView> {
     const { scope, workItem } = await this.policy.requireWorkItem(
       actor,
@@ -202,86 +205,94 @@ export class ExecutionsService {
     }
     const ttlSeconds = dto.leaseTtlSeconds ?? EXECUTION_LEASE_DEFAULTS.ttlSeconds;
     const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      // Serialize lease acquisition per work item before inspecting active leases.
-      await tx.$queryRaw`SELECT "id" FROM "work_items" WHERE "id" = ${workItemId}::uuid FOR UPDATE`;
-      const locked = await tx.workItem.findUniqueOrThrow({ where: { id: workItemId } });
-      if (locked.status === 'DONE' || locked.status === 'CANCELLED') {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ERROR_CODES.CONFLICT,
-          'Work item is closed and cannot start a new execution',
-        );
-      }
-      await this.expireOverdueForWorkItemTx(tx, {
-        workItemId,
-        projectId,
-        organizationId: scope.organization.id,
-        now,
-        requestId: ctx.requestId,
-      });
-      const activeLease = await tx.lease.findFirst({
-        where: { workItemId, status: 'ACTIVE' },
-        select: { id: true, executionId: true },
-      });
-      if (activeLease) {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ERROR_CODES.CONFLICT,
-          'Work item already has an active execution lease',
-        );
-      }
-      const [attemptAggregate, fencingAggregate] = await Promise.all([
-        tx.execution.aggregate({ _max: { attemptNumber: true }, where: { workItemId } }),
-        tx.lease.aggregate({ _max: { fencingToken: true }, where: { workItemId } }),
-      ]);
-      const attemptNumber = (attemptAggregate._max.attemptNumber ?? 0) + 1;
-      const fencingToken = (fencingAggregate._max.fencingToken ?? 0) + 1;
-      const execution = await tx.execution.create({
-        data: {
-          projectId,
+    return this.idempotency.execute<ExecutionView>({
+      actor,
+      scope: 'POST /projects/:projectId/work-items/:workItemId/executions',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, workItemId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        // Serialize lease acquisition per work item before inspecting active leases.
+        await tx.$queryRaw`SELECT "id" FROM "work_items" WHERE "id" = ${workItemId}::uuid FOR UPDATE`;
+        const locked = await tx.workItem.findUniqueOrThrow({ where: { id: workItemId } });
+        if (locked.status === 'DONE' || locked.status === 'CANCELLED') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Work item is closed and cannot start a new execution',
+          );
+        }
+        await this.expireOverdueForWorkItemTx(tx, {
           workItemId,
-          agentPrincipalId: actor.principalId,
-          attemptNumber,
-          status: 'RUNNING',
-        },
-      });
-      const lease = await tx.lease.create({
-        data: {
           projectId,
-          workItemId,
-          executionId: execution.id,
-          agentPrincipalId: actor.principalId,
-          fencingToken,
-          status: 'ACTIVE',
-          expiresAt: new Date(now.getTime() + ttlSeconds * 1000),
-        },
-      });
-      if (locked.status === 'OPEN') {
-        await tx.workItem.update({
-          where: { id: workItemId },
-          data: { status: 'IN_PROGRESS' },
+          organizationId: scope.organization.id,
+          now,
+          requestId: ctx.requestId,
         });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.EXECUTION_STARTED,
-        resourceType: 'execution',
-        resourceId: execution.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          workItemId,
-          attemptNumber,
-          fencingToken,
-          leaseExpiresAt: lease.expiresAt.toISOString(),
-        },
-      });
-      return toExecution(execution, lease);
+        const activeLease = await tx.lease.findFirst({
+          where: { workItemId, status: 'ACTIVE' },
+          select: { id: true, executionId: true },
+        });
+        if (activeLease) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Work item already has an active execution lease',
+          );
+        }
+        const [attemptAggregate, fencingAggregate] = await Promise.all([
+          tx.execution.aggregate({ _max: { attemptNumber: true }, where: { workItemId } }),
+          tx.lease.aggregate({ _max: { fencingToken: true }, where: { workItemId } }),
+        ]);
+        const attemptNumber = (attemptAggregate._max.attemptNumber ?? 0) + 1;
+        const fencingToken = (fencingAggregate._max.fencingToken ?? 0) + 1;
+        const execution = await tx.execution.create({
+          data: {
+            projectId,
+            workItemId,
+            agentPrincipalId: actor.principalId,
+            attemptNumber,
+            status: 'RUNNING',
+          },
+        });
+        const lease = await tx.lease.create({
+          data: {
+            projectId,
+            workItemId,
+            executionId: execution.id,
+            agentPrincipalId: actor.principalId,
+            fencingToken,
+            status: 'ACTIVE',
+            expiresAt: new Date(now.getTime() + ttlSeconds * 1000),
+          },
+        });
+        if (locked.status === 'OPEN') {
+          await tx.workItem.update({
+            where: { id: workItemId },
+            data: { status: 'IN_PROGRESS' },
+          });
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.EXECUTION_STARTED,
+          resourceType: 'execution',
+          resourceId: execution.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            workItemId,
+            attemptNumber,
+            fencingToken,
+            leaseExpiresAt: lease.expiresAt.toISOString(),
+          },
+        });
+        const view = toExecution(execution, lease);
+        return { result: view, response: view };
+      },
     });
   }
 

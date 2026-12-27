@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -44,9 +45,10 @@ export class WorkflowsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Body() dto: CreateWorkflowInstanceDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<WorkflowInstanceView> {
-    return this.workflows.create(actor, projectId, dto, getRequestContext(req));
+    return this.workflows.create(actor, projectId, dto, getRequestContext(req), idempotencyKey);
   }
 
   @Get('workflow-instances')

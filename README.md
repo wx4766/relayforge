@@ -19,8 +19,8 @@
 | M3 Reliable Delivery（Outbox/Inbox、Delivery/Receipt、Connector SDK、公告异步 Fan-out） | ✅ 核心薄切完成（补全项见推进表） |
 | M4 Durable Work（WorkItem、Execution/Lease/Fencing、Collaboration Session、Workflow/Decision） | ✅ 已完成并合入 `main` |
 | 测试加固（覆盖率门禁、防跳过、worker 进程级、并发强化） | ✅ 已完成并合入 `main` |
-| M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | 🟡 核心薄切完成（权限扩展待批准后合入 `main`） |
-| M6–M9 | 见 `docs/development/milestone-tracker.md` 与 `docs/roadmap/06-implementation-plan-and-engineering-backlog.md` |
+| M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | ✅ 已完成并合入 `main` |
+| M6–M9 | 进行中（M6 DefectCase 启动）；见 `docs/development/milestone-tracker.md` |
 
 ## 架构概览
 

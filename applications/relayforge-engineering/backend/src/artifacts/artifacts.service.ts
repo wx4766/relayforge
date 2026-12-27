@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
+import { IdempotencyService } from '../common/idempotency.service';
 import { toArtifact } from '../common/serializers';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -54,6 +55,7 @@ export class ArtifactsService {
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   static storageKeyFor(projectId: string, artifactId: string): string {
@@ -65,6 +67,7 @@ export class ArtifactsService {
     projectId: string,
     dto: CreateArtifactDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ArtifactUploadTicket> {
     const scope = await this.policy.requireProject(
       actor,
@@ -143,59 +146,66 @@ export class ArtifactsService {
       expiresInSeconds: ARTIFACT_DEFAULTS.uploadUrlTtlSeconds,
     });
 
-    const artifact = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.artifact.create({
-        data: {
-          id: artifactId,
-          projectId,
-          name: dto.name,
-          artifactType,
-          contentType,
-          sizeBytes: dto.sizeBytes,
-          sha256: dto.sha256,
-          version,
-          supersedesArtifactId: dto.supersedesArtifactId ?? null,
-          storageKey,
-          sourcePrincipalId: actor.principalId,
-          workItemId,
-          executionId: dto.executionId ?? null,
-          retentionUntil,
-        },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.ARTIFACT_UPLOAD_REQUESTED,
-        resourceType: 'artifact',
-        resourceId: created.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          name: created.name,
-          artifactType,
-          contentType,
-          sizeBytes: created.sizeBytes,
-          version,
-          workItemId: created.workItemId,
-          executionId: created.executionId,
-          supersedesArtifactId: created.supersedesArtifactId,
-        },
-      });
-      return created;
-    });
-
-    return {
-      artifact: toArtifact(artifact),
+    const uploadTicket = (created: Artifact): ArtifactUploadTicket => ({
+      artifact: toArtifact(created),
       upload: {
         url: upload.url,
         method: 'PUT',
         headers: upload.headers,
         expiresAt: upload.expiresAt.toISOString(),
       },
-    };
+    });
+    return this.idempotency.execute<ArtifactUploadTicket>({
+      actor,
+      scope: 'POST /projects/:projectId/artifacts',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const created = await tx.artifact.create({
+          data: {
+            id: artifactId,
+            projectId,
+            name: dto.name,
+            artifactType,
+            contentType,
+            sizeBytes: dto.sizeBytes,
+            sha256: dto.sha256,
+            version,
+            supersedesArtifactId: dto.supersedesArtifactId ?? null,
+            storageKey,
+            sourcePrincipalId: actor.principalId,
+            workItemId,
+            executionId: dto.executionId ?? null,
+            retentionUntil,
+          },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.ARTIFACT_UPLOAD_REQUESTED,
+          resourceType: 'artifact',
+          resourceId: created.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            name: created.name,
+            artifactType,
+            contentType,
+            sizeBytes: created.sizeBytes,
+            version,
+            workItemId: created.workItemId,
+            executionId: created.executionId,
+            supersedesArtifactId: created.supersedesArtifactId,
+          },
+        });
+        const ticket = uploadTicket(created);
+        return { result: ticket, response: ticket };
+      },
+    });
   }
 
   async finalize(

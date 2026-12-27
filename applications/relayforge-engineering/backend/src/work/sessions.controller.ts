@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -40,9 +41,17 @@ export class SessionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('workItemId', UuidPipe) workItemId: string,
     @Body() dto: CreateSessionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<SessionView> {
-    return this.sessions.create(actor, projectId, workItemId, dto, getRequestContext(req));
+    return this.sessions.create(
+      actor,
+      projectId,
+      workItemId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Get('sessions/:sessionId')

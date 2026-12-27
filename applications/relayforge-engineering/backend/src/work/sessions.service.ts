@@ -10,6 +10,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
+import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toSession, toSessionParticipant } from '../common/serializers';
 import { PolicyService } from '../policy/policy.service';
@@ -32,6 +33,7 @@ export class SessionsService {
     private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
     private readonly audit: AuditService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   async create(
@@ -40,6 +42,7 @@ export class SessionsService {
     workItemId: string,
     dto: CreateSessionDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<SessionView> {
     const { scope, workItem } = await this.policy.requireWorkItem(
       actor,
@@ -80,78 +83,85 @@ export class SessionsService {
       );
     }
     const now = new Date();
-    const session = await this.prisma.$transaction(async (tx) => {
-      const conversation = await tx.conversation.create({
-        data: {
+    return this.idempotency.execute<SessionView>({
+      actor,
+      scope: 'POST /projects/:projectId/work-items/:workItemId/sessions',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, workItemId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const conversation = await tx.conversation.create({
+          data: {
+            projectId,
+            type: 'GROUP',
+            title: dto.title,
+            createdByPrincipalId: actor.principalId,
+          },
+        });
+        await tx.conversationMember.createMany({
+          data: allParticipantIds.map((principalId) => ({
+            projectId,
+            conversationId: conversation.id,
+            principalId,
+            role: principalId === actor.principalId ? 'OWNER' : 'MEMBER',
+            status: 'ACTIVE',
+            joinedAt: now,
+          })),
+        });
+        const created = await tx.collaborationSession.create({
+          data: {
+            projectId,
+            workItemId: workItem.id,
+            title: dto.title,
+            ...(dto.context ? { context: dto.context as Prisma.InputJsonValue } : {}),
+            conversationId: conversation.id,
+            createdByPrincipalId: actor.principalId,
+          },
+        });
+        await tx.sessionParticipant.createMany({
+          data: allParticipantIds.map((principalId) => ({
+            projectId,
+            sessionId: created.id,
+            principalId,
+            role: principalId === actor.principalId ? 'FACILITATOR' : 'PARTICIPANT',
+            status: 'ACTIVE',
+            joinedAt: now,
+          })),
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
           projectId,
-          type: 'GROUP',
-          title: dto.title,
-          createdByPrincipalId: actor.principalId,
-        },
-      });
-      await tx.conversationMember.createMany({
-        data: allParticipantIds.map((principalId) => ({
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.CONVERSATION_CREATED,
+          resourceType: 'conversation',
+          resourceId: conversation.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { type: 'GROUP', collaborationSessionId: created.id },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
           projectId,
-          conversationId: conversation.id,
-          principalId,
-          role: principalId === actor.principalId ? 'OWNER' : 'MEMBER',
-          status: 'ACTIVE',
-          joinedAt: now,
-        })),
-      });
-      const created = await tx.collaborationSession.create({
-        data: {
-          projectId,
-          workItemId: workItem.id,
-          title: dto.title,
-          ...(dto.context ? { context: dto.context as Prisma.InputJsonValue } : {}),
-          conversationId: conversation.id,
-          createdByPrincipalId: actor.principalId,
-        },
-      });
-      await tx.sessionParticipant.createMany({
-        data: allParticipantIds.map((principalId) => ({
-          projectId,
-          sessionId: created.id,
-          principalId,
-          role: principalId === actor.principalId ? 'FACILITATOR' : 'PARTICIPANT',
-          status: 'ACTIVE',
-          joinedAt: now,
-        })),
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.CONVERSATION_CREATED,
-        resourceType: 'conversation',
-        resourceId: conversation.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { type: 'GROUP', collaborationSessionId: created.id },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.SESSION_CREATED,
-        resourceType: 'collaboration_session',
-        resourceId: created.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          workItemId: workItem.id,
-          conversationId: conversation.id,
-          participantCount: allParticipantIds.length,
-        },
-      });
-      return created;
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.SESSION_CREATED,
+          resourceType: 'collaboration_session',
+          resourceId: created.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            workItemId: workItem.id,
+            conversationId: conversation.id,
+            participantCount: allParticipantIds.length,
+          },
+        });
+        const view = toSession(created);
+        return { result: view, response: view };
+      },
     });
-    return toSession(session);
   }
 
   async listForWorkItem(

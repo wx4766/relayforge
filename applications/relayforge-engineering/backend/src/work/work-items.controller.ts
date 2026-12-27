@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -30,9 +31,10 @@ export class WorkItemsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Body() dto: CreateWorkItemDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<WorkItemView> {
-    return this.workItems.create(actor, projectId, dto, getRequestContext(req));
+    return this.workItems.create(actor, projectId, dto, getRequestContext(req), idempotencyKey);
   }
 
   @Get()

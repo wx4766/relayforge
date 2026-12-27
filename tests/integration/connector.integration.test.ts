@@ -4,8 +4,10 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AckConnector } from '@relayforge/ack-sdk';
+import { AckConnector, type FetchLike, type FetchResponseLike } from '@relayforge/ack-sdk';
 import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {
@@ -157,5 +159,62 @@ describe.skipIf(!testDatabaseUrl)('M3-03 Agent Connector golden path', () => {
     const page = JSON.parse(inboxRun.stdout) as { items: unknown[]; total: number };
     expect(Array.isArray(page.items)).toBe(true);
     expect(typeof page.total).toBe('number');
+  });
+
+  it('uploads an artifact over real HTTP via the presigned flow and references it in a message', async () => {
+    const storage = app.get(OBJECT_STORAGE) as InMemoryObjectStorage;
+    const realFetch = globalThis.fetch.bind(globalThis);
+    // Simulates the browser/S3 client side of the presigned PUT against the in-memory store.
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (url.startsWith('http://memory-storage.invalid/relayforge-artifacts/')) {
+        const key = url
+          .slice('http://memory-storage.invalid/relayforge-artifacts/'.length)
+          .split('?')[0] as string;
+        storage.putObject(key, Buffer.from(init.body as Uint8Array), init.headers['Content-Type']);
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({}),
+          text: async () => '',
+        };
+      }
+      return (await realFetch(url, init as RequestInit)) as unknown as FetchResponseLike;
+    };
+    const connector = new AckConnector({
+      baseUrl,
+      credentialId: tenant.agent.credentialId,
+      secret: tenant.agent.secret,
+      fetchImpl,
+    });
+    const bytes = new TextEncoder().encode('agent evidence from connector');
+    const artifact = await connector.uploadArtifact({
+      projectId: tenant.projectId,
+      name: 'connector-evidence.txt',
+      contentType: 'text/plain',
+      bytes,
+    });
+    expect(artifact.status).toBe('AVAILABLE');
+    expect(artifact.sizeBytes).toBe(bytes.byteLength);
+    expect(artifact.sourcePrincipalId).toBe(tenant.agent.principalId);
+
+    const ticket = await connector.getArtifactDownloadUrl(tenant.projectId, artifact.id);
+    expect(ticket.method).toBe('GET');
+    expect(ticket.url).toContain(`/projects/${tenant.projectId}/artifacts/${artifact.id}`);
+
+    const room = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/conversations`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        type: 'GROUP',
+        title: 'Artifact over connector',
+        memberPrincipalIds: [tenant.agent.principalId],
+      })
+      .expect(201);
+    const message = await connector.sendMessage(
+      { projectId: tenant.projectId, conversationId: room.body.id as string },
+      { intent: 'NOTIFY', payload: { text: 'evidence attached' }, artifactRefs: [artifact.id] },
+    );
+    expect(message.artifactRefs).toEqual([artifact.id]);
   });
 });

@@ -3899,7 +3899,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.work_item.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - work_item.created
@@ -3907,6 +3907,7 @@ paths:
       tags:
         - work-items
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
       requestBody:
         required: true
@@ -4233,7 +4234,7 @@ paths:
       x-ack-actor: agent
       x-ack-permission: ack.execution.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - execution.started
@@ -4242,6 +4243,7 @@ paths:
       tags:
         - executions
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/WorkItemId'
       requestBody:
@@ -4619,7 +4621,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.session.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - session.created
@@ -4627,6 +4629,7 @@ paths:
       tags:
         - sessions
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/WorkItemId'
       requestBody:
@@ -4974,7 +4977,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.workflow.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - workflow.created
@@ -4985,6 +4988,7 @@ paths:
       tags:
         - workflows
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
       requestBody:
         required: true
@@ -5261,7 +5265,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.decision.request
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - decision.requested
@@ -5269,6 +5273,7 @@ paths:
       tags:
         - decisions
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
       requestBody:
         required: true
@@ -5564,7 +5569,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.artifact.create
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - artifact.upload_requested
@@ -5572,6 +5577,7 @@ paths:
       tags:
         - artifacts
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ProjectId'
       requestBody:
         required: true

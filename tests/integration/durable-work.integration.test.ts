@@ -686,4 +686,121 @@ describe.skipIf(!testDatabaseUrl)('M4 Durable work (work items, executions, sess
     const stored = await prisma.workItem.findUniqueOrThrow({ where: { id: transitionId } });
     expect(stored.status).toBe('IN_PROGRESS');
   });
+
+  it('honors Idempotency-Key across durable-work creation writes', async () => {
+    const workItemKey = `wi-${randomUUID()}`;
+    const workItemBody = { title: 'Idempotent work item', priority: 'NORMAL' as const };
+    const first = await api(app)
+      .post(workItemsPath())
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', workItemKey)
+      .send(workItemBody);
+    const replay = await api(app)
+      .post(workItemsPath())
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', workItemKey)
+      .send(workItemBody);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect(replay.body.id).toBe(first.body.id);
+    expect(await prisma.workItem.count({ where: { title: 'Idempotent work item' } })).toBe(1);
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: first.body.id, action: AUDIT_ACTIONS.WORK_ITEM_CREATED },
+      }),
+    ).toBe(1);
+    const workItemId = first.body.id as string;
+    const conflict = await api(app)
+      .post(workItemsPath())
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', workItemKey)
+      .send({ title: 'Different title' });
+    expect(conflict.status).toBe(409);
+
+    // Duplicate execution start with the same key replays instead of 409.
+    const executionKey = `exec-${randomUUID()}`;
+    const start = () =>
+      api(app)
+        .post(`${workItemsPath()}/${workItemId}/executions`)
+        .set(bearer(tenant.agent.token))
+        .set('Idempotency-Key', executionKey)
+        .send({ leaseTtlSeconds: 60 });
+    const firstStart = await start();
+    const secondStart = await start();
+    expect(firstStart.status).toBe(201);
+    expect(secondStart.status).toBe(201);
+    expect(secondStart.body.id).toBe(firstStart.body.id);
+    expect(await prisma.execution.count({ where: { workItemId } })).toBe(1);
+    expect(await prisma.lease.count({ where: { workItemId } })).toBe(1);
+
+    // Session creation (dedicated conversation created only once).
+    const sessionKey = `session-${randomUUID()}`;
+    const sessionBody = {
+      title: 'Idempotent session',
+      participantPrincipalIds: [tenant.member.principalId],
+    };
+    const createSession = () =>
+      api(app)
+        .post(`${workItemsPath()}/${workItemId}/sessions`)
+        .set(bearer(tenant.admin.token))
+        .set('Idempotency-Key', sessionKey)
+        .send(sessionBody);
+    const firstSession = await createSession();
+    const secondSession = await createSession();
+    expect(firstSession.status).toBe(201);
+    expect(secondSession.status).toBe(201);
+    expect(secondSession.body.id).toBe(firstSession.body.id);
+    expect(
+      await prisma.collaborationSession.count({
+        where: { workItemId, title: 'Idempotent session' },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.conversation.count({
+        where: { projectId: tenant.projectId, title: 'Idempotent session' },
+      }),
+    ).toBe(1);
+
+    // Workflow creation.
+    const workflowKey = `wf-${randomUUID()}`;
+    const workflowBody = {
+      definitionKey: 'ack.workflow.event-gate',
+      workItemId,
+      title: 'Idempotent workflow',
+    };
+    const createWorkflow = () =>
+      api(app)
+        .post(`${projectPath()}/workflow-instances`)
+        .set(bearer(tenant.admin.token))
+        .set('Idempotency-Key', workflowKey)
+        .send(workflowBody);
+    const firstWorkflow = await createWorkflow();
+    const secondWorkflow = await createWorkflow();
+    expect(firstWorkflow.status).toBe(201);
+    expect(secondWorkflow.status).toBe(201);
+    expect(secondWorkflow.body.id).toBe(firstWorkflow.body.id);
+    expect(await prisma.workflowInstance.count({ where: { workItemId } })).toBe(1);
+
+    // Decision creation.
+    const decisionKey = `decision-${randomUUID()}`;
+    const decisionBody = {
+      resourceType: 'work_item',
+      resourceId: workItemId,
+      action: 'ack.work_item.complete',
+      workItemId,
+      title: 'Idempotent decision',
+    };
+    const createDecision = () =>
+      api(app)
+        .post(`${projectPath()}/decisions`)
+        .set(bearer(tenant.member.token))
+        .set('Idempotency-Key', decisionKey)
+        .send(decisionBody);
+    const firstDecision = await createDecision();
+    const secondDecision = await createDecision();
+    expect(firstDecision.status).toBe(201);
+    expect(secondDecision.status).toBe(201);
+    expect(secondDecision.body.id).toBe(firstDecision.body.id);
+    expect(await prisma.decision.count({ where: { workItemId } })).toBe(1);
+  });
 });

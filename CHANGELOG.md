@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Added — Pre-M6 closeout (2026-12-27)
+
+- **ADR-0018**：明确 Phase 1–4 ACK 形态为“契约包（`packages/ack-*`）+ 单体内核模块（RelayForge backend 内领域无关模块）”，M9 抽取为准入条件；架构门禁新增 **R7**（内核模块不得 import 领域包）
+- **ADR-0019**：本地对象存储改用 `adobe/s3mock`（仅本地/冒烟，替代 ADR-0009 本地 MinIO 条款）；生产仍为任意 S3 兼容存储
+- **ADR-0020（D-02 裁决）**：消息信封 canonical = `schema` + `schemaVersion`；Manifest 中 `relayforge.<domain>.<thing>.vN` 等价于 `schemaVersion = N.0`；主版本兼容策略与事件命名规则固定
+- **D-03 裁决**：与 M6/M7 并行交付 3 页面最小控制台（项目工作台、DefectCase 详情与证据时间线、人工审批中心）
+- **D-05（M5 权限扩展）获批**：`feat/m5-evidence` 合入 `main`（`788a2c2`）
+- **M3 收口**：`AckConnector.uploadArtifact` / `getArtifactDownloadUrl`（预签名 PUT + finalize，仅用票据头不带 Bearer），SDK 单测与真实 HTTP 集成测试；新增跨项目 Artifact 消息引用用例
+- **幂等键补齐（创建/启动类写接口）**：`createWorkItem`、`startExecution`、`createSession`、`createWorkflowInstance`、`createDecision`、`createArtifact` 接入 `Idempotency-Key`（与业务同事务；请求体不同 409；重放返回原响应）；OpenAPI `x-ack-idempotency` 与参数同步
+- 计划增补：OBS-01/OBS-02（OTel trace/metrics，M8 前置）、Q-01..Q-07 待清欠账记入推进表 §4.4；文档勘误追加 #7–#12
+
 ### Added — M5 Evidence (thin slice)
 
 - **M5-01 Artifact Metadata**

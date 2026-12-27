@@ -23,6 +23,9 @@
 | ADR-0015 | 通信治理采用 ACK 中介式模型 | Accepted | `ADR-0015-communication-governance.md` |
 | ADR-0016 | 投递语义采用 At-least-once + 幂等 | Accepted | `ADR-0016-at-least-once-idempotency.md` |
 | ADR-0017 | 数据隔离以 project_id + 服务端授权为主，RLS 纵深防御 | Accepted | `ADR-0017-data-isolation.md` |
+| ADR-0018 | ACK 运行时代码位置：契约包 + 单体内核模块（Phase 1–4） | Accepted | `ADR-0018-ack-runtime-location.md` |
+| ADR-0019 | 本地开发对象存储改用 s3mock（修订 ADR-0009 本地条款） | Accepted | `ADR-0019-local-object-storage-s3mock.md` |
+| ADR-0020 | Schema 与版本命名约定（D-02 裁决） | Accepted | `ADR-0020-schema-version-naming.md` |
 
 ## 变更流程
 
