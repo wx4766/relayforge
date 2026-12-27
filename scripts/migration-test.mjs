@@ -159,6 +159,7 @@ async function main() {
       'subscriptions',
       'threads',
       'messages',
+      'artifacts',
       'message_artifacts',
       'audience_snapshots',
       'audience_snapshot_members',
@@ -186,15 +187,27 @@ async function main() {
         (select count(*)::int from roles) as roles,
         (select count(*)::int from role_permissions) as role_permissions`,
     );
-    assert(seedCounts[0]?.permissions === 36, '36 permissions seeded');
+    assert(seedCounts[0]?.permissions === 39, '39 permissions seeded');
     assert(seedCounts[0]?.roles === 5, '5 system roles seeded');
-    assert(seedCounts[0]?.role_permissions === 72, '72 role-permission grants seeded');
+    assert(seedCounts[0]?.role_permissions === 78, '78 role-permission grants seeded');
 
     const immutability = await query(
       client,
       "select count(*)::int as count from pg_trigger where tgname = 'messages_immutable'",
     );
     assert(immutability[0]?.count === 1, 'messages append-only trigger exists');
+
+    const artifactFk = await query(
+      client,
+      `select count(*)::int as count
+         from information_schema.table_constraints
+        where constraint_name = 'message_artifacts_artifact_id_fkey'
+          and table_name = 'message_artifacts'`,
+    );
+    assert(
+      artifactFk[0]?.count === 1,
+      'message_artifacts.artifact_id references artifacts (FK exists)',
+    );
 
     const applied = await query(
       client,
@@ -220,6 +233,10 @@ async function main() {
     assert(
       names.includes('20261226040000_m4_durable_work'),
       'migration 20261226040000_m4_durable_work recorded as applied',
+    );
+    assert(
+      names.includes('20261226050000_m5_evidence'),
+      'migration 20261226050000_m5_evidence recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

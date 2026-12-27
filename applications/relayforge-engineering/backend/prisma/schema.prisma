@@ -231,6 +231,13 @@ enum DecisionStatus {
   CANCELLED
 }
 
+enum ArtifactStatus {
+  PENDING_UPLOAD
+  AVAILABLE
+  REJECTED
+  DELETED
+}
+
 // ---------------------------------------------------------------------------
 // Identity (M1-01)
 // ---------------------------------------------------------------------------
@@ -277,6 +284,7 @@ model Principal {
   createdWorkflows        WorkflowInstance[]       @relation("WorkflowCreatedBy")
   requestedDecisions      Decision[]               @relation("DecisionRequestedBy")
   resolvedDecisions       Decision[]               @relation("DecisionResolvedBy")
+  artifacts               Artifact[]               @relation("ArtifactSource")
 
   @@index([kind, status])
   @@map("principals")
@@ -410,6 +418,7 @@ model Project {
   sessionParticipants     SessionParticipant[]
   workflowInstances       WorkflowInstance[]
   decisions               Decision[]
+  artifacts               Artifact[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -739,7 +748,7 @@ model Message {
   @@map("messages")
 }
 
-/// Logical reference from a message to an Artifact (Artifact metadata arrives in M5).
+/// Reference from a message to an Artifact (M5: the id is enforced by a foreign key).
 model MessageArtifact {
   id         String   @id @default(uuid()) @db.Uuid
   projectId  String   @map("project_id") @db.Uuid
@@ -747,12 +756,50 @@ model MessageArtifact {
   artifactId String   @map("artifact_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
 
-  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  message  Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artifact Artifact @relation(fields: [artifactId], references: [id], onDelete: Restrict)
 
   @@unique([messageId, artifactId])
   @@index([projectId, artifactId])
   @@map("message_artifacts")
+}
+
+/// Artifact metadata (M5-01, ADR-0009). Bytes live in object storage under a
+/// server-generated storage key; content is treated as untrusted input and is
+/// only size-capped and SHA-256 verified server-side.
+model Artifact {
+  id                   String         @id @default(uuid()) @db.Uuid
+  projectId            String         @map("project_id") @db.Uuid
+  name                 String
+  artifactType         String         @default("file") @map("artifact_type")
+  contentType          String         @map("content_type")
+  sizeBytes            Int            @map("size_bytes")
+  sha256               String
+  version              Int            @default(1)
+  supersedesArtifactId String?        @map("supersedes_artifact_id") @db.Uuid
+  status               ArtifactStatus @default(PENDING_UPLOAD)
+  storageKey           String         @unique @map("storage_key")
+  sourcePrincipalId    String         @map("source_principal_id") @db.Uuid
+  workItemId           String?        @map("work_item_id") @db.Uuid
+  executionId          String?        @map("execution_id") @db.Uuid
+  retentionUntil       DateTime?      @map("retention_until")
+  availableAt          DateTime?      @map("available_at")
+  deletedAt            DateTime?      @map("deleted_at")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourcePrincipal Principal         @relation("ArtifactSource", fields: [sourcePrincipalId], references: [id])
+  supersedes      Artifact?         @relation("ArtifactSupersedes", fields: [supersedesArtifactId], references: [id], onDelete: SetNull)
+  supersededBy    Artifact[]        @relation("ArtifactSupersedes")
+  messageRefs     MessageArtifact[]
+
+  @@index([projectId, createdAt])
+  @@index([projectId, status])
+  @@index([projectId, workItemId])
+  @@index([projectId, executionId])
+  @@map("artifacts")
 }
 
 /// Frozen audience resolved when an announcement is published.

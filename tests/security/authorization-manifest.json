@@ -805,6 +805,48 @@
       "body": {
         "note": "Intruder rejection"
       }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/artifacts",
+      "permission": "ack.artifact.create",
+      "crossTenant": true,
+      "body": {
+        "name": "Intruder artifact",
+        "contentType": "text/plain",
+        "sizeBytes": 12,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/artifacts",
+      "permission": "ack.artifact.read",
+      "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/artifacts/:artifactId",
+      "permission": "ack.artifact.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/artifacts/:artifactId/finalize",
+      "permission": "ack.artifact.create",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/artifacts/:artifactId/download-url",
+      "permission": "ack.artifact.read",
+      "crossTenant": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/:projectId/artifacts/:artifactId",
+      "permission": "ack.artifact.manage",
+      "crossTenant": true
     }
   ]
 }

@@ -113,6 +113,17 @@
 | PUT | `/api/v1/projects/{projectId}/acl` | `upsertAclEntry` | human | no | `ack.acl.manage` | project | natural | `acl.entry.upserted` |
 | DELETE | `/api/v1/projects/{projectId}/acl/{aclId}` | `deleteAclEntry` | human | no | `ack.acl.manage` | project | natural | `acl.entry.deleted` |
 
+### artifacts
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/artifacts` | `listArtifacts` | any | yes | `ack.artifact.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/artifacts` | `createArtifact` | any | yes | `ack.artifact.create` | project | none | `artifact.upload_requested` |
+| DELETE | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `deleteArtifact` | any | yes | `ack.artifact.manage` | project | natural | `artifact.deleted` |
+| GET | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `getArtifact` | any | yes | `ack.artifact.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/download-url` | `createArtifactDownloadUrl` | any | yes | `ack.artifact.read` | project | none | `artifact.download_url_issued` |
+| POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/finalize` | `finalizeArtifact` | any | yes | `ack.artifact.create` | project | none | `artifact.available`, `artifact.finalize_rejected` |
+
 ### 频道与订阅
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -216,4 +227,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |
 
-> 共 111 个操作。
+> 共 117 个操作。

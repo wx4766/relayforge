@@ -21,6 +21,7 @@ const MUTABLE_TABLES = [
   'idempotency_records',
   'audience_snapshot_members',
   'audience_snapshots',
+  'artifacts',
   'message_artifacts',
   'messages',
   'threads',

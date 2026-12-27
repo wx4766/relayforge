@@ -47,6 +47,7 @@ const UUID_PARAM_DEFAULTS = [
   'sessionId',
   'workflowInstanceId',
   'decisionId',
+  'artifactId',
 ];
 
 function resolvePath(path: string, target: TenantFixture): string {
@@ -68,6 +69,7 @@ function resolvePath(path: string, target: TenantFixture): string {
   resolved = resolved.replace(':sessionId', target.sessionId);
   resolved = resolved.replace(':workflowInstanceId', target.workflowInstanceId);
   resolved = resolved.replace(':decisionId', target.decisionId);
+  resolved = resolved.replace(':artifactId', target.artifactId);
   return resolved;
 }
 
@@ -138,6 +140,7 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       sessionParticipants,
       workflowInstances,
       decisions,
+      artifacts,
     ] = await Promise.all([
       prisma.organization.findMany({
         orderBy: { slug: 'asc' },
@@ -376,6 +379,27 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
           resolvedAt: true,
         },
       }),
+      prisma.artifact.findMany({
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          projectId: true,
+          name: true,
+          artifactType: true,
+          contentType: true,
+          sizeBytes: true,
+          sha256: true,
+          version: true,
+          status: true,
+          storageKey: true,
+          sourcePrincipalId: true,
+          workItemId: true,
+          executionId: true,
+          retentionUntil: true,
+          availableAt: true,
+          deletedAt: true,
+        },
+      }),
     ]);
     return JSON.stringify({
       organizations,
@@ -407,6 +431,7 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
       sessionParticipants,
       workflowInstances,
       decisions,
+      artifacts,
     });
   }
 
@@ -426,8 +451,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(107);
-    expect(crossTenantEndpoints.length).toBe(96);
+    expect(protectedEndpoints.length).toBe(113);
+    expect(crossTenantEndpoints.length).toBe(102);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

@@ -156,8 +156,8 @@ describe('Agent presence projection (M2-01)', () => {
 });
 
 describe('M2 permission baseline in @relayforge/ack-core', () => {
-  it('exposes 36 permissions across 5 system roles with no duplicates', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(36);
+  it('exposes 39 permissions across 5 system roles with no duplicates', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(39);
     expect(SYSTEM_ROLE_DEFINITIONS.map((role) => role.key)).toEqual([
       SYSTEM_ROLES.ORG_ADMIN,
       SYSTEM_ROLES.ORG_MEMBER,
@@ -174,7 +174,7 @@ describe('M2 permission baseline in @relayforge/ack-core', () => {
       }
       totalGrants += role.permissions.length;
     }
-    expect(totalGrants).toBe(72);
+    expect(totalGrants).toBe(78);
   });
 
   it('keeps agent registry and channel governance human-only', () => {

@@ -243,6 +243,41 @@ export class MessagesService {
     };
   }
 
+  /**
+   * M5: message artifact references must resolve to AVAILABLE artifacts in the
+   * same project that the sender may read (project scope + resource ACL). The
+   * check runs inside the write transaction so a rejected reference cannot
+   * leave a message, outbox event or idempotency record behind.
+   */
+  private async assertUsableArtifacts(
+    tx: Prisma.TransactionClient,
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    artifactRefs: string[],
+  ): Promise<void> {
+    if (artifactRefs.length === 0) return;
+    const rows = await tx.artifact.findMany({
+      where: { id: { in: artifactRefs }, projectId, status: 'AVAILABLE' },
+      select: { id: true },
+    });
+    const allowed = await this.policy.filterAllowedResources(
+      projectId,
+      'artifact',
+      rows.map((row) => row.id),
+      PERMISSIONS.ARTIFACT_READ,
+      actor.principalId,
+    );
+    const invalid = artifactRefs.filter((id) => !allowed.has(id));
+    if (invalid.length > 0) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'artifactRefs must reference available artifacts in this project that the sender may read',
+        { artifactIds: invalid },
+      );
+    }
+  }
+
   private async persistMessage(
     tx: Prisma.TransactionClient,
     prepared: PreparedEnvelope,
@@ -253,6 +288,7 @@ export class MessagesService {
     auditAction: string,
     auditMetadata?: Record<string, unknown>,
   ): Promise<PersistedMessage> {
+    await this.assertUsableArtifacts(tx, actor, target.projectId, prepared.artifactRefs);
     const message = await tx.message.create({
       data: {
         projectId: target.projectId,

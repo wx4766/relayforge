@@ -96,8 +96,8 @@ export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export const ACL_EFFECTS = ['ALLOW', 'DENY'] as const;
 export type AclEffect = (typeof ACL_EFFECTS)[number];
 
-/** Resource types that support explicit resource-level ACL entries in M1. */
-export const ACL_RESOURCE_TYPES = ['project', 'team'] as const;
+/** Resource types that support explicit resource-level ACL entries (M5 adds artifacts). */
+export const ACL_RESOURCE_TYPES = ['project', 'team', 'artifact'] as const;
 export type AclResourceType = (typeof ACL_RESOURCE_TYPES)[number];
 
 export const AUDIT_OUTCOMES = ['SUCCESS', 'DENIED', 'FAILURE'] as const;
@@ -144,6 +144,9 @@ export const PERMISSIONS = {
   DECISION_READ: 'ack.decision.read',
   DECISION_REQUEST: 'ack.decision.request',
   DECISION_DECIDE: 'ack.decision.decide',
+  ARTIFACT_READ: 'ack.artifact.read',
+  ARTIFACT_CREATE: 'ack.artifact.create',
+  ARTIFACT_MANAGE: 'ack.artifact.manage',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -239,6 +242,9 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.DECISION_READ,
       PERMISSIONS.DECISION_REQUEST,
       PERMISSIONS.DECISION_DECIDE,
+      PERMISSIONS.ARTIFACT_READ,
+      PERMISSIONS.ARTIFACT_CREATE,
+      PERMISSIONS.ARTIFACT_MANAGE,
     ],
   },
   {
@@ -268,6 +274,8 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.WORKFLOW_MANAGE,
       PERMISSIONS.DECISION_READ,
       PERMISSIONS.DECISION_REQUEST,
+      PERMISSIONS.ARTIFACT_READ,
+      PERMISSIONS.ARTIFACT_CREATE,
     ],
   },
   {
@@ -286,6 +294,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.SESSION_READ,
       PERMISSIONS.WORKFLOW_READ,
       PERMISSIONS.DECISION_READ,
+      PERMISSIONS.ARTIFACT_READ,
     ],
   },
 ];
@@ -309,12 +318,13 @@ export const HUMAN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.DECISION_DECIDE,
 ];
 
-/** Permissions whose access can be narrowed/granted by resource ACL entries in M1. */
+/** Permissions whose access can be narrowed/granted by resource ACL entries. */
 export const ACL_CONTROLLABLE_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.PROJECT_READ,
   PERMISSIONS.PROJECT_UPDATE,
   PERMISSIONS.TEAM_READ,
   PERMISSIONS.TEAM_MANAGE,
+  PERMISSIONS.ARTIFACT_READ,
 ];
 
 /** Stable machine-readable reason codes recorded when authorization denies a request. */
@@ -341,6 +351,7 @@ export const AUTHORIZATION_DENY_REASONS = [
   'SESSION_CLOSED',
   'EXECUTION_OWNER_REQUIRED',
   'SELF_APPROVAL_FORBIDDEN',
+  'ARTIFACT_OWNER_REQUIRED',
 ] as const;
 
 export type AuthorizationDenyReason = (typeof AUTHORIZATION_DENY_REASONS)[number];
@@ -426,6 +437,11 @@ export const AUDIT_ACTIONS = {
   DECISION_REJECTED: 'decision.rejected',
   DECISION_EXPIRED: 'decision.expired',
   DECISION_CANCELLED: 'decision.cancelled',
+  ARTIFACT_UPLOAD_REQUESTED: 'artifact.upload_requested',
+  ARTIFACT_AVAILABLE: 'artifact.available',
+  ARTIFACT_FINALIZE_REJECTED: 'artifact.finalize_rejected',
+  ARTIFACT_DOWNLOAD_URL_ISSUED: 'artifact.download_url_issued',
+  ARTIFACT_DELETED: 'artifact.deleted',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -575,3 +591,30 @@ export const DECISION_TYPES = {
   GENERIC: 'ack.decision.generic',
   APPROVAL: 'ack.decision.approval',
 } as const;
+
+// ---------------------------------------------------------------------------
+// M5 — Artifact / Evidence (ADR-0009)
+// ---------------------------------------------------------------------------
+
+export const ARTIFACT_STATUSES = ['PENDING_UPLOAD', 'AVAILABLE', 'REJECTED', 'DELETED'] as const;
+export type ArtifactStatus = (typeof ARTIFACT_STATUSES)[number];
+
+/**
+ * Artifact bounds. Content is untrusted input: metadata is validated, content is
+ * only size-capped and hash-verified server-side, never parsed or executed.
+ */
+export const ARTIFACT_DEFAULTS = {
+  artifactType: 'file',
+  maxBytes: 100 * 1024 * 1024,
+  uploadUrlTtlSeconds: 900,
+  downloadUrlTtlSeconds: 300,
+  maxNameLength: 255,
+  maxTypeLength: 100,
+} as const;
+
+export const ARTIFACT_SHA256_PATTERN = /^[a-f0-9]{64}$/;
+export const ARTIFACT_TYPE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+/** Display names only: no control characters, so Content-Disposition stays safe. */
+export const ARTIFACT_NAME_PATTERN = /^[^\p{Cc}]{1,255}$/u;
+export const ARTIFACT_CONTENT_TYPE_PATTERN =
+  /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}$/;

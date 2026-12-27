@@ -1,5 +1,6 @@
 import type {
   AgentRegistration,
+  Artifact,
   AudienceSnapshot,
   Channel,
   ChannelMember,
@@ -478,5 +479,28 @@ export function toDecision(decision: Decision) {
     expiresAt: iso(decision.expiresAt),
     createdAt: decision.createdAt.toISOString(),
     updatedAt: decision.updatedAt.toISOString(),
+  };
+}
+
+/** Artifact metadata view. The server-side `storageKey` is never exposed. */
+export function toArtifact(artifact: Artifact) {
+  return {
+    id: artifact.id,
+    projectId: artifact.projectId,
+    name: artifact.name,
+    artifactType: artifact.artifactType,
+    contentType: artifact.contentType,
+    sizeBytes: artifact.sizeBytes,
+    sha256: artifact.sha256,
+    version: artifact.version,
+    supersedesArtifactId: artifact.supersedesArtifactId ?? null,
+    status: artifact.status,
+    sourcePrincipalId: artifact.sourcePrincipalId,
+    workItemId: artifact.workItemId ?? null,
+    executionId: artifact.executionId ?? null,
+    retentionUntil: iso(artifact.retentionUntil),
+    availableAt: iso(artifact.availableAt),
+    createdAt: artifact.createdAt.toISOString(),
+    updatedAt: artifact.updatedAt.toISOString(),
   };
 }

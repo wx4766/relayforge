@@ -55,6 +55,14 @@ export class AclService {
         });
         if (team) return;
       }
+    } else if (dto.resourceType === 'artifact') {
+      if (UUID_PATTERN.test(dto.resourceId)) {
+        const artifact = await this.prisma.artifact.findFirst({
+          where: { id: dto.resourceId, projectId: scope.project.id, status: { not: 'DELETED' } },
+          select: { id: true },
+        });
+        if (artifact) return;
+      }
     }
     await this.policy.recordOutOfScope(actor, {
       organizationId: scope.organization.id,

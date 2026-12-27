@@ -115,9 +115,9 @@ describe('M1 OpenAPI document', () => {
         (e) => `${e.method} ${e.path}`,
       ),
     );
-    expect(manifestRoutes.size).toBe(111);
+    expect(manifestRoutes.size).toBe(117);
     expect(manifest.publicEndpoints).toHaveLength(4);
-    expect(manifest.protectedEndpoints).toHaveLength(107);
+    expect(manifest.protectedEndpoints).toHaveLength(113);
     expect([...documented].sort()).toEqual([...manifestRoutes].sort());
   });
 
