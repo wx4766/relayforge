@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+### Added — M6 DefectCase (Engineering Pack thin slice)
+
+- **M6-01 DefectCase**
+  - 迁移 `20261227060000_m6_defect_case_domain`：领域表 `defect_cases`、`defect_case_evidence`、枚举 `DefectCaseStatus`（7 态）；领域权限 4 项与 9 条角色映射种子（累计 43 权限 / 5 角色 / 87 映射）
+  - 创建疑似缺陷（默认 `SUSPECTED`）并在同一事务创建关联 ACK WorkItem（`workItem.domainRef = { type: 'relayforge.engineering.defect-case', id }`）；支持 `Idempotency-Key`
+  - M6 调查状态机 `SUSPECTED→EVIDENCE_COLLECTION→INVESTIGATING⇄NEED_MORE_EVIDENCE`，非法转换 409，条件更新防并发；分类态仅经 `classify` 进入
+  - 领域权限定义于 `@relayforge/engineering-domain`（ACK 包零领域词）；架构门禁新增 R7（后端 ACK 模块不得 import 领域包）
+- **M6-02 Evidence Collaboration**
+  - 6 个领域消息 Schema 在启动时注册：`relayforge.engineering.defect.{suspected,evidence.request,evidence.submitted,challenge,clarification,verdict.proposed}@1.0`（ADR-0020 命名）；经既有消息管道校验、持久化并支持 `artifactRefs`
+  - 证据集 `POST /defect-cases/{id}/evidence`：仅接受同项目、`AVAILABLE`、调用者 ACL 可读的 Artifact；唯一 `(defect_case_id, artifact_id)` 去重；记录提交人与时间
+- **M6-03 Defect Classification**
+  - `POST /defect-cases/{id}/classify`：`CONFIRMED/NOT_A_DEFECT/DUPLICATE` 强制 `rationale` + 至少一个本案证据集内的 Artifact 引用；`NEED_MORE_EVIDENCE` 可无证据；终态不可再改；审计 `relayforge.engineering.defect.classified`
+- **API 与契约**：7 个新操作（OpenAPI 124 操作 / 90 path / 96 Schema）；授权清单 124 路由（4 公开 / 120 受保护 / 109 跨租户）；跨租户快照新增 2 张领域表
+- **E2E 黄金路径**：`tests/e2e/defect-case-flow.e2e.test.ts`（人工 + Worker + Agent Connector SDK：证据请求消息→投递→收件箱回执→预签名 Artifact 上传→证据提交→挂载→定性→审计还原）
+- **测试与文档**：40 文件 / 224 条 / 0 skipped；覆盖率 lines 92.55%、statements 91.19%、functions 97.05%、branches 80.98%（新增 `domain/src/**` 92/91/98/85 与 `defects/**` 96/95/98/82 阈值）；迁移门禁 38 表/43-5-87/7 条；`m6-implementation-record.md`、`m6-review.md`、权限目录/迁移策略/测试策略/推进表/README
+
 ### Added — Pre-M6 closeout (2026-12-27)
 
 - **ADR-0018**：明确 Phase 1–4 ACK 形态为“契约包（`packages/ack-*`）+ 单体内核模块（RelayForge backend 内领域无关模块）”，M9 抽取为准入条件；架构门禁新增 **R7**（内核模块不得 import 领域包）

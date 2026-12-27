@@ -138,3 +138,17 @@
 | 迁移门禁 | `scripts/migration-test.mjs` | 36 张表、39/5/78 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、6 条迁移记录、幂等重跑 |
 
 > 截至 M5 交付：带 `TEST_DATABASE_URL` 的全量测试为 **36 个文件 / 203 条**（0 skipped）；覆盖率 lines 92.26%（2551/2765）、statements 90.86%（2647/2913）、functions 96.96%（640/660）、branches 80.49%（1490/1851）；新增 `artifacts/**` 目录阈值 lines 89 / statements 86 / functions 94 / branches 74；`pnpm check` 无数据库时 **89 passed / 114 skipped**；OpenAPI 117 操作 / 85 path / 88 Schema；授权清单 117 路由（4 公开 / 113 受保护 / 102 跨租户）。
+
+## M6 测试基线明细
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| 领域单元（8） | `applications/relayforge-engineering/domain/src/defect.test.ts` | M6 状态机与允许转换、定性 verdict→status 映射、领域权限/审计命名空间、6 个领域消息 Schema 的合法/非法/未知字段校验、Manifest `.vN` ↔ `schemaVersion` 映射（ADR-0020） |
+| DefectCase 集成（6） | `tests/integration/defects.integration.test.ts` | 创建（同事务 WorkItem、`domainRef`、审计、`Idempotency-Key` 重放/冲突、查看者 403、outsider 403、Agent 可创建、参数校验）；状态机与 5 步转换审计、非法转换 409、PATCH 校验、空 PATCH 400、权限负向；证据挂载（去重、仅 AVAILABLE、同项目、ACL 可读、重复无审计）；定性（不可定性状态 409、无证据/非证据集引用 400、`NEED_MORE_EVIDENCE`、`CONFIRMED` 证据引用、终态 409、并发 `[200,409]`、viewer 403）；领域消息 Schema（列表可见、合法消息 `schemaRegistered=true`、非法 payload 400 + 审计不落库、`artifactRefs` 证据提交、空白 challenge 400） |
+| M6 契约（1） | `tests/contract/m6-api.contract.test.ts` | 7 个 DefectCase 操作的真实响应（201/200/200/200/200/200/200）与 409 错误信封对照 OpenAPI；领域 Schema 已注册 |
+| E2E 黄金路径（1） | `tests/e2e/defect-case-flow.e2e.test.ts` | 真实 HTTP + Worker（Outbox→Delivery→Inbox）+ Connector SDK：创建疑似缺陷→请求证据消息→Worker 投递→Agent 轮询/ack/process→Agent SDK 预签名上传 Artifact→证据提交消息→人工挂载证据/转 INVESTIGATING/定性 CONFIRMED→审计链路还原；`tests/e2e/` 不再是占位目录 |
+| 跨租户安全（8，扩展） | `tests/security/cross-tenant.security.test.ts` | 清单 124 条（4 公开 + 120 受保护，109 条 `crossTenant`）；夹具新增 `defectCaseId`；快照新增 `defect_cases`、`defect_case_evidence` 两张表 |
+| 迁移门禁 | `scripts/migration-test.mjs` | 38 张表、43/5/87 种子（39 ACK + 4 Engineering Pack）、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、7 条迁移记录、幂等重跑 |
+| 架构门禁 | `scripts/check-architecture.mjs` | 规则增至 7 条：R7 要求后端 ACK 运行时模块不得 import 领域包（仅 `defects/` 等领域模块例外） |
+
+> 截至 M6 交付：带 `TEST_DATABASE_URL` 的全量测试为 **40 个文件 / 224 条**（0 skipped）；覆盖率 lines 92.55%（2761/2983）、statements 91.19%（2870/3147）、functions 97.05%（692/713）、branches 80.98%（1606/1983）；新增目录阈值 `applications/*/domain/src/**`（92/91/98/85）与 `applications/*/backend/src/defects/**`（96/95/98/82）；`pnpm check` 无数据库时 **99 passed / 125 skipped**（18 文件通过 / 22 跳过）；OpenAPI 124 操作 / 90 path / 96 Schema；授权清单 124 路由（4 公开 / 120 受保护 / 109 跨租户）。
