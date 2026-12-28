@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
-> **更新日期**：2026-12-27
+> **更新日期**：2026-12-28
 > **当前分支**：`main`
-> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 下一步 M7（按 dogfood 输入裁剪）
+> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ 下一步 M7（按 dogfood 输入裁剪）
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -27,12 +27,12 @@
 | **测试加固（M4 后）** | 覆盖率门禁、防跳过门禁、worker 进程级测试、10–12 并发强化、修复 dev/worker 启动脚本 | ✅ | 33 文件 182 条；覆盖率 lines 92.32% / statements 91.04% / functions 97.04% / branches 80.73%；`pnpm test:ci` 0 skipped；合入 `main` `9290025` | — |
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | ✅ | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限扩展获批；合入 `main` `788a2c2` | — |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` `ff86fd6` | — |
-| **Phase 2 控制台与演示（D-03）** | 3 页面控制台（工作台/DefectCase 详情/审批中心）、一键 demo、浏览器黄金路径、自用记录 | ✅ | 44 文件 238 条（+11 前端单测，0 skipped）；`pnpm demo:up` 全新数据卷实跑；`console-smoke.mjs` 真实 Chromium 走通并 12 张截图零控制台错误；`console-demo-plan.md` / `dogfood-notes.md` | 云端 CI 待 GitHub 登录（P1-01）；M7 按 dogfood 输入启动 |
+| **Phase 2 控制台与演示（D-03）** | 3 页面控制台（工作台/DefectCase 详情/审批中心）、一键 demo、浏览器黄金路径、自用记录 | ✅ | 44 文件 238 条（+11 前端单测，0 skipped）；`pnpm demo:up` 全新数据卷实跑；`console-smoke.mjs` 真实 Chromium 走通并 12 张截图零控制台错误；`console-demo-plan.md` / `dogfood-notes.md`；`github.com/wx4766/relayforge`（private）建仓，PR #1 CI 4/4 通过 | M7 按 dogfood 输入启动 |
 | **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。
+**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。**云端 CI 实跑（2026-12-28）**：首次 push 触发 run `52229065773` 暴露 2 个 CI 专属问题（Authorization job 缺 Prisma client；并发测试假设时序）并修复；PR #1 CI run `52231496769` 4/4 job 通过（Quality gates、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan）。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -143,7 +143,7 @@
 | Q-04 | Inbox 数据库侧分页（替换内存过滤分页） | M8 前 | ⬜ |
 | Q-05 | 其余写接口 `Idempotency-Key`：WorkItem PATCH、Execution renew/complete/fail/cancel、Session participant add/remove 与 close、Workflow event/cancel、Decision approve/reject、Artifact finalize/download-url | M8 前（统一处理） | 🟡 创建/启动类 6 个接口已完成 |
 | Q-06 | Connector SDK/CLI Artifact 上传（M3-03 范围） | M3 收口 | ✅ SDK 完成（单元 + 真实 HTTP 集成）；CLI 命令未加 |
-| Q-07 | 独立审查与 PR/CI 真实运行：当前评审由同一实现 Agent 完成，仓库无 remote/PR，`.github/workflows/ci.yml` 未在托管平台执行 | 流程治理 | ⬜ 待人类决定托管仓库/远程 |
+| Q-07 | 独立审查与 PR/CI 真实运行 | 流程治理 | 🟡 仓库/PR/CI 已真实运行：`wx4766/relayforge`（private）、PR #1、 Actions run `52231496769` 全绿；独立审查仍待非实现方 |
 | Q-08 | 领域表与 ACK 表分目录管理的「目录分治」：目前仍在同一 `prisma/migrations` 目录（M6 起以迁移名前缀区分，M9 抽取时拆目录） | M9 | ⬜ 记录偏离 |
 
 ## 4.5 M6 Engineering Pack（已完成并合入 `main`）
@@ -173,7 +173,7 @@
 | P0-08 | 一键 demo（seed/agent/up + CLI upload/serve） | `pnpm demo:up` 起全栈并走通演示剧本 | ✅ |
 | P0-09 | Playwright 浏览器实测与截图 | 黄金路径无控制台错误 + 截图留证 | ✅ |
 | P0-10 | 文档与全量门禁 | README/CHANGELOG/测试策略；`check`/`test:ci`/`build` 通过 | ✅ |
-| P1-01 | 云端仓库 + CI 首次真实运行（Q-07） | 需 GitHub 登录后执行 | ⛔ 待 GitHub 登录 |
+| P1-01 | 云端仓库 + CI 首次真实运行（Q-07） | 建仓 push；GitHub Actions 全部门禁实跑通过 | ✅ 仓库 `wx4766/relayforge`（private）；首跑暴露 2 个 CI 专属问题已修复（PR #1）；PR CI run `52231496769` 4/4 通过 |
 | P1-02 | Dogfood 记录 | 首轮自用摩擦点 ≥5 条 | ✅ |
 
 ## 5. 端到端金色路径（所有里程碑的验收主线）

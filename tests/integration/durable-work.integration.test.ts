@@ -662,8 +662,12 @@ describe.skipIf(!testDatabaseUrl)('M4 Durable work (work items, executions, sess
     expect(await prisma.execution.count({ where: { workItemId: racedId } })).toBe(1);
     expect(await prisma.lease.count({ where: { workItemId: racedId, status: 'ACTIVE' } })).toBe(1);
 
-    // Ten concurrent state transitions from the same stale read: only the first
-    // conditional update wins, the rest are rejected as conflicts.
+    // Ten concurrent PATCHes race to move the item from OPEN to IN_PROGRESS.
+    // The first request that observes OPEN wins the conditional update; a
+    // request that read OPEN before the winner committed loses with 409, while
+    // a request that reads after the commit sees IN_PROGRESS already set and
+    // returns an idempotent 200 no-op. The timing-independent invariant is that
+    // exactly one real status transition (and audit event) happens.
     const transitionItem = await createWorkItem({ title: 'Transition race item' });
     expect(transitionItem.status).toBe(201);
     const transitionId = transitionItem.body.id as string;
@@ -676,8 +680,14 @@ describe.skipIf(!testDatabaseUrl)('M4 Durable work (work items, executions, sess
           .send({ status: 'IN_PROGRESS' }),
       ),
     );
-    expect(transitions.filter((response) => response.status === 200)).toHaveLength(1);
-    expect(transitions.filter((response) => response.status === 409)).toHaveLength(9);
+    expect(
+      transitions.every((response) => response.status === 200 || response.status === 409),
+    ).toBe(true);
+    const winners = transitions.filter((response) => response.status === 200);
+    expect(winners.length).toBeGreaterThanOrEqual(1);
+    for (const winner of winners) {
+      expect(winner.body.status).toBe('IN_PROGRESS');
+    }
     expect(
       await prisma.auditEvent.count({
         where: { resourceId: transitionId, action: AUDIT_ACTIONS.WORK_ITEM_STATUS_CHANGED },

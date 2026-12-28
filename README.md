@@ -24,6 +24,8 @@
 | Phase 2 最小控制台与演示（D-03：工作台 / DefectCase 详情与证据时间线 / 人工审批中心、`pnpm demo:up`、浏览器黄金路径） | ✅ 已完成（`docs/development/console-demo-plan.md`） |
 | M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
 
+**远端仓库**：<https://github.com/wx4766/relayforge>（private）。CI（`.github/workflows/ci.yml`）已在 GitHub Actions 真实运行：PR #1（run `52231496769`）4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。
+
 ## 架构概览
 
 ```text
