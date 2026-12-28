@@ -204,7 +204,7 @@
 | D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已获老汪批准，随 `feat/m4-durable-work` 合入 `main`（`f835c8d`，2026-12-26） | ✅ 已完成 |
 | D-05 | M5 权限模型扩展（新增 3 权限 `ack.artifact.read/create/manage`、6 条角色映射、拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作、ACL 资源类型 `artifact` 且 `ack.artifact.read` 受 ACL 控制） | 已获老汪批准，随 `feat/m5-evidence` 合入 `main`（`788a2c2`，2026-12-27） | ✅ 已完成 |
 | D-06 | M6 领域权限模型扩展（新增 4 项 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作） | 老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准；经 R6-07–R6-13 修复后随 `feat/m6-defect-case` 合入 `main`（`ff86fd6`，227 条测试 0 skipped） | ✅ 已完成 |
-| D-07 | M7 领域权限模型扩展（新增 7 项 `relayforge.engineering.{patch,verification,merge}.*`、16 条角色映射，`merge.approve` 仅授 `PROJECT_ADMIN` 且审批仍走人类专属 `ack.decision.decide`） | 用户 2026-12-28 指示“按你推荐执行，高质量的完成这些任务”，视为批准，随 `feat/m7-e2e-closure` 合入 | 🟡 已实施，待合入记录 |
+| D-07 | M7 领域权限模型扩展（新增 7 项 `relayforge.engineering.{patch,verification,merge}.*`、16 条角色映射，`merge.approve` 仅授 `PROJECT_ADMIN` 且审批仍走人类专属 `ack.decision.decide`） | 用户 2026-12-28 指示“按你推荐执行，高质量的完成这些任务”，视为批准，随 PR #2 合入 `main` | ✅ 已实施并合入（PR #2） |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -231,4 +231,4 @@
 | 2026-12-27 | M6 DefectCase 领域薄切：`defect_cases`/`defect_case_evidence`、状态机、证据集、定性、6 个领域消息 Schema、首条 E2E 黄金路径；40 文件 224 条 0 skipped | `feat/m6-defect-case` |
 | 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
 | 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main`（`94c587b`） |
-| 2026-12-28 | P2.5 + M7：组织/成员入口、轮询、结构化审计、description 清空、traceId→审计/Outbox；PatchProposal/VerificationRun/合并授权快照/GitHub required status + Webhook；控制台补丁面板 | `feat/m7-e2e-closure` → `main`（待合入） |
+| 2026-12-28 | P2.5 + M7：组织/成员入口、轮询、结构化审计、description 清空、traceId→审计/Outbox；PatchProposal/VerificationRun/合并授权快照/GitHub required status + Webhook；控制台补丁面板 | `feat/m7-e2e-closure` → `main`（PR #2；CI run `52281518266` 4/4 通过） |
