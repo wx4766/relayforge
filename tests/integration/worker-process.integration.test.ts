@@ -140,8 +140,8 @@ describe.skipIf(!testDatabaseUrl)('Worker processes (outbox dispatcher)', () => 
   });
 
   afterAll(async () => {
-    await app.close();
-    await prisma.$disconnect();
+    await app?.close();
+    await prisma?.$disconnect();
   });
 
   function startWorker(workerId: string): WorkerHandle {

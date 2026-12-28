@@ -116,6 +116,8 @@ jobs:
         run: pnpm check:authz
       - name: Generate Prisma client
         run: pnpm --filter @relayforge/engineering-backend run prisma:generate
+      - name: Build workspace libraries
+        run: pnpm build:libs
       - name: Apply migrations on a clean database
         run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
         env:
