@@ -499,17 +499,33 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       ).status,
     ).toBe(403);
 
-    // Two concurrent classifications: exactly one wins, the other sees a conflict.
+    // Two concurrent terminal classifications: the first commits CONFIRMED,
+    // and the second either loses the conditional update or reads the terminal
+    // case; exactly one succeeds and the other is a conflict at any timing.
     const raceCaseId = await moveTo('INVESTIGATING');
+    const raceArtifact = await createAvailableArtifact(tenant.admin.token, 'race.log');
+    await api(app)
+      .post(`${defectsPath()}/${raceCaseId}/evidence`)
+      .set(bearer(tenant.admin.token))
+      .send({ artifactIds: [raceArtifact] })
+      .expect(200);
     const race = await Promise.all([
       api(app)
         .post(`${defectsPath()}/${raceCaseId}/classify`)
         .set(bearer(tenant.admin.token))
-        .send({ verdict: 'NEED_MORE_EVIDENCE', rationale: 'Need logs' }),
+        .send({
+          verdict: 'CONFIRMED',
+          rationale: 'Race winner A',
+          evidenceArtifactIds: [raceArtifact],
+        }),
       api(app)
         .post(`${defectsPath()}/${raceCaseId}/classify`)
         .set(bearer(tenant.admin.token))
-        .send({ verdict: 'NEED_MORE_EVIDENCE', rationale: 'Need metrics' }),
+        .send({
+          verdict: 'CONFIRMED',
+          rationale: 'Race winner B',
+          evidenceArtifactIds: [raceArtifact],
+        }),
     ]);
     expect(race.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(
