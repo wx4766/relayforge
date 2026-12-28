@@ -28,6 +28,7 @@ export interface DispatchSummary {
 interface MessageDispatchPayload {
   messageId: string;
   recipientPrincipalIds: string[];
+  traceId?: string;
 }
 
 const DEFAULT_MAX_ROUNDS = 50;
@@ -50,6 +51,9 @@ function parseDispatchPayload(payload: unknown): MessageDispatchPayload {
   return {
     messageId: record.messageId,
     recipientPrincipalIds: record.recipientPrincipalIds as string[],
+    ...(typeof record.traceId === 'string' && record.traceId.length > 0
+      ? { traceId: record.traceId }
+      : {}),
   };
 }
 

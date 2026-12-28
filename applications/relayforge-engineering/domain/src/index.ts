@@ -25,3 +25,4 @@ export const ENGINEERING_DECISION_TYPES = [
 ] as const;
 
 export * from './defect';
+export * from './patch';

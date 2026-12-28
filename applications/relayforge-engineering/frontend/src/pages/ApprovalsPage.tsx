@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { api, errorMessage } from '../lib/api';
 import { formatDateTime, shortId } from '../lib/format';
 import { DECISION_TYPE_DEFAULTS } from '../lib/transitions';
-import type { Decision, DefectCaseView, Organization, Project } from '../lib/types';
+import type {
+  Decision,
+  DefectCaseView,
+  Organization,
+  PatchProposalView,
+  Project,
+} from '../lib/types';
 import { Notice } from '../components/Notice';
 import { DecisionStatusPill } from '../components/StatusPill';
 
@@ -23,6 +29,7 @@ export function ApprovalsPage({
 }: ApprovalsPageProps) {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [defects, setDefects] = useState<DefectCaseView[]>([]);
+  const [patches, setPatches] = useState<PatchProposalView[]>([]);
   const [filter, setFilter] = useState<'PENDING' | 'ALL'>('PENDING');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,12 +48,14 @@ export function ApprovalsPage({
     async (quiet = false) => {
       if (!quiet) setLoading(true);
       try {
-        const [decisionList, defectList] = await Promise.all([
+        const [decisionList, defectList, patchList] = await Promise.all([
           api.listDecisions(project.id),
           api.listDefectCases(project.id),
+          api.listPatchProposals(project.id).catch(() => [] as PatchProposalView[]),
         ]);
         setDecisions(decisionList);
         setDefects(defectList);
+        setPatches(patchList);
         setNewCaseId((previous) =>
           previous && defectList.some((item) => item.id === previous)
             ? previous
@@ -67,6 +76,13 @@ export function ApprovalsPage({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!busy && document.visibilityState === 'visible') void load(true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [load, busy]);
+
   const pending = useMemo(() => decisions.filter((item) => item.status === 'PENDING'), [decisions]);
   const visible = useMemo(
     () => (filter === 'PENDING' ? pending : decisions),
@@ -83,7 +99,21 @@ export function ApprovalsPage({
     try {
       if (action === 'approve') {
         await api.approveDecision(project.id, active.id, note.trim() || undefined);
-        setActionInfo('审批已通过');
+        if (active.decisionType === 'relayforge.engineering.merge-authorization') {
+          try {
+            const synced = await api.syncMergeAuthorization(
+              project.id,
+              active.resourceId,
+              active.id,
+            );
+            setActionInfo(`审批已通过；${synced.message}`);
+          } catch (syncError) {
+            setActionInfo('审批已通过，但 GitHub 门禁同步失败，请在缺陷详情页重试同步');
+            setActionError(errorMessage(syncError));
+          }
+        } else {
+          setActionInfo('审批已通过');
+        }
       } else {
         await api.rejectDecision(project.id, active.id, note.trim() || undefined);
         setActionInfo('审批已拒绝');
@@ -275,10 +305,17 @@ export function ApprovalsPage({
                       <DecisionStatusPill status={decision.status} />
                     </div>
                     <div className="meta-row">
-                      <span className="muted small mono">
-                        {decision.resourceType}:{shortId(decision.resourceId, 12)}
+                      <span className="muted small">
+                        {decision.resourceType === 'defect_case'
+                          ? `缺陷：${defects.find((item) => item.id === decision.resourceId)?.title ?? shortId(decision.resourceId, 12)}`
+                          : decision.resourceType === 'patch_proposal'
+                            ? `补丁：${patches.find((item) => item.id === decision.resourceId)?.summary ?? shortId(decision.resourceId, 12)}`
+                            : `${decision.resourceType}:${shortId(decision.resourceId, 12)}`}
                       </span>
-                      <span className="muted small">{formatDateTime(decision.createdAt)}</span>
+                      <span className="muted small">
+                        发起人 {shortId(decision.requestedByPrincipalId)} ·{' '}
+                        {formatDateTime(decision.createdAt)}
+                      </span>
                     </div>
                   </a>
                 </li>

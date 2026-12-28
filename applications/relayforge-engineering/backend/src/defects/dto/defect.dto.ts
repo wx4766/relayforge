@@ -8,6 +8,7 @@ import {
   Length,
   Matches,
 } from 'class-validator';
+import { ValidateIf } from 'class-validator';
 import {
   DEFECT_CASE_STATUSES,
   DEFECT_CLASSIFICATION_VERDICTS,
@@ -52,11 +53,12 @@ export class UpdateDefectCaseDto {
   @Matches(/\S/, { message: 'title must not be blank' })
   title?: string;
 
-  @SkipIfUndefined()
+  /** `null` explicitly clears the description; omitted leaves it unchanged. */
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString()
   @Length(1, 4000)
   @Matches(/\S/, { message: 'description must not be blank' })
-  description?: string;
+  description?: string | null;
 
   @SkipIfUndefined()
   @IsIn(DEFECT_SEVERITIES)

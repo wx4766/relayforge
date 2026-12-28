@@ -6,6 +6,7 @@ import {
   type PrincipalKind,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { currentTraceId } from '../common/trace-context';
 
 export interface AuditRecordInput {
   /** Optional transaction client so events commit atomically with the mutation they describe. */
@@ -46,6 +47,17 @@ export class AuditService {
   async record(input: AuditRecordInput): Promise<void> {
     try {
       const client = input.client ?? this.prisma;
+      const traceId = currentTraceId();
+      // ADR-0013: every request-scoped audit event carries its trace id in
+      // metadata (never in credentials/payloads) so HTTP -> outbox -> worker
+      // actions can be correlated. Events without metadata stay metadata-less.
+      const metadata =
+        input.metadata && typeof input.metadata === 'object' && !Array.isArray(input.metadata)
+          ? {
+              ...(input.metadata as Record<string, unknown>),
+              ...(traceId && !('traceId' in input.metadata) ? { traceId } : {}),
+            }
+          : input.metadata;
       await client.auditEvent.create({
         data: {
           organizationId: input.organizationId ?? null,
@@ -58,9 +70,9 @@ export class AuditService {
           outcome: input.outcome,
           requestId: input.requestId ?? null,
           metadata:
-            input.metadata === undefined || input.metadata === null
+            metadata === undefined || metadata === null
               ? undefined
-              : (input.metadata as Prisma.InputJsonValue),
+              : (metadata as Prisma.InputJsonValue),
         },
       });
     } catch (error) {

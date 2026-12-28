@@ -9,7 +9,7 @@ import { loadLocalEnv } from './env';
 
 async function bootstrap(): Promise<void> {
   loadLocalEnv();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   configureApp(app);
   // Optional single-origin hosting of the built console (Phase 2, D-03). The
   // console uses hash routing, so no SPA rewrite middleware is required.

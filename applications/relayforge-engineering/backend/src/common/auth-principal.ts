@@ -12,6 +12,7 @@ export interface AuthenticatedPrincipal {
 
 export interface RequestWithId extends Request {
   requestId: string;
+  traceId: string;
 }
 
 export interface RequestWithAuth extends RequestWithId {

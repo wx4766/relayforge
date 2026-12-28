@@ -18,7 +18,7 @@ export async function createTestApp(
     builder = builder.overrideProvider(override.provide as never).useValue(override.useValue);
   }
   const moduleRef = await builder.compile();
-  const app = moduleRef.createNestApplication();
+  const app = moduleRef.createNestApplication({ rawBody: true });
   configureApp(app);
   await app.init();
   return app;

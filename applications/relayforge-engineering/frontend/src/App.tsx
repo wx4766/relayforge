@@ -6,6 +6,7 @@ import { Notice } from './components/Notice';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { DefectDetailPage } from './pages/DefectDetailPage';
 import { LoginPage } from './pages/LoginPage';
+import { SetupPage } from './pages/SetupPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 
 export function App() {
@@ -87,6 +88,13 @@ export function App() {
     setPendingCount(count);
   }, []);
 
+  const handleProjectCreated = useCallback((created: Project) => {
+    setProjects((current) => [...current, created]);
+    localStorage.setItem('rf.console.project', created.id);
+    setProjectId(created.id);
+    window.location.hash = '#/setup';
+  }, []);
+
   if (!session) {
     return <LoginPage />;
   }
@@ -94,7 +102,12 @@ export function App() {
   const organization = orgs.find((item) => item.id === orgId) ?? null;
   const project = projects.find((item) => item.id === projectId) ?? null;
   const effectiveRoute: Route = route.name === 'login' ? { name: 'workspace' } : route;
-  const activeNav = effectiveRoute.name === 'approvals' ? 'approvals' : 'workspace';
+  const activeNav =
+    effectiveRoute.name === 'approvals'
+      ? 'approvals'
+      : effectiveRoute.name === 'setup'
+        ? 'setup'
+        : 'workspace';
 
   return (
     <div className="shell">
@@ -123,6 +136,12 @@ export function App() {
             {pendingCount !== null && pendingCount > 0 && (
               <span className="nav-badge">{pendingCount}</span>
             )}
+          </a>
+          <a
+            href="#/setup"
+            className={`nav-link ${activeNav === 'setup' ? 'nav-link--active' : ''}`}
+          >
+            组织与成员
           </a>
         </nav>
         <div className="topbar-right">
@@ -192,13 +211,26 @@ export function App() {
             </p>
           </section>
         )}
-        {organization && !project && !booting && (
+        {organization && effectiveRoute.name === 'setup' && (
+          <SetupPage
+            key={organization.id}
+            organization={organization}
+            project={project}
+            projects={projects}
+            currentPrincipalId={session.principal.id}
+            onProjectCreated={handleProjectCreated}
+            onBack={() => {
+              window.location.hash = '#/';
+            }}
+          />
+        )}
+        {organization && !project && !booting && effectiveRoute.name !== 'setup' && (
           <section className="card empty-state">
             <h2>组织下还没有项目</h2>
-            <p className="muted">
-              当前组织「{organization.name}」没有项目。运行 <code>pnpm demo:seed</code>{' '}
-              创建演示项目。
-            </p>
+            <p className="muted">当前组织「{organization.name}」没有项目。</p>
+            <a className="btn btn--primary" href="#/setup">
+              去创建项目
+            </a>
           </section>
         )}
         {organization && project && effectiveRoute.name === 'workspace' && (

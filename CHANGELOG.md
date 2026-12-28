@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Added — P2.5 usability/trace patch + M7 Patch/Verification/Merge Authorization
+
+- **控制台 P2.5**：新增 `#/setup`「组织与成员」页（新建项目、创建人类成员、加入项目并赋角色、成员列表），解决自审批死路所需的第二个真实人类；DefectCase 详情与审批中心每 5 秒静默轮询；审计时间线改为结构化键值；`description` 可清空（显式 `null`，同步关联 WorkItem）；审批列表显示发起人/缺陷或补丁摘要
+- **OBS-01a**：`x-trace-id`/`x-request-id` 中间件与 `AsyncLocalStorage` 上下文；审计 metadata 自动补 `traceId`（仅对象 metadata）；Outbox `message.dispatch` 载荷携带 Enqueue 时 `traceId` 并由 Delivery 解析
+- **M7 领域层**：`patch_proposals` / `verification_runs` / `github_webhook_deliveries` 迁移（累计 41 表 / 50 权限 / 5 角色 / 103 映射 / 8 迁移）；`ENGINEERING_PATCH_PERMISSIONS`（7 项，D-07 获批）、4 个 `relayforge.engineering.patch.*@1.0` 消息 Schema、`validateTestReport` 闭合报告 Schema 校验、`MergeSnapshot` 确定性哈希
+- **M7 后端**：PatchProposal（仅 CONFIRMED DefectCase、可读 patch Artifact、`Idempotency-Key`、替代链/旧授权过期）；独立 VerificationRun（作者禁止自验、验证者本人提交、headSha 绑定、PASSED/FAILED 强制服务端解析校验 JSON 测试报告、失败回流后最新非 PASSED 阻止合并）；Merge Authorization（快照绑定 Decision、自批禁止、过期/快照变化自动失效）；GitHub 集成（仓库白名单、PR head/base 校验、`relayforge/merge-authorization` commit status、HMAC Webhook 验签 + delivery 去重、PR synchronize/merged/closed 事件）
+- **M7 API/契约**：新增 7 个受保护操作 + 1 个公开 Webhook（累计 132 操作 / 97 path / 107 Schema；授权清单 127 受保护 / 116 跨租户）；控制台 DefectCase 详情新增补丁提案、验证报告上传、合并授权申请与 GitHub 门禁同步面板
+- **Tests**：`patch.test.ts` 14 条、`patches.integration.test.ts` 6 条（含 GitHub HTTP 桩与签名 Webhook）、`p25-observability.integration.test.ts` 2 条、对象存储有界读取边界测试；全量 `pnpm test:ci` 通过（详见 `docs/development/p25-m7-implementation-record.md`）
+
 ### Added — Phase 2 minimal console & demo (D-03)
 
 - **Console**（React 19 + Vite 7，`applications/relayforge-engineering/frontend`，~2.1k 行）：hash 路由 + `sessionStorage` 会话 + 单飞刷新令牌；登录页；项目工作台（统计、状态筛选、新建疑似缺陷、Agent 在线状态、待决审批）；DefectCase 详情（状态流转、编辑、证据集 + 浏览器预签名直传/挂载/下载、协作消息 + `evidence.request` 发送、定性表单含根因与证据勾选、审计时间线）；人工审批中心（待决/全部、通过/拒绝、发起合并授权、发起人自审禁用提示）

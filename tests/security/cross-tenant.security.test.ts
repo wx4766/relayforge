@@ -49,6 +49,8 @@ const UUID_PARAM_DEFAULTS = [
   'decisionId',
   'artifactId',
   'defectCaseId',
+  'patchProposalId',
+  'verificationId',
 ];
 
 function resolvePath(path: string, target: TenantFixture): string {
@@ -72,6 +74,9 @@ function resolvePath(path: string, target: TenantFixture): string {
   resolved = resolved.replace(':decisionId', target.decisionId);
   resolved = resolved.replace(':artifactId', target.artifactId);
   resolved = resolved.replace(':defectCaseId', target.defectCaseId);
+  // M7 placeholder paths only need a valid UUID: the project guard denies first.
+  resolved = resolved.replace(':patchProposalId', target.defectCaseId);
+  resolved = resolved.replace(':verificationId', target.defectCaseId);
   return resolved;
 }
 
@@ -485,8 +490,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(120);
-    expect(crossTenantEndpoints.length).toBe(109);
+    expect(protectedEndpoints.length).toBe(127);
+    expect(crossTenantEndpoints.length).toBe(116);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

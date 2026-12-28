@@ -91,6 +91,7 @@ function resolvesInto(file, specifier, targetDir) {
 /** Backend directories that are allowed to depend on the domain pack (ADR-0018). */
 const DOMAIN_MODULE_PREFIXES = [
   'applications/relayforge-engineering/backend/src/defects/',
+  'applications/relayforge-engineering/backend/src/patches/',
   'applications/relayforge-engineering/backend/src/cli/',
   'applications/relayforge-engineering/backend/src/bootstrap/',
 ];

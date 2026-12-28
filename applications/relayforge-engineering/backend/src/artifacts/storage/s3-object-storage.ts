@@ -183,6 +183,29 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
+  async getObjectBuffer(key: string, maxBytes: number): Promise<Buffer | null> {
+    try {
+      const response = await this.client.send(
+        new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
+      );
+      const body = response.Body as AsyncIterable<Uint8Array> | undefined;
+      if (!body) return null;
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of body) {
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          throw new Error(`Object exceeds maximum allowed size of ${maxBytes} bytes`);
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks, total);
+    } catch (error) {
+      if (isMissingObject(error)) return null;
+      throw error;
+    }
+  }
+
   async deleteObject(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }

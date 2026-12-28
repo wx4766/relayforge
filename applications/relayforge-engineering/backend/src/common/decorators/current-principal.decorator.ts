@@ -15,10 +15,16 @@ export const CurrentPrincipal = createParamDecorator(
 
 export interface RequestContext {
   requestId: string;
+  /** ADR-0013 trace id; falls back to requestId when no upstream trace was supplied. */
+  traceId?: string;
 }
 
 /** Extracts the request correlation id for audit records. */
 export function getRequestContext(req: Request): RequestContext {
-  const id = (req as Partial<RequestWithId>).requestId;
-  return { requestId: typeof id === 'string' && id.length > 0 ? id : 'unknown' };
+  const request = req as Partial<RequestWithId>;
+  const id = request.requestId;
+  const requestId = typeof id === 'string' && id.length > 0 ? id : 'unknown';
+  const traceId =
+    typeof request.traceId === 'string' && request.traceId.length > 0 ? request.traceId : requestId;
+  return { requestId, traceId };
 }

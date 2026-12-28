@@ -2,7 +2,7 @@
 
 > **更新日期**：2026-12-28
 > **当前分支**：`main`
-> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ 下一步 M7（按 dogfood 输入裁剪）
+> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → 下一步：真实 GitHub 仓库 dogfood 与 M8 生产化
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -28,11 +28,12 @@
 | **M5 Evidence** | Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL、消息真实引用 | ✅ | 36 文件 203 条（0 skipped）；117 操作 / 85 path / 88 Schema；迁移 6 条/36 表/39 权限/78 映射；ACL 资源类型 `artifact`；真实 S3 兼容冒烟通过；权限扩展获批；合入 `main` `788a2c2` | — |
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` `ff86fd6` | — |
 | **Phase 2 控制台与演示（D-03）** | 3 页面控制台（工作台/DefectCase 详情/审批中心）、一键 demo、浏览器黄金路径、自用记录 | ✅ | 44 文件 238 条（+11 前端单测，0 skipped）；`pnpm demo:up` 全新数据卷实跑；`console-smoke.mjs` 真实 Chromium 走通并 12 张截图零控制台错误；`console-demo-plan.md` / `dogfood-notes.md`；`github.com/wx4766/relayforge`（private）建仓，PR #1 CI 4/4 通过 | M7 按 dogfood 输入启动 |
-| **M7 End-to-End** | Patch、Verification、Git/CI、人类合并审批 | ⬜ | 仅 `integrations` 常量基线 | — |
+| **P2.5 可用性补丁** | 组织与成员入口、审批/详情轮询、结构化审计、描述清空、trace_id 透传 | ✅ | 控制台 `#/setup`；`p25-observability` 2 条集成测试；`test:ci` 全量通过 | — |
+| **M7 End-to-End（核心闭环）** | PatchProposal、独立 VerificationRun（结构化测试报告）、Merge Authorization 快照 + GitHub required commit status + Webhook | 🟡 实施完成，自动化验证通过；真实 GitHub 仓库 dogfood 待配置 | 领域 `patch.ts` + 14 条单测；`patches.integration.test.ts` 6 条（含 GitHub HTTP 桩、Webhook HMAC/去重/合并/撤回）；全量 47 文件/263 条/0 skipped，覆盖率 lines 91.84%；迁移 8 条/41 表/50 权限/103 映射；OpenAPI 132 操作；控制台补丁面板 | 配置真实仓库 + 分支保护跑一次 dogfood；M8 生产化 |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。**云端 CI 实跑（2026-12-28）**：首次 push 触发 run `52229065773` 暴露 2 个 CI 专属问题（Authorization job 缺 Prisma client；并发测试假设时序）并修复；PR #1 CI run `52231496769` 4/4 job 通过（Quality gates、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan）。
+**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。**云端 CI 实跑（2026-12-28）**：首次 push 触发 run `52229065773` 暴露 2 个 CI 专属问题（Authorization job 缺 Prisma client；并发测试假设时序）并修复；PR #1 CI run `52231496769` 4/4 job 通过（Quality gates、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan）。 **P2.5 + M7 本地门禁（2026-12-28）**：`pnpm test:ci` **47 文件 / 263 条 / 0 skipped**，覆盖率 lines 91.84% / statements 90.16% / functions 96.79% / branches 80.45%；`pnpm test:migration` PASSED（41 表 / 50 权限 / 5 角色 / 103 映射 / 8 迁移，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm check:authz`（132 路由）、`pnpm check:api-docs`（132 操作）通过。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -203,6 +204,7 @@
 | D-04 | M4 权限模型扩展（新增 11 权限、26 条角色映射、`ack.decision.decide` 人类专属、5 个拒绝码、24 个审计动作） | 已获老汪批准，随 `feat/m4-durable-work` 合入 `main`（`f835c8d`，2026-12-26） | ✅ 已完成 |
 | D-05 | M5 权限模型扩展（新增 3 权限 `ack.artifact.read/create/manage`、6 条角色映射、拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作、ACL 资源类型 `artifact` 且 `ack.artifact.read` 受 ACL 控制） | 已获老汪批准，随 `feat/m5-evidence` 合入 `main`（`788a2c2`，2026-12-27） | ✅ 已完成 |
 | D-06 | M6 领域权限模型扩展（新增 4 项 `relayforge.engineering.defect.read/create/manage/classify`、9 条角色映射、5 个领域审计动作） | 老汪于 2026-12-27 指示“再审视修改一轮后合入”，视为批准；经 R6-07–R6-13 修复后随 `feat/m6-defect-case` 合入 `main`（`ff86fd6`，227 条测试 0 skipped） | ✅ 已完成 |
+| D-07 | M7 领域权限模型扩展（新增 7 项 `relayforge.engineering.{patch,verification,merge}.*`、16 条角色映射，`merge.approve` 仅授 `PROJECT_ADMIN` 且审批仍走人类专属 `ack.decision.decide`） | 用户 2026-12-28 指示“按你推荐执行，高质量的完成这些任务”，视为批准，随 PR #2 合入 `main` | ✅ 已实施并合入（PR #2） |
 
 ## 7. 每个里程碑的完成定义（DoD）
 
@@ -229,3 +231,4 @@
 | 2026-12-27 | M6 DefectCase 领域薄切：`defect_cases`/`defect_case_evidence`、状态机、证据集、定性、6 个领域消息 Schema、首条 E2E 黄金路径；40 文件 224 条 0 skipped | `feat/m6-defect-case` |
 | 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
 | 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main`（`94c587b`） |
+| 2026-12-28 | P2.5 + M7：组织/成员入口、轮询、结构化审计、description 清空、traceId→审计/Outbox；PatchProposal/VerificationRun/合并授权快照/GitHub required status + Webhook；控制台补丁面板 | `feat/m7-e2e-closure` → `main`（PR #2；CI run `52281518266` 4/4 通过） |

@@ -318,3 +318,56 @@ describe('S3ObjectStorage', () => {
     expect(await storage.digestObject('missing')).toBeNull();
   });
 });
+
+describe('bounded object buffer reads (M7 structured reports)', () => {
+  it('reads in-memory objects up to the size cap', async () => {
+    const storage = new InMemoryObjectStorage();
+    storage.putObject('report.json', Buffer.from('{"ok":true}', 'utf8'), 'application/json');
+    const buffer = await storage.getObjectBuffer('report.json', 1024);
+    expect(buffer?.toString('utf8')).toBe('{"ok":true}');
+    expect(await storage.getObjectBuffer('missing.json', 1024)).toBeNull();
+    await expect(storage.getObjectBuffer('report.json', 4)).rejects.toThrow(
+      'exceeds maximum allowed size',
+    );
+  });
+
+  it('streams S3 objects with a hard byte cap and maps missing keys to null', async () => {
+    const fake = {
+      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
+        if (command.input.Key === 'missing') {
+          throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+        }
+        return {
+          Body: (async function* () {
+            yield Buffer.from('{"status":', 'utf8');
+            yield Buffer.from('"passed"}', 'utf8');
+          })(),
+        };
+      },
+    } as unknown as S3Client;
+    const storage = new S3ObjectStorage(S3_CONFIG, fake);
+    const buffer = await storage.getObjectBuffer('report', 1024);
+    expect(buffer?.toString('utf8')).toBe('{"status":"passed"}');
+    expect(await storage.getObjectBuffer('missing', 1024)).toBeNull();
+    await expect(storage.getObjectBuffer('report', 8)).rejects.toThrow(
+      'exceeds maximum allowed size',
+    );
+  });
+
+  it('returns null for an empty S3 body and rethrows unexpected S3 errors', async () => {
+    const emptyBody = {
+      send: async () => ({ Body: undefined }),
+    } as unknown as S3Client;
+    expect(await new S3ObjectStorage(S3_CONFIG, emptyBody).getObjectBuffer('k', 10)).toBeNull();
+
+    const denied = Object.assign(new Error('denied'), { name: 'AccessDenied' });
+    const failing = {
+      send: async () => {
+        throw denied;
+      },
+    } as unknown as S3Client;
+    await expect(new S3ObjectStorage(S3_CONFIG, failing).getObjectBuffer('k', 10)).rejects.toThrow(
+      'denied',
+    );
+  });
+});

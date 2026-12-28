@@ -52,6 +52,12 @@
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/health` | `getHealth` | public | yes | — | public | read-only | — |
 
+### integrations
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/integrations/github/webhook` | `receiveGitHubWebhook` | any | yes | — | public | natural | `relayforge.engineering.github.webhook_received`, `relayforge.engineering.patch.head_updated`, `relayforge.engineering.patch.merged`, `relayforge.engineering.patch.withdrawn` |
+
 ### 消息与线程
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -193,6 +199,18 @@
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `listWorkItemExecutions` | any | yes | `ack.execution.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.started`, `execution.lease_expired` |
 
+### patches
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/patch-proposals` | `listPatchProposals` | any | yes | `relayforge.engineering.patch.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/patch-proposals` | `createPatchProposal` | any | yes | `relayforge.engineering.patch.manage` | project | idempotency-key | `relayforge.engineering.patch.proposed`, `relayforge.engineering.patch.superseded` |
+| GET | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}` | `getPatchProposal` | any | yes | `relayforge.engineering.patch.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations` | `createMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | idempotency-key | `relayforge.engineering.merge.requested` |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations/{decisionId}/sync` | `syncMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | natural | `relayforge.engineering.merge.authorization_synced`, `relayforge.engineering.merge.authorization_invalidated`, `relayforge.engineering.patch.head_updated` |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications` | `createPatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.requested` |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications/{verificationId}/complete` | `completePatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.completed` |
+
 ### 协作会话
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -239,4 +257,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |
 
-> 共 124 个操作。
+> 共 132 个操作。

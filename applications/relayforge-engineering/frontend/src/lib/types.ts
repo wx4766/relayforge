@@ -84,6 +84,95 @@ export interface DefectCaseDetail extends DefectCaseView {
   evidence: DefectEvidenceView[];
 }
 
+export interface OrganizationMember {
+  id: string;
+  organizationId: string;
+  principalId: string;
+  roleKey: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt: string | null;
+  principal: Principal & { status?: string };
+}
+
+export interface ProjectMember {
+  id: string;
+  projectId: string;
+  principalId: string;
+  roleKey: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt: string | null;
+  principal: Principal & { status?: string };
+}
+
+export type PatchStatus = 'PROPOSED' | 'MERGED' | 'SUPERSEDED' | 'WITHDRAWN';
+export type VerificationStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'ERROR' | 'CANCELLED';
+
+export interface VerificationRun {
+  id: string;
+  projectId: string;
+  patchProposalId: string;
+  verifierPrincipalId: string;
+  status: VerificationStatus;
+  headSha: string | null;
+  reportArtifactId: string | null;
+  reportSha256: string | null;
+  summary: string | null;
+  environment: Record<string, unknown> | null;
+  startedAt: string;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatchProposalView {
+  id: string;
+  projectId: string;
+  defectCaseId: string;
+  workItemId: string | null;
+  authorPrincipalId: string;
+  repository: string;
+  pullRequestNumber: number | null;
+  targetBranch: string;
+  baseCommit: string;
+  headSha: string;
+  patchArtifactId: string;
+  patchArtifactSha256: string | null;
+  summary: string;
+  riskNotes: string | null;
+  status: PatchStatus;
+  supersedesPatchId: string | null;
+  mergedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatchProposalDetail extends PatchProposalView {
+  verifications: VerificationRun[];
+  mergeAuthorizations: Decision[];
+}
+
+export interface MergeAuthorization {
+  decision: Decision;
+  snapshot: Record<string, unknown>;
+  snapshotHash: string;
+  github: { enabled: boolean; repositoryAllowed: boolean; status: string };
+}
+
+export interface MergeSyncResult {
+  decisionId: string;
+  decisionStatus: string;
+  storedSnapshotHash: string;
+  currentSnapshotHash: string | null;
+  fresh: boolean;
+  applied: 'success' | 'failure' | 'none';
+  message: string;
+  github: { enabled: boolean; status: string; detail: string };
+}
+
 export type ArtifactStatus = 'PENDING_UPLOAD' | 'AVAILABLE' | 'REJECTED' | 'DELETED';
 
 export interface Artifact {
