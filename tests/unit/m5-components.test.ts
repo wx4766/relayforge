@@ -354,6 +354,30 @@ describe('bounded object buffer reads (M7 structured reports)', () => {
     );
   });
 
+  it('copies a staging object to its final key and returns the storage version id', async () => {
+    const commands: { constructor: { name: string }; input: Record<string, unknown> }[] = [];
+    const client = {
+      send: async (command: { constructor: { name: string }; input: Record<string, unknown> }) => {
+        commands.push(command);
+        return { VersionId: 's3-version-1' };
+      },
+    } as unknown as S3Client;
+    const storage = new S3ObjectStorage(S3_CONFIG, client);
+    expect(await storage.copyObject('projects/p/staging/a b', 'projects/p/artifacts/a b')).toEqual({
+      versionId: 's3-version-1',
+    });
+    expect(commands[0]?.constructor.name).toBe('CopyObjectCommand');
+    expect(commands[0]?.input).toMatchObject({
+      Bucket: 'relayforge-artifacts',
+      Key: 'projects/p/artifacts/a b',
+      CopySource: 'relayforge-artifacts/projects/p/staging/a%20b',
+    });
+    const noVersion = { send: async () => ({}) } as unknown as S3Client;
+    expect(await new S3ObjectStorage(S3_CONFIG, noVersion).copyObject('a', 'b')).toEqual({
+      versionId: null,
+    });
+  });
+
   it('returns null for an empty S3 body and rethrows unexpected S3 errors', async () => {
     const emptyBody = {
       send: async () => ({ Body: undefined }),

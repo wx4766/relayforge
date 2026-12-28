@@ -40,6 +40,13 @@ export interface ObjectStorage {
     contentType: string;
     expiresInSeconds: number;
   }): Promise<PresignedDownload>;
+  /**
+   * Server-side copy of a verified staging object into the server-controlled
+   * final artifact key (P0-A: immutable finalization). Clients never receive a
+   * write URL for the destination key. Returns the storage version id when the
+   * backend supports object versioning.
+   */
+  copyObject(sourceKey: string, destinationKey: string): Promise<{ versionId: string | null }>;
   headObject(key: string): Promise<ObjectHead | null>;
   /** Streams the object and returns its SHA-256 digest and actual byte length. */
   digestObject(key: string): Promise<ObjectDigest | null>;

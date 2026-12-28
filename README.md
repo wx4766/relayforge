@@ -24,6 +24,7 @@
 | Phase 2 最小控制台与演示（D-03：工作台 / DefectCase 详情与证据时间线 / 人工审批中心、`pnpm demo:up`、浏览器黄金路径） | ✅ 已完成（`docs/development/console-demo-plan.md`） |
 | P2.5 可用性补丁（组织/成员入口、轮询刷新、结构化审计、描述清空、trace 透传） | ✅ 已完成 |
 | M7 Patch / Verification / Merge Authorization（补丁提案、独立验证与报告校验、快照绑定审批、GitHub required status + Webhook） | 🟡 实施完成；真实 GitHub 仓库 dogfood 待配置分支保护（`docs/development/p25-m7-implementation-record.md`） |
+| 安全加固 Round 1（架构师审视 P0/P1：证据不可变、PR 快照绑定、未授权合并分离、报告语义、租约令牌围栏、双权限审批、关键命令幂等、Inbox SQL 游标、分布式限流、工程 CLI） | ✅ P0 全部 + P1 核心（52 文件 / 289 条测试；10 迁移/42 表；`docs/development/security-hardening-implementation-record.md`） |
 | M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（private）。CI（`.github/workflows/ci.yml`）已在 GitHub Actions 真实运行：PR #1（run `52231496769`）4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。

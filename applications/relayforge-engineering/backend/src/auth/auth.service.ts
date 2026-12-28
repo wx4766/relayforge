@@ -8,6 +8,7 @@ import type { RequestContext } from '../common/decorators/current-principal.deco
 import { toPublicPrincipal, type PublicPrincipal } from '../common/serializers';
 import type { Principal } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RateLimitService, positiveEnv } from '../common/rate-limit.service';
 import { loadAuthConfig, type AuthConfig } from './auth.config';
 import { CredentialService } from './credential.service';
 import { LoginThrottleService } from './login-throttle.service';
@@ -42,13 +43,14 @@ export class AuthService {
     private readonly credentials: CredentialService,
     private readonly throttle: LoginThrottleService,
     private readonly audit: AuditService,
+    private readonly rateLimit: RateLimitService,
   ) {
     this.config = loadAuthConfig();
   }
 
   async login(dto: LoginDto, ctx: RequestContext): Promise<TokenResponse> {
     const email = dto.email.trim().toLowerCase();
-    if (this.throttle.isLocked(email)) {
+    if (await this.throttle.isLocked(email, ctx.clientIp)) {
       await this.audit.record({
         action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED,
         outcome: 'FAILURE',
@@ -81,7 +83,7 @@ export class AuthService {
     }
 
     if (!verified || !principal || !credential) {
-      this.throttle.recordFailure(email);
+      await this.throttle.recordFailure(email, ctx.clientIp);
       await this.audit.record({
         action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED,
         outcome: 'FAILURE',
@@ -97,7 +99,7 @@ export class AuthService {
       );
     }
 
-    this.throttle.reset(email);
+    await this.throttle.reset(email);
     await this.prisma.credential.update({
       where: { id: credential.id },
       data: { lastUsedAt: new Date() },
@@ -292,6 +294,35 @@ export class AuthService {
   }
 
   async agentAuth(dto: AgentAuthDto, ctx: RequestContext): Promise<AgentTokenResponse> {
+    const limit = positiveEnv('AGENT_AUTH_RATE_LIMIT_MAX', 120);
+    const windowSeconds = positiveEnv('AGENT_AUTH_RATE_LIMIT_WINDOW_SECONDS', 60);
+    const decisions = await Promise.all([
+      this.rateLimit.consume(
+        RateLimitService.opaqueKey('agent-auth:credential', dto.credentialId),
+        limit,
+        windowSeconds,
+      ),
+      this.rateLimit.consume(
+        RateLimitService.opaqueKey('agent-auth:ip', ctx.clientIp ?? 'unknown'),
+        limit,
+        windowSeconds,
+      ),
+    ]);
+    if (decisions.some((decision) => !decision.allowed)) {
+      const retryAfter = Math.max(...decisions.map((decision) => decision.retryAfterSeconds));
+      await this.audit.record({
+        action: AUDIT_ACTIONS.AUTH_AGENT_EXCHANGE_DENIED,
+        outcome: 'FAILURE',
+        requestId: ctx.requestId,
+        metadata: { reason: 'RATE_LIMITED' },
+      });
+      throw apiError(
+        HttpStatus.TOO_MANY_REQUESTS,
+        ERROR_CODES.TOO_MANY_REQUESTS,
+        'Too many agent authentication attempts, try again later',
+        { retryAfterSeconds: retryAfter },
+      );
+    }
     const credential = await this.prisma.credential.findUnique({
       where: { id: dto.credentialId },
     });

@@ -13,8 +13,10 @@ export interface GitHubPullRequest {
   number: number;
   state: 'open' | 'closed';
   merged: boolean;
+  draft: boolean;
   headSha: string;
   baseRef: string;
+  baseSha: string | null;
   mergeCommitSha: string | null;
 }
 
@@ -124,25 +126,36 @@ export class GitHubService {
       state?: string;
       merged?: boolean;
       merge_commit_sha?: string | null;
+      draft?: boolean;
       head?: { sha?: string };
-      base?: { ref?: string };
+      base?: { ref?: string; sha?: string };
     };
     const headSha = body.head?.sha;
     const baseRef = body.base?.ref;
     if (
       typeof body.number !== 'number' ||
+      body.number !== number ||
       (body.state !== 'open' && body.state !== 'closed') ||
       typeof headSha !== 'string' ||
-      typeof baseRef !== 'string'
+      !COMMIT_PATH_PATTERN.test(headSha) ||
+      typeof baseRef !== 'string' ||
+      baseRef.length === 0 ||
+      baseRef.length > 200
     ) {
       statusError('GitHub pull request response is malformed');
     }
+    const baseSha =
+      typeof body.base?.sha === 'string' && COMMIT_PATH_PATTERN.test(body.base.sha)
+        ? body.base.sha
+        : null;
     return {
       number: body.number,
       state: body.state,
       merged: body.merged === true,
+      draft: body.draft === true,
       headSha,
       baseRef,
+      baseSha,
       mergeCommitSha: typeof body.merge_commit_sha === 'string' ? body.merge_commit_sha : null,
     };
   }

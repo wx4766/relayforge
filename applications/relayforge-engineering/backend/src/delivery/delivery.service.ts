@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { AUDIT_ACTIONS, OUTBOX_DEFAULTS, PERMISSIONS } from '@relayforge/ack-core';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
@@ -15,6 +16,11 @@ export type DeliveryView = ReturnType<typeof toDelivery>;
 export interface DeliveryList {
   items: DeliveryView[];
   total: number;
+}
+
+export interface ClaimedItem {
+  id: string;
+  leaseToken: string;
 }
 
 export interface DispatchSummary {
@@ -100,38 +106,43 @@ export class DeliveryService {
       deliveriesFailed: 0,
     };
 
-    const eventIds = await this.claimOutboxEvents(eventBatchSize, workerId);
-    summary.eventsClaimed = eventIds.length;
-    for (const id of eventIds) {
+    const claimedEvents = await this.claimOutboxEvents(eventBatchSize, workerId);
+    summary.eventsClaimed = claimedEvents.length;
+    for (const claimed of claimedEvents) {
       try {
-        await this.processOutboxEvent(id, workerId);
+        await this.processOutboxEvent(claimed.id, claimed.leaseToken, workerId);
         summary.eventsProcessed += 1;
       } catch (error) {
         summary.eventsFailed += 1;
-        await this.failOutboxEvent(id, error, workerId);
+        await this.failOutboxEvent(claimed.id, error, claimed.leaseToken, workerId);
       }
     }
 
     const maxRounds = options.maxRounds ?? DEFAULT_MAX_ROUNDS;
     for (let round = 0; round < maxRounds; round += 1) {
-      const deliveryIds = await this.claimDeliveries(deliveryBatchSize, workerId);
-      if (deliveryIds.length === 0) break;
-      for (const id of deliveryIds) {
+      const claimedDeliveries = await this.claimDeliveries(deliveryBatchSize, workerId);
+      if (claimedDeliveries.length === 0) break;
+      for (const claimed of claimedDeliveries) {
         try {
-          await this.attemptDelivery(id, workerId);
+          await this.attemptDelivery(claimed.id, claimed.leaseToken, workerId);
           summary.deliveriesProcessed += 1;
         } catch (error) {
           summary.deliveriesFailed += 1;
-          await this.failDelivery(id, error, workerId);
+          await this.failDelivery(claimed.id, error, claimed.leaseToken, workerId);
         }
       }
-      if (deliveryIds.length < deliveryBatchSize) break;
+      if (claimedDeliveries.length < deliveryBatchSize) break;
     }
     return summary;
   }
 
-  private async claimOutboxEvents(batchSize: number, workerId: string): Promise<string[]> {
-    const staleBefore = new Date(Date.now() - OUTBOX_DEFAULTS.leaseSeconds * 1000);
+  private leaseCutoff(): Date {
+    return new Date(Date.now() - OUTBOX_DEFAULTS.leaseSeconds * 1000);
+  }
+
+  private async claimOutboxEvents(batchSize: number, workerId: string): Promise<ClaimedItem[]> {
+    const staleBefore = this.leaseCutoff();
+    const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id"::text AS id
@@ -147,22 +158,40 @@ export class DeliveryService {
         LIMIT ${batchSize}
         FOR UPDATE SKIP LOCKED
       `;
-      const ids = rows.map((row) => row.id);
-      if (ids.length === 0) return [];
-      await tx.outboxEvent.updateMany({
-        where: { id: { in: ids } },
-        data: { status: 'PROCESSING', lockedAt: new Date(), lockedBy: workerId },
-      });
-      return ids;
+      const claimed: ClaimedItem[] = [];
+      for (const row of rows) {
+        // Every claim gets a fresh random lease token. Even if the same
+        // workerId value is reused by another process, an old claim can never
+        // complete or fail the new lease.
+        const leaseToken = randomUUID();
+        await tx.outboxEvent.updateMany({
+          where: { id: row.id },
+          data: { status: 'PROCESSING', lockedAt: now, lockedBy: workerId, leaseToken },
+        });
+        claimed.push({ id: row.id, leaseToken });
+      }
+      return claimed;
     });
   }
 
-  private async processOutboxEvent(eventId: string, workerId: string): Promise<void> {
+  private async processOutboxEvent(
+    eventId: string,
+    leaseToken: string,
+    workerId: string,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const event = await tx.outboxEvent.findUnique({ where: { id: eventId } });
       if (!event) return;
-      // Fencing: only the worker holding the current lease may finish this event.
-      if (event.status !== 'PROCESSING' || event.lockedBy !== workerId) return;
+      // Fencing: only the claim holding the current, unexpired lease token may
+      // finish this event. `lockedBy` is never trusted for fencing.
+      if (
+        event.status !== 'PROCESSING' ||
+        event.leaseToken !== leaseToken ||
+        !event.lockedAt ||
+        event.lockedAt.getTime() < this.leaseCutoff().getTime()
+      ) {
+        return;
+      }
       if (event.eventType !== 'message.dispatch') {
         throw new Error(`Unsupported outbox event type: ${event.eventType}`);
       }
@@ -188,38 +217,69 @@ export class DeliveryService {
           skipDuplicates: true,
         });
       }
-      await tx.outboxEvent.updateMany({
-        where: { id: event.id, status: 'PROCESSING', lockedBy: workerId },
+      const updated = await tx.outboxEvent.updateMany({
+        where: {
+          id: event.id,
+          status: 'PROCESSING',
+          leaseToken,
+          lockedAt: { gte: this.leaseCutoff() },
+        },
         data: {
           status: 'DONE',
           processedAt: new Date(),
           lockedAt: null,
           lockedBy: null,
+          leaseToken: null,
           lastError: null,
         },
       });
+      if (updated.count !== 1) {
+        // Lease was reclaimed while processing: roll back the fan-out so the
+        // new lease owner performs it exactly with its own token.
+        throw new Error('Outbox lease lost before completion');
+      }
+      void workerId;
     });
   }
 
-  private async failOutboxEvent(eventId: string, error: unknown, workerId: string): Promise<void> {
+  private async failOutboxEvent(
+    eventId: string,
+    error: unknown,
+    leaseToken: string,
+    workerId: string,
+  ): Promise<void> {
     const message = truncateError(error);
     try {
       await this.prisma.$transaction(async (tx) => {
         const event = await tx.outboxEvent.findUnique({ where: { id: eventId } });
         if (!event) return;
-        // A slow worker that lost its lease must never overwrite the state of
-        // the worker that reclaimed the event.
-        if (event.status !== 'PROCESSING' || event.lockedBy !== workerId) return;
+        // A slow worker that lost its lease (token mismatch, expired lease or
+        // different status) must never overwrite the state of a newer claim.
+        if (
+          event.status !== 'PROCESSING' ||
+          event.leaseToken !== leaseToken ||
+          !event.lockedAt ||
+          event.lockedAt.getTime() < this.leaseCutoff().getTime()
+        ) {
+          return;
+        }
+        const guard = {
+          id: eventId,
+          status: 'PROCESSING' as const,
+          leaseToken,
+          lockedAt: { gte: this.leaseCutoff() },
+        };
         const attempts = event.attempts + 1;
         if (attempts >= event.maxAttempts) {
           const updated = await tx.outboxEvent.updateMany({
-            where: { id: eventId, status: 'PROCESSING', lockedBy: workerId },
+            where: guard,
             data: {
               attempts,
               status: 'DEAD_LETTER',
               lastError: message,
               lockedAt: null,
               lockedBy: null,
+              leaseToken: null,
             },
           });
           if (updated.count !== 1) return;
@@ -239,12 +299,13 @@ export class DeliveryService {
               eventType: event.eventType,
               attempts,
               error: message,
+              workerId,
             },
           });
         } else {
           const delay = deliveryRetryDelaySeconds(attempts);
           await tx.outboxEvent.updateMany({
-            where: { id: eventId, status: 'PROCESSING', lockedBy: workerId },
+            where: guard,
             data: {
               attempts,
               status: 'RETRY',
@@ -252,6 +313,7 @@ export class DeliveryService {
               lastError: message,
               lockedAt: null,
               lockedBy: null,
+              leaseToken: null,
             },
           });
         }
@@ -264,8 +326,9 @@ export class DeliveryService {
     }
   }
 
-  private async claimDeliveries(batchSize: number, workerId: string): Promise<string[]> {
-    const staleBefore = new Date(Date.now() - OUTBOX_DEFAULTS.leaseSeconds * 1000);
+  private async claimDeliveries(batchSize: number, workerId: string): Promise<ClaimedItem[]> {
+    const staleBefore = this.leaseCutoff();
+    const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id"::text AS id
@@ -281,31 +344,50 @@ export class DeliveryService {
         LIMIT ${batchSize}
         FOR UPDATE SKIP LOCKED
       `;
-      const ids = rows.map((row) => row.id);
-      if (ids.length === 0) return [];
-      await tx.delivery.updateMany({
-        where: { id: { in: ids } },
-        data: { status: 'DISPATCHING', lockedAt: new Date(), lockedBy: workerId },
-      });
-      return ids;
+      const claimed: ClaimedItem[] = [];
+      for (const row of rows) {
+        const leaseToken = randomUUID();
+        await tx.delivery.updateMany({
+          where: { id: row.id },
+          data: { status: 'DISPATCHING', lockedAt: now, lockedBy: workerId, leaseToken },
+        });
+        claimed.push({ id: row.id, leaseToken });
+      }
+      return claimed;
     });
   }
 
-  private async attemptDelivery(deliveryId: string, workerId: string): Promise<void> {
+  private async attemptDelivery(
+    deliveryId: string,
+    leaseToken: string,
+    workerId: string,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const delivery = await tx.delivery.findUnique({ where: { id: deliveryId } });
-      if (!delivery || delivery.status !== 'DISPATCHING' || delivery.lockedBy !== workerId) {
+      if (
+        !delivery ||
+        delivery.status !== 'DISPATCHING' ||
+        delivery.leaseToken !== leaseToken ||
+        !delivery.lockedAt ||
+        delivery.lockedAt.getTime() < this.leaseCutoff().getTime()
+      ) {
         return;
       }
       await this.sink.deliver(tx, delivery);
       const updated = await tx.delivery.updateMany({
-        where: { id: delivery.id, status: 'DISPATCHING', lockedBy: workerId },
+        where: {
+          id: delivery.id,
+          status: 'DISPATCHING',
+          leaseToken,
+          lockedAt: { gte: this.leaseCutoff() },
+        },
         data: {
           status: 'DELIVERED',
           attemptCount: { increment: 1 },
           deliveredAt: new Date(),
           lockedAt: null,
           lockedBy: null,
+          leaseToken: null,
           lastError: null,
         },
       });
@@ -314,10 +396,16 @@ export class DeliveryService {
         // inbox write so the new lease owner performs the delivery cleanly.
         throw new Error('Delivery lease lost before completion');
       }
+      void workerId;
     });
   }
 
-  private async failDelivery(deliveryId: string, error: unknown, workerId: string): Promise<void> {
+  private async failDelivery(
+    deliveryId: string,
+    error: unknown,
+    leaseToken: string,
+    workerId: string,
+  ): Promise<void> {
     const message = truncateError(error);
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -326,18 +414,33 @@ export class DeliveryService {
           include: { project: { select: { organizationId: true } } },
         });
         if (!delivery) return;
-        // Fencing: ignore late failures from a worker whose lease was reclaimed.
-        if (delivery.status !== 'DISPATCHING' || delivery.lockedBy !== workerId) return;
+        // Fencing: ignore late failures from any claim that no longer owns the
+        // unexpired lease token (even if it reuses the same workerId).
+        if (
+          delivery.status !== 'DISPATCHING' ||
+          delivery.leaseToken !== leaseToken ||
+          !delivery.lockedAt ||
+          delivery.lockedAt.getTime() < this.leaseCutoff().getTime()
+        ) {
+          return;
+        }
+        const guard = {
+          id: delivery.id,
+          status: 'DISPATCHING' as const,
+          leaseToken,
+          lockedAt: { gte: this.leaseCutoff() },
+        };
         const attempts = delivery.attemptCount + 1;
         if (attempts >= delivery.maxAttempts) {
           const updated = await tx.delivery.updateMany({
-            where: { id: delivery.id, status: 'DISPATCHING', lockedBy: workerId },
+            where: guard,
             data: {
               attemptCount: attempts,
               status: 'DEAD_LETTER',
               lastError: message,
               lockedAt: null,
               lockedBy: null,
+              leaseToken: null,
               deadLetteredAt: new Date(),
             },
           });
@@ -355,12 +458,13 @@ export class DeliveryService {
               recipientPrincipalId: delivery.recipientPrincipalId,
               attemptCount: attempts,
               error: message,
+              workerId,
             },
           });
         } else {
           const delay = deliveryRetryDelaySeconds(attempts);
           const updated = await tx.delivery.updateMany({
-            where: { id: delivery.id, status: 'DISPATCHING', lockedBy: workerId },
+            where: guard,
             data: {
               attemptCount: attempts,
               status: 'RETRY',
@@ -368,6 +472,7 @@ export class DeliveryService {
               lastError: message,
               lockedAt: null,
               lockedBy: null,
+              leaseToken: null,
             },
           });
           if (updated.count !== 1) return;
@@ -385,6 +490,7 @@ export class DeliveryService {
               attemptCount: attempts,
               retryDelaySeconds: delay,
               error: message,
+              workerId,
             },
           });
         }

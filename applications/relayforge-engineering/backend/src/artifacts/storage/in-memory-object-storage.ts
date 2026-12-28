@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type {
   ObjectDigest,
   ObjectHead,
@@ -14,6 +14,14 @@ import type {
  */
 export class InMemoryObjectStorage implements ObjectStorage {
   private readonly objects = new Map<string, { bytes: Buffer; contentType: string | null }>();
+  /**
+   * Origin used in simulated presigned URLs. Defaults to the non-routable
+   * `memory-storage.invalid`; tests that drive a real subprocess can point it
+   * at a local HTTP bridge via RELAYFORGE_IN_MEMORY_STORAGE_ORIGIN.
+   */
+  private readonly origin = (
+    process.env.RELAYFORGE_IN_MEMORY_STORAGE_ORIGIN ?? 'http://memory-storage.invalid'
+  ).replace(/\/+$/, '');
 
   putObject(key: string, bytes: Buffer | string, contentType?: string): void {
     this.objects.set(key, {
@@ -36,7 +44,7 @@ export class InMemoryObjectStorage implements ObjectStorage {
     expiresInSeconds: number;
   }): Promise<PresignedUpload> {
     return {
-      url: `http://memory-storage.invalid/relayforge-artifacts/${input.key}?X-Amz-Expires=${input.expiresInSeconds}&X-Amz-Signature=memory`,
+      url: `${this.origin}/relayforge-artifacts/${input.key}?X-Amz-Expires=${input.expiresInSeconds}&X-Amz-Signature=memory`,
       expiresAt: new Date(Date.now() + input.expiresInSeconds * 1000),
       headers: { 'Content-Type': input.contentType },
     };
@@ -48,9 +56,23 @@ export class InMemoryObjectStorage implements ObjectStorage {
     expiresInSeconds: number;
   }): Promise<PresignedDownload> {
     return {
-      url: `http://memory-storage.invalid/relayforge-artifacts/${input.key}?response-content-disposition=attachment&X-Amz-Expires=${input.expiresInSeconds}&X-Amz-Signature=memory`,
+      url: `${this.origin}/relayforge-artifacts/${input.key}?response-content-disposition=attachment&X-Amz-Expires=${input.expiresInSeconds}&X-Amz-Signature=memory`,
       expiresAt: new Date(Date.now() + input.expiresInSeconds * 1000),
     };
+  }
+
+  async copyObject(
+    sourceKey: string,
+    destinationKey: string,
+  ): Promise<{ versionId: string | null }> {
+    const source = this.objects.get(sourceKey);
+    if (!source) throw new Error(`Source object not found: ${sourceKey}`);
+    const versionId = `mem-v-${randomUUID()}`;
+    this.objects.set(destinationKey, {
+      bytes: Buffer.from(source.bytes),
+      contentType: source.contentType,
+    });
+    return { versionId };
   }
 
   async headObject(key: string): Promise<ObjectHead | null> {

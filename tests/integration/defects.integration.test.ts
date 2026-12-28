@@ -73,7 +73,7 @@ describe.skipIf(!testDatabaseUrl)('M6 DefectCase domain pack', () => {
       })
       .expect(201);
     const artifactId = created.body.artifact.id as string;
-    storage.putObject(ArtifactsService.storageKeyFor(projectId, artifactId), bytes, 'text/plain');
+    storage.putObject(ArtifactsService.stagingKeyFor(projectId, artifactId), bytes, 'text/plain');
     await api(app)
       .post(`/api/v1/projects/${projectId}/artifacts/${artifactId}/finalize`)
       .set(bearer(token))

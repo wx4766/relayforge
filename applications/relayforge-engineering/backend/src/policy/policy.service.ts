@@ -104,6 +104,11 @@ export class PolicyService {
     return this.rolePermissions;
   }
 
+  /** Drops cached role grants so permission changes take effect immediately. */
+  invalidateRoleCache(): void {
+    this.rolePermissions = null;
+  }
+
   async roleHasPermission(roleKey: string, permission: string): Promise<boolean> {
     const map = await this.loadRolePermissions();
     return map.get(roleKey)?.has(permission) ?? false;

@@ -791,7 +791,14 @@ model Artifact {
   version              Int            @default(1)
   supersedesArtifactId String?        @map("supersedes_artifact_id") @db.Uuid
   status               ArtifactStatus @default(PENDING_UPLOAD)
+  /// One-time upload target. Clients only ever hold a presigned PUT URL for
+  /// this key; it is never served or referenced once finalized.
+  stagingKey           String?        @map("staging_key")
+  /// Server-controlled final key. No client write URL is ever issued for it.
   storageKey           String         @unique @map("storage_key")
+  /// Object-store version id captured when the final immutable object was
+  /// promoted from staging (when the backend supports versioning).
+  storageVersionId     String?        @map("storage_version_id")
   sourcePrincipalId    String         @map("source_principal_id") @db.Uuid
   workItemId           String?        @map("work_item_id") @db.Uuid
   executionId          String?        @map("execution_id") @db.Uuid
@@ -869,7 +876,12 @@ model OutboxEvent {
   maxAttempts   Int               @default(5) @map("max_attempts")
   availableAt   DateTime          @default(now()) @map("available_at")
   lockedAt      DateTime?         @map("locked_at")
+  /// Observability only: the instance label that claimed the event. Fencing
+  /// uses the per-claim `leaseToken`, never this value (RF-006).
   lockedBy      String?           @map("locked_by")
+  /// Unique random token generated on every claim; the only proof a worker
+  /// holds the current lease for completing or failing the event.
+  leaseToken    String?           @map("lease_token")
   lastError     String?           @map("last_error")
   processedAt   DateTime?         @map("processed_at")
   createdAt     DateTime          @default(now()) @map("created_at")
@@ -898,7 +910,10 @@ model Delivery {
   maxAttempts          Int            @default(5) @map("max_attempts")
   availableAt          DateTime       @default(now()) @map("available_at")
   lockedAt             DateTime?      @map("locked_at")
+  /// Observability only; fencing uses the per-claim `leaseToken` (RF-006).
   lockedBy             String?        @map("locked_by")
+  /// Unique random token generated on every claim.
+  leaseToken           String?        @map("lease_token")
   deliveredAt          DateTime?      @map("delivered_at")
   acknowledgedAt       DateTime?      @map("acknowledged_at")
   processedAt          DateTime?      @map("processed_at")
@@ -1217,6 +1232,7 @@ model DefectCaseEvidence {
 enum PatchProposalStatus {
   PROPOSED
   MERGED
+  MERGED_UNAUTHORIZED
   SUPERSEDED
   WITHDRAWN
 }
@@ -1293,4 +1309,16 @@ model GithubWebhookDelivery {
   receivedAt  DateTime @default(now()) @map("received_at")
 
   @@map("github_webhook_deliveries")
+}
+
+/// Durable per-key sliding/window counters shared by all API instances for
+/// distributed login/announcement throttling (RF-010).
+model RateLimitBucket {
+  key             String   @id
+  windowStartedAt DateTime @map("window_started_at")
+  count           Int      @default(0)
+  expiresAt       DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("rate_limit_buckets")
 }

@@ -179,6 +179,7 @@ async function main() {
       'patch_proposals',
       'verification_runs',
       'github_webhook_deliveries',
+      'rate_limit_buckets',
     ];
     for (const table of expectedTables) {
       const exists = await query(client, `select to_regclass('public.${table}') as name`);
@@ -253,6 +254,14 @@ async function main() {
     assert(
       names.includes('20261228090000_m7_patch_verification_merge'),
       'migration 20261228090000_m7_patch_verification_merge recorded as applied',
+    );
+    assert(
+      names.includes('20261229090000_p0_evidence_immutability'),
+      'migration 20261229090000_p0_evidence_immutability recorded as applied',
+    );
+    assert(
+      names.includes('20261229100000_p1_lease_tokens_and_rate_limit'),
+      'migration 20261229100000_p1_lease_tokens_and_rate_limit recorded as applied',
     );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);

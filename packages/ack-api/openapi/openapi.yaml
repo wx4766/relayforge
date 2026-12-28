@@ -3527,6 +3527,7 @@ paths:
       x-ack-agent-callable: true
       x-ack-audit:
         - announcement.published
+        - announcement.rate_limited
         - message.schema.unrecognized
         - message.schema.invalid
       summary: Publish an announcement and freeze its audience snapshot
@@ -3724,10 +3725,17 @@ paths:
         - name: offset
           in: query
           required: false
-          description: Number of items to skip
+          description: Deprecated legacy offset; prefer `cursor`
           schema:
             type: integer
             minimum: 0
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque keyset cursor from the previous page's nextCursor
+          schema:
+            type: string
+            maxLength: 512
       responses:
         '200':
           description: Inbox page
@@ -6330,6 +6338,7 @@ paths:
             enum:
               - PROPOSED
               - MERGED
+              - MERGED_UNAUTHORIZED
               - SUPERSEDED
               - WITHDRAWN
       responses:
@@ -6656,7 +6665,9 @@ paths:
       x-ack-audit:
         - relayforge.engineering.merge.authorization_synced
         - relayforge.engineering.merge.authorization_invalidated
+        - relayforge.engineering.merge.sync_blocked
         - relayforge.engineering.patch.head_updated
+        - relayforge.engineering.patch.base_branch_changed
       summary: Recompute the snapshot and publish or revoke the GitHub merge status
       tags:
         - patches
@@ -6711,8 +6722,11 @@ paths:
       x-ack-agent-callable: true
       x-ack-audit:
         - relayforge.engineering.github.webhook_received
+        - relayforge.engineering.github.external_merge_detected
         - relayforge.engineering.patch.head_updated
+        - relayforge.engineering.patch.base_branch_changed
         - relayforge.engineering.patch.merged
+        - relayforge.engineering.patch.merged_unauthorized
         - relayforge.engineering.patch.withdrawn
       summary: Receive a GitHub webhook delivery (HMAC-SHA256 signature verified)
       tags:
@@ -8532,11 +8546,18 @@ components:
           type: integer
         total:
           type: integer
+        nextCursor:
+          type: string
+          nullable: true
+        hasMore:
+          type: boolean
       required:
         - items
         - limit
         - offset
         - total
+        - nextCursor
+        - hasMore
     MessageDelivery:
       type: object
       additionalProperties: false
@@ -9870,6 +9891,7 @@ components:
           enum:
             - PROPOSED
             - MERGED
+            - MERGED_UNAUTHORIZED
             - SUPERSEDED
             - WITHDRAWN
         supersedesPatchId: *id003

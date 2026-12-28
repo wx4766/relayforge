@@ -6,6 +6,7 @@ import { loadLocalEnv } from './env';
 import { DeliveryService } from './delivery/delivery.service';
 import { DecisionsService } from './work/decisions.service';
 import { ExecutionsService } from './work/executions.service';
+import { RateLimitService } from './common/rate-limit.service';
 
 /**
  * Outbox Dispatcher / delivery worker (M3-01 / M3-02 / M3-04, ADR-0004/0005).
@@ -21,6 +22,7 @@ async function bootstrap(): Promise<void> {
   const delivery = app.get(DeliveryService);
   const executions = app.get(ExecutionsService);
   const decisions = app.get(DecisionsService);
+  const rateLimit = app.get(RateLimitService);
   const pollIntervalMs = Math.max(100, Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1000) || 1000);
   const workerId = process.env.WORKER_ID ?? `worker-${process.pid}`;
   let stopping = false;
@@ -36,6 +38,7 @@ async function bootstrap(): Promise<void> {
         const summary = await delivery.runOnce({ workerId });
         const leasesExpired = await executions.expireDueLeases();
         const decisionsExpired = await decisions.expireDueDecisions();
+        await rateLimit.sweepExpired();
         if (
           summary.eventsProcessed > 0 ||
           summary.eventsFailed > 0 ||

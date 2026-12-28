@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Response } from 'supertest';
 import { ARTIFACT_DEFAULTS, AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
@@ -65,7 +65,7 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
     const response = await api(app).post(artifactsPath()).set(bearer(token)).send(body);
     const key =
       response.status === 201
-        ? ArtifactsService.storageKeyFor(tenant.projectId, response.body.artifact.id as string)
+        ? ArtifactsService.stagingKeyFor(tenant.projectId, response.body.artifact.id as string)
         : null;
     return { response, bytes, key };
   }
@@ -114,15 +114,16 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
     expect(body.artifact).not.toHaveProperty('storageKey');
     expect(body.upload.method).toBe('PUT');
     expect(body.upload.headers).toEqual({ 'Content-Type': 'text/plain' });
-    expect(body.upload.url).toContain(
-      `/projects/${tenant.projectId}/artifacts/${body.artifact.id}`,
-    );
+    // Presigned PUT targets the one-time staging key, never the final key.
+    expect(body.upload.url).toContain(`/projects/${tenant.projectId}/staging/${body.artifact.id}`);
+    expect(body.upload.url).not.toContain(`/artifacts/${body.artifact.id}`);
     const ttlMs = new Date(body.upload.expiresAt).getTime() - Date.now();
     expect(ttlMs).toBeGreaterThan(ARTIFACT_DEFAULTS.uploadUrlTtlSeconds * 1000 - 5000);
     expect(ttlMs).toBeLessThanOrEqual(ARTIFACT_DEFAULTS.uploadUrlTtlSeconds * 1000);
 
     const stored = await prisma.artifact.findUniqueOrThrow({ where: { id: body.artifact.id } });
     expect(stored.storageKey).toBe(`projects/${tenant.projectId}/artifacts/${body.artifact.id}`);
+    expect(stored.stagingKey).toBe(`projects/${tenant.projectId}/staging/${body.artifact.id}`);
     expect(stored.status).toBe('PENDING_UPLOAD');
     expect(
       await prisma.auditEvent.count({
@@ -610,7 +611,7 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
       .expect(201);
     const foreignId = foreignCreated.body.artifact.id as string;
     storage.putObject(
-      ArtifactsService.storageKeyFor(tenant.secondaryProjectId, foreignId),
+      ArtifactsService.stagingKeyFor(tenant.secondaryProjectId, foreignId),
       foreignBytes,
       'text/plain',
     );
@@ -662,5 +663,173 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
       .send({ ...body, name: 'different.txt' });
     expect(conflict.status).toBe(409);
     expect(await prisma.artifact.count({ where: { name: 'idem.txt' } })).toBe(1);
+  });
+  it('keeps AVAILABLE artifact bytes immutable even if the old presigned PUT URL is replayed', async () => {
+    const bytes = defaultBytes('immutable');
+    const pending = await createPending(tenant.member.token, {
+      name: 'immutable.txt',
+      __bytes: bytes,
+    });
+    expect(pending.response.status).toBe(201);
+    const artifactId = pending.response.body.artifact.id as string;
+    const stagingKey = ArtifactsService.stagingKeyFor(tenant.projectId, artifactId);
+    const finalKey = ArtifactsService.storageKeyFor(tenant.projectId, artifactId);
+    expect(pending.key).toBe(stagingKey);
+    storage.putObject(stagingKey, bytes, 'text/plain');
+
+    const copySpy = vi.spyOn(storage, 'copyObject');
+    const finalized = await api(app)
+      .post(`${artifactsPath()}/${artifactId}/finalize`)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(finalized.body.status).toBe('AVAILABLE');
+    expect(copySpy).toHaveBeenCalledTimes(1);
+    expect(copySpy).toHaveBeenCalledWith(stagingKey, finalKey);
+    copySpy.mockRestore();
+
+    const stored = await prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } });
+    expect(stored.storageKey).toBe(finalKey);
+    expect(stored.stagingKey).toBe(stagingKey);
+    expect(stored.storageVersionId).toMatch(/^mem-v-/);
+    expect(storage.getObject(finalKey)).toEqual(bytes);
+    // Staging is cleaned up after promotion.
+    expect(storage.getObject(stagingKey)).toBeUndefined();
+
+    // Replay the old presigned PUT target (staging key) with different bytes:
+    // the final object, its recorded digest and the download URL are unaffected.
+    const overwritten = Buffer.from('replayed-attacker-bytes', 'utf8');
+    storage.putObject(stagingKey, overwritten, 'text/plain');
+    expect(storage.getObject(finalKey)).toEqual(bytes);
+    expect(storage.getObject(finalKey)).not.toEqual(overwritten);
+    const finalDigest = await storage.digestObject(finalKey);
+    expect(finalDigest?.sha256).toBe(sha256(bytes));
+    const download = await api(app)
+      .post(`${artifactsPath()}/${artifactId}/download-url`)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(download.body.url).toContain(`/projects/${tenant.projectId}/artifacts/${artifactId}`);
+    expect(download.body.url).not.toContain('/staging/');
+    // A second finalize is a no-op and never re-copies.
+    const copyAgain = vi.spyOn(storage, 'copyObject');
+    await api(app)
+      .post(`${artifactsPath()}/${artifactId}/finalize`)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(copyAgain).not.toHaveBeenCalled();
+    copyAgain.mockRestore();
+  });
+
+  it('serializes concurrent finalize calls to a single promotion copy', async () => {
+    const pending = await createPending(tenant.member.token, { name: 'race.txt' });
+    const artifactId = pending.response.body.artifact.id as string;
+    storage.putObject(pending.key!, pending.bytes, 'text/plain');
+    const copySpy = vi.spyOn(storage, 'copyObject');
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        api(app).post(`${artifactsPath()}/${artifactId}/finalize`).set(bearer(tenant.member.token)),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200]);
+    expect(copySpy).toHaveBeenCalledTimes(1);
+    copySpy.mockRestore();
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: artifactId, action: AUDIT_ACTIONS.ARTIFACT_AVAILABLE },
+      }),
+    ).toBe(1);
+    const stored = await prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } });
+    expect(stored.status).toBe('AVAILABLE');
+    expect(stored.storageVersionId).toBeTruthy();
+  });
+
+  it('leaves the artifact pending when promotion copy fails and succeeds on retry', async () => {
+    const pending = await createPending(tenant.member.token, { name: 'retry.txt' });
+    const artifactId = pending.response.body.artifact.id as string;
+    storage.putObject(pending.key!, pending.bytes, 'text/plain');
+    const copySpy = vi
+      .spyOn(storage, 'copyObject')
+      .mockRejectedValueOnce(new Error('simulated storage failure'));
+    const failed = await api(app)
+      .post(`${artifactsPath()}/${artifactId}/finalize`)
+      .set(bearer(tenant.member.token));
+    expect(failed.status).toBe(502);
+    expect((await prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } })).status).toBe(
+      'PENDING_UPLOAD',
+    );
+    copySpy.mockRestore();
+    expect(
+      storage.getObject(ArtifactsService.storageKeyFor(tenant.projectId, artifactId)),
+    ).toBeUndefined();
+    const retried = await api(app)
+      .post(`${artifactsPath()}/${artifactId}/finalize`)
+      .set(bearer(tenant.member.token))
+      .expect(200);
+    expect(retried.body.status).toBe('AVAILABLE');
+    expect(storage.getObject(ArtifactsService.storageKeyFor(tenant.projectId, artifactId))).toEqual(
+      pending.bytes,
+    );
+  });
+  it('survives staging cleanup failures, remove failures and legacy rows without staging keys', async () => {
+    // Staging cleanup failure after a successful promotion must not fail finalize.
+    const pending = await createPending(tenant.admin.token, { name: 'cleanup.txt' });
+    const artifactId = pending.response.body.artifact.id as string;
+    storage.putObject(pending.key!, pending.bytes, 'text/plain');
+    const deleteSpy = vi
+      .spyOn(storage, 'deleteObject')
+      .mockRejectedValueOnce(new Error('staging cleanup failure'));
+    const finalized = await api(app)
+      .post(`${artifactsPath()}/${artifactId}/finalize`)
+      .set(bearer(tenant.admin.token));
+    expect(finalized.status).toBe(200);
+    expect(finalized.body.status).toBe('AVAILABLE');
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    deleteSpy.mockRestore();
+    // Final object still exists even though staging cleanup failed.
+    expect(storage.getObject(ArtifactsService.storageKeyFor(tenant.projectId, artifactId))).toEqual(
+      pending.bytes,
+    );
+
+    // Remove failure after soft-delete still returns 204 (orphan becomes cleanup task).
+    const removeSpy = vi
+      .spyOn(storage, 'deleteObject')
+      .mockRejectedValueOnce(new Error('object delete failure'));
+    await api(app)
+      .delete(`${artifactsPath()}/${artifactId}`)
+      .set(bearer(tenant.admin.token))
+      .expect(204);
+    expect(removeSpy).toHaveBeenCalled();
+    removeSpy.mockRestore();
+    expect((await prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } })).status).toBe(
+      'DELETED',
+    );
+
+    // Legacy pre-migration rows without a staging key finalize in place.
+    const legacyId = randomUUID();
+    const legacyBytes = defaultBytes('legacy');
+    const legacyFinalKey = ArtifactsService.storageKeyFor(tenant.projectId, legacyId);
+    await prisma.artifact.create({
+      data: {
+        id: legacyId,
+        projectId: tenant.projectId,
+        name: 'legacy.txt',
+        artifactType: 'file',
+        contentType: 'text/plain',
+        sizeBytes: legacyBytes.length,
+        sha256: sha256(legacyBytes),
+        version: 1,
+        storageKey: legacyFinalKey,
+        stagingKey: null,
+        sourcePrincipalId: tenant.admin.principalId,
+      },
+    });
+    storage.putObject(legacyFinalKey, legacyBytes, 'text/plain');
+    const copySpy = vi.spyOn(storage, 'copyObject');
+    const legacyFinalized = await api(app)
+      .post(`${artifactsPath()}/${legacyId}/finalize`)
+      .set(bearer(tenant.admin.token));
+    expect(legacyFinalized.status).toBe(200);
+    expect(legacyFinalized.body.status).toBe('AVAILABLE');
+    expect(copySpy).not.toHaveBeenCalled();
+    copySpy.mockRestore();
   });
 });

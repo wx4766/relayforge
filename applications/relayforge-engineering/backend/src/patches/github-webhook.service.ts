@@ -5,9 +5,12 @@ import {
   MERGE_AUTHORIZATION_DECISION_TYPE,
   MERGE_EXECUTE_ACTION,
   PATCH_COMMIT_PATTERN,
+  mergeSnapshotHash,
+  type MergeSnapshot,
 } from '@relayforge/engineering-domain';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { extractStoredPayload } from './merge-authorization.service';
 
 export interface WebhookProcessResult {
   status: 'processed' | 'duplicate' | 'ignored' | 'pong';
@@ -21,10 +24,30 @@ interface PullRequestEvent {
   number: number;
   state: string;
   merged: boolean;
+  draft: boolean;
   headSha: string;
   baseRef: string;
+  baseSha: string | null;
   mergeCommitSha: string | null;
 }
+
+interface StoredPatch {
+  id: string;
+  projectId: string;
+  defectCaseId: string;
+  authorPrincipalId: string;
+  repository: string;
+  pullRequestNumber: number | null;
+  targetBranch: string;
+  baseCommit: string;
+  headSha: string;
+  patchArtifactId: string;
+  status: string;
+}
+
+type MergeAuthorizationCheck =
+  | { ok: true; decisionId: string; snapshotHash: string; verificationId: string }
+  | { ok: false; reason: string; decisionId: string | null; snapshotHash: string | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,13 +65,16 @@ function parsePullRequestEvent(payload: unknown): PullRequestEvent | null {
   const base = pr.base;
   const headSha = isRecord(head) ? head.sha : undefined;
   const baseRef = isRecord(base) ? base.ref : undefined;
+  const baseSha = isRecord(base) ? base.sha : undefined;
   if (
     typeof number !== 'number' ||
     !Number.isInteger(number) ||
     typeof state !== 'string' ||
     typeof headSha !== 'string' ||
     !PATCH_COMMIT_PATTERN.test(headSha) ||
-    typeof baseRef !== 'string'
+    typeof baseRef !== 'string' ||
+    baseRef.length === 0 ||
+    baseRef.length > 200
   ) {
     return null;
   }
@@ -62,8 +88,10 @@ function parsePullRequestEvent(payload: unknown): PullRequestEvent | null {
     number,
     state,
     merged: pr.merged === true,
+    draft: pr.draft === true,
     headSha,
     baseRef,
+    baseSha: typeof baseSha === 'string' && PATCH_COMMIT_PATTERN.test(baseSha) ? baseSha : null,
     mergeCommitSha,
   };
 }
@@ -73,9 +101,14 @@ function parsePullRequestEvent(payload: unknown): PullRequestEvent | null {
  *
  * - Delivery IDs are deduplicated in `github_webhook_deliveries` for replay
  *   protection (GitHub retries identical deliveries on non-2xx responses).
- * - `pull_request` synchronize/open events update the patch's `headSha` and
- *   expire any pending/approved authorization for the old commit.
- * - `closed` marks the patch MERGED (when merged) or WITHDRAWN.
+ * - `opened`/`reopened`/`synchronize`/`edited` events update the patch's
+ *   `headSha` and expire open authorizations when head OR base branch changes.
+ *   A base-branch change is never written onto the patch to ratify an old
+ *   approval (RF-002).
+ * - `closed` + `merged` distinguishes a merge covered by a valid, fresh,
+ *   snapshot-bound approval from an external/unauthorized merge (RF-003):
+ *   the former becomes `MERGED`, the latter becomes `MERGED_UNAUTHORIZED`
+ *   with security audit events. The external merge fact is always recorded.
  */
 @Injectable()
 export class GithubWebhookService {
@@ -141,83 +174,208 @@ export class GithubWebhookService {
             event.action === 'edited';
           if (active && event.state === 'open') {
             if (patch.status !== 'PROPOSED') continue;
-            if (patch.headSha === event.headSha) continue;
-            const changed = await tx.patchProposal.updateMany({
-              where: { id: patch.id, status: 'PROPOSED', headSha: patch.headSha },
-              data: { headSha: event.headSha },
-            });
-            if (changed.count !== 1) continue;
-            touched += 1;
-            await this.audit.record({
-              client: tx,
-              organizationId,
-              projectId: patch.projectId,
-              action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_HEAD_UPDATED,
-              resourceType: 'patch_proposal',
-              resourceId: patch.id,
-              outcome: 'SUCCESS',
-              requestId,
-              metadata: {
-                previousHeadSha: patch.headSha,
-                headSha: event.headSha,
-                source: 'github_webhook',
-                action: event.action,
-              },
-            });
-            await this.expireOpenAuthorizations(
-              tx,
-              patch,
-              organizationId,
-              requestId,
-              `Pull request head changed to ${event.headSha}`,
-              0,
-            );
-          } else if (event.action === 'closed') {
-            if (patch.status !== 'PROPOSED') continue;
-            const now = new Date();
-            if (event.merged) {
+            const headChanged = patch.headSha !== event.headSha;
+            const baseChanged = patch.targetBranch !== event.baseRef;
+            if (!headChanged && !baseChanged) continue;
+            if (headChanged) {
               const changed = await tx.patchProposal.updateMany({
-                where: { id: patch.id, status: 'PROPOSED' },
-                data: { status: 'MERGED', mergedAt: now },
+                where: { id: patch.id, status: 'PROPOSED', headSha: patch.headSha },
+                data: { headSha: event.headSha },
               });
               if (changed.count !== 1) continue;
-              touched += 1;
-              const approved = await tx.decision.findFirst({
-                where: {
-                  projectId: patch.projectId,
-                  resourceType: 'patch_proposal',
-                  resourceId: patch.id,
-                  decisionType: MERGE_AUTHORIZATION_DECISION_TYPE,
-                  action: MERGE_EXECUTE_ACTION,
-                  status: 'APPROVED',
-                },
-                orderBy: [{ resolvedAt: 'desc' }, { id: 'desc' }],
-                select: { id: true },
-              });
               await this.audit.record({
                 client: tx,
                 organizationId,
                 projectId: patch.projectId,
-                action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED,
+                action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_HEAD_UPDATED,
                 resourceType: 'patch_proposal',
                 resourceId: patch.id,
                 outcome: 'SUCCESS',
                 requestId,
                 metadata: {
-                  mergeCommitSha: event.mergeCommitSha,
+                  previousHeadSha: patch.headSha,
                   headSha: event.headSha,
-                  approvedDecisionId: approved?.id ?? null,
                   source: 'github_webhook',
+                  action: event.action,
+                  deliveryId,
                 },
               });
-              await this.expireOpenAuthorizations(
-                tx,
-                patch,
+            }
+            if (baseChanged) {
+              // Never ratify the old approval by rewriting targetBranch: record
+              // the observed base change, invalidate open approvals and leave
+              // the patch target untouched.
+              await this.audit.record({
+                client: tx,
                 organizationId,
+                projectId: patch.projectId,
+                action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_BASE_BRANCH_CHANGED,
+                resourceType: 'patch_proposal',
+                resourceId: patch.id,
+                outcome: 'SUCCESS',
                 requestId,
-                'Pull request merged',
-                1,
-              );
+                metadata: {
+                  previousTargetBranch: patch.targetBranch,
+                  baseRef: event.baseRef,
+                  baseSha: event.baseSha,
+                  source: 'github_webhook',
+                  action: event.action,
+                  deliveryId,
+                },
+              });
+            }
+            touched += 1;
+            await this.expireOpenAuthorizations(
+              tx,
+              { ...patch, headSha: event.headSha },
+              organizationId,
+              requestId,
+              headChanged && baseChanged
+                ? `Pull request head changed to ${event.headSha} and base branch changed to ${event.baseRef}`
+                : headChanged
+                  ? `Pull request head changed to ${event.headSha}`
+                  : `Pull request base branch changed to ${event.baseRef}`,
+            );
+          } else if (event.action === 'closed') {
+            if (patch.status !== 'PROPOSED') continue;
+            const now = new Date();
+            if (event.merged) {
+              if (patch.headSha !== event.headSha) {
+                // The PR merged a different commit than this proposal: it was
+                // not the merged change. Record withdrawal and expire approvals.
+                const changed = await tx.patchProposal.updateMany({
+                  where: { id: patch.id, status: 'PROPOSED' },
+                  data: { status: 'WITHDRAWN' },
+                });
+                if (changed.count !== 1) continue;
+                touched += 1;
+                await this.audit.record({
+                  client: tx,
+                  organizationId,
+                  projectId: patch.projectId,
+                  action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_WITHDRAWN,
+                  resourceType: 'patch_proposal',
+                  resourceId: patch.id,
+                  outcome: 'SUCCESS',
+                  requestId,
+                  metadata: {
+                    source: 'github_webhook',
+                    action: event.action,
+                    reason: 'external_merge_of_different_commit',
+                    mergedHeadSha: event.headSha,
+                    proposedHeadSha: patch.headSha,
+                    baseRef: event.baseRef,
+                    mergeCommitSha: event.mergeCommitSha,
+                    deliveryId,
+                  },
+                });
+                await this.expireOpenAuthorizations(
+                  tx,
+                  patch,
+                  organizationId,
+                  requestId,
+                  'Pull request merged with a different commit',
+                );
+                continue;
+              }
+              const authorization = await this.validateAuthorizedMerge(tx, patch, event, now);
+              if (authorization.ok) {
+                const changed = await tx.patchProposal.updateMany({
+                  where: { id: patch.id, status: 'PROPOSED' },
+                  data: { status: 'MERGED', mergedAt: now },
+                });
+                if (changed.count !== 1) continue;
+                touched += 1;
+                await this.audit.record({
+                  client: tx,
+                  organizationId,
+                  projectId: patch.projectId,
+                  action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED,
+                  resourceType: 'patch_proposal',
+                  resourceId: patch.id,
+                  outcome: 'SUCCESS',
+                  requestId,
+                  metadata: {
+                    mergeCommitSha: event.mergeCommitSha,
+                    headSha: event.headSha,
+                    baseRef: event.baseRef,
+                    baseSha: event.baseSha,
+                    approvedDecisionId: authorization.decisionId,
+                    snapshotHash: authorization.snapshotHash,
+                    verificationId: authorization.verificationId,
+                    source: 'github_webhook',
+                    deliveryId,
+                  },
+                });
+                await this.expireOpenAuthorizations(
+                  tx,
+                  patch,
+                  organizationId,
+                  requestId,
+                  'Pull request merged',
+                  authorization.decisionId,
+                );
+              } else {
+                const changed = await tx.patchProposal.updateMany({
+                  where: { id: patch.id, status: 'PROPOSED' },
+                  data: { status: 'MERGED_UNAUTHORIZED', mergedAt: now },
+                });
+                if (changed.count !== 1) continue;
+                touched += 1;
+                await this.audit.record({
+                  client: tx,
+                  organizationId,
+                  projectId: patch.projectId,
+                  action: ENGINEERING_PATCH_AUDIT_ACTIONS.EXTERNAL_MERGE_DETECTED,
+                  resourceType: 'patch_proposal',
+                  resourceId: patch.id,
+                  outcome: 'FAILURE',
+                  requestId,
+                  metadata: {
+                    reason: authorization.reason,
+                    repository: patch.repository,
+                    pullRequestNumber: patch.pullRequestNumber,
+                    mergeCommitSha: event.mergeCommitSha,
+                    headSha: event.headSha,
+                    baseRef: event.baseRef,
+                    baseSha: event.baseSha,
+                    candidateDecisionId: authorization.decisionId,
+                    snapshotHash: authorization.snapshotHash,
+                    deliveryId,
+                    source: 'github_webhook',
+                  },
+                });
+                await this.audit.record({
+                  client: tx,
+                  organizationId,
+                  projectId: patch.projectId,
+                  action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+                  resourceType: 'patch_proposal',
+                  resourceId: patch.id,
+                  outcome: 'FAILURE',
+                  requestId,
+                  metadata: {
+                    reason: authorization.reason,
+                    mergeCommitSha: event.mergeCommitSha,
+                    headSha: event.headSha,
+                    baseRef: event.baseRef,
+                    candidateDecisionId: authorization.decisionId,
+                    snapshotHash: authorization.snapshotHash,
+                    deliveryId,
+                    source: 'github_webhook',
+                  },
+                });
+                this.logger.warn(
+                  `Unauthorized external merge detected for patch ${patch.id} (${patch.repository}#${patch.pullRequestNumber}): ${authorization.reason}`,
+                );
+                await this.expireOpenAuthorizations(
+                  tx,
+                  patch,
+                  organizationId,
+                  requestId,
+                  `Pull request merged without valid authorization: ${authorization.reason}`,
+                );
+              }
             } else {
               const changed = await tx.patchProposal.updateMany({
                 where: { id: patch.id, status: 'PROPOSED' },
@@ -234,7 +392,7 @@ export class GithubWebhookService {
                 resourceId: patch.id,
                 outcome: 'SUCCESS',
                 requestId,
-                metadata: { source: 'github_webhook', action: event.action },
+                metadata: { source: 'github_webhook', action: event.action, deliveryId },
               });
               await this.expireOpenAuthorizations(
                 tx,
@@ -242,7 +400,6 @@ export class GithubWebhookService {
                 organizationId,
                 requestId,
                 'Pull request closed without merge',
-                1,
               );
             }
           }
@@ -277,6 +434,159 @@ export class GithubWebhookService {
     }
   }
 
+  /**
+   * Validates that an external merge fact for `patch` is covered by a fresh,
+   * APPROVED decision whose immutable snapshot exactly matches this merge and
+   * whose evidence (patch artifact, verification run, report artifact) is
+   * still valid for the merged head SHA (RF-003).
+   */
+  private async validateAuthorizedMerge(
+    tx: Prisma.TransactionClient,
+    patch: StoredPatch,
+    event: PullRequestEvent,
+    now: Date,
+  ): Promise<MergeAuthorizationCheck> {
+    const candidates = await tx.decision.findMany({
+      where: {
+        projectId: patch.projectId,
+        resourceType: 'patch_proposal',
+        resourceId: patch.id,
+        decisionType: MERGE_AUTHORIZATION_DECISION_TYPE,
+        action: MERGE_EXECUTE_ACTION,
+        status: 'APPROVED',
+      },
+      orderBy: [{ resolvedAt: 'desc' }, { id: 'desc' }],
+      take: 5,
+    });
+    if (candidates.length === 0) {
+      return {
+        ok: false,
+        reason: 'no approved merge authorization',
+        decisionId: null,
+        snapshotHash: null,
+      };
+    }
+    let lastFailure: MergeAuthorizationCheck = {
+      ok: false,
+      reason: 'no valid approved merge authorization',
+      decisionId: candidates[0]!.id,
+      snapshotHash: null,
+    };
+    for (const decision of candidates) {
+      const stored = extractStoredPayload(decision.payload);
+      if (!stored || mergeSnapshotHash(stored.snapshot) !== stored.snapshotHash) {
+        lastFailure = {
+          ok: false,
+          reason: 'decision payload is missing or corrupted',
+          decisionId: decision.id,
+          snapshotHash: stored?.snapshotHash ?? null,
+        };
+        continue;
+      }
+      const snapshot: MergeSnapshot = stored.snapshot;
+      const fail = (reason: string): MergeAuthorizationCheck => ({
+        ok: false,
+        reason,
+        decisionId: decision.id,
+        snapshotHash: stored.snapshotHash,
+      });
+      if (decision.resolvedByPrincipalId === decision.requestedByPrincipalId) {
+        lastFailure = fail('decision was self-approved');
+        continue;
+      }
+      if (decision.expiresAt && decision.expiresAt.getTime() <= now.getTime()) {
+        lastFailure = fail('authorization expired before the merge');
+        continue;
+      }
+      if (!decision.resolvedAt) {
+        lastFailure = fail('decision has no resolution timestamp');
+        continue;
+      }
+      if (
+        snapshot.projectId !== patch.projectId ||
+        snapshot.patchProposalId !== patch.id ||
+        snapshot.authorPrincipalId !== patch.authorPrincipalId ||
+        snapshot.patchArtifactId !== patch.patchArtifactId
+      ) {
+        lastFailure = fail('snapshot does not match the patch proposal');
+        continue;
+      }
+      if (snapshot.repository.toLowerCase() !== event.repository.toLowerCase()) {
+        lastFailure = fail('snapshot repository does not match the merged pull request');
+        continue;
+      }
+      if (snapshot.pullRequestNumber !== event.number) {
+        lastFailure = fail('snapshot pull request number does not match the merged pull request');
+        continue;
+      }
+      if (snapshot.headSha !== event.headSha) {
+        lastFailure = fail('snapshot head SHA does not match the merged commit');
+        continue;
+      }
+      if (snapshot.targetBranch !== event.baseRef) {
+        lastFailure = fail('snapshot target branch does not match the merge base branch');
+        continue;
+      }
+      const patchArtifact = await tx.artifact.findUnique({
+        where: { id: snapshot.patchArtifactId },
+      });
+      if (
+        !patchArtifact ||
+        patchArtifact.projectId !== patch.projectId ||
+        patchArtifact.status !== 'AVAILABLE' ||
+        patchArtifact.sha256 !== snapshot.patchArtifactSha256
+      ) {
+        lastFailure = fail('approved patch artifact is no longer available with the approved hash');
+        continue;
+      }
+      const run = await tx.verificationRun.findUnique({ where: { id: snapshot.verification.id } });
+      const reportArtifact = await tx.artifact.findUnique({
+        where: { id: snapshot.verification.reportArtifactId },
+      });
+      if (
+        !run ||
+        run.projectId !== patch.projectId ||
+        run.patchProposalId !== patch.id ||
+        run.status !== 'PASSED' ||
+        run.headSha !== event.headSha ||
+        run.verifierPrincipalId === patch.authorPrincipalId ||
+        run.verifierPrincipalId !== snapshot.verification.verifierPrincipalId ||
+        run.reportArtifactId !== snapshot.verification.reportArtifactId ||
+        !run.completedAt ||
+        run.completedAt.toISOString() !== snapshot.verification.completedAt
+      ) {
+        lastFailure = fail('approved verification run is no longer valid for the merged head');
+        continue;
+      }
+      if (
+        !reportArtifact ||
+        reportArtifact.projectId !== patch.projectId ||
+        reportArtifact.status !== 'AVAILABLE' ||
+        reportArtifact.artifactType !== 'relayforge.engineering.test-report' ||
+        reportArtifact.sha256 !== snapshot.verification.reportSha256
+      ) {
+        lastFailure = fail('approved verification report artifact is missing or modified');
+        continue;
+      }
+      const latestRun = await tx.verificationRun.findFirst({
+        where: { projectId: patch.projectId, patchProposalId: patch.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      });
+      if (!latestRun || latestRun.id !== run.id) {
+        lastFailure = fail('a newer verification run superseded the approved verification');
+        continue;
+      }
+      return {
+        ok: true,
+        decisionId: decision.id,
+        snapshotHash: stored.snapshotHash,
+        verificationId: run.id,
+      };
+    }
+    return lastFailure;
+  }
+
   private async recordDelivery(
     deliveryId: string,
     event: string,
@@ -299,9 +609,8 @@ export class GithubWebhookService {
     organizationId: string | null,
     requestId: string,
     reason: string,
-    previousStatus: 0 | 1,
+    excludeDecisionId?: string,
   ): Promise<void> {
-    void previousStatus;
     const open = await tx.decision.findMany({
       where: {
         projectId: patch.projectId,
@@ -310,6 +619,7 @@ export class GithubWebhookService {
         decisionType: MERGE_AUTHORIZATION_DECISION_TYPE,
         action: MERGE_EXECUTE_ACTION,
         status: { in: ['PENDING', 'APPROVED'] },
+        ...(excludeDecisionId ? { id: { not: excludeDecisionId } } : {}),
       },
       select: { id: true, status: true },
     });

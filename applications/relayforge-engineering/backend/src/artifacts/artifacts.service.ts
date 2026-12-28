@@ -39,9 +39,13 @@ type FinalizeFailureReason = 'OBJECT_NOT_FOUND' | 'SIZE_MISMATCH' | 'HASH_MISMAT
  *
  * - Metadata lives in PostgreSQL; bytes live in object storage behind a
  *   server-generated `storageKey` (callers can never choose or traverse keys).
- * - Uploads use a short-lived presigned PUT URL; finalize re-reads the object
- *   server-side and verifies size and SHA-256 before the artifact becomes
- *   AVAILABLE. Content is untrusted input: it is never parsed or executed.
+ * - Uploads use a short-lived presigned PUT URL bound to a one-time STAGING
+ *   key. Finalize re-reads the staging object server-side, verifies size and
+ *   SHA-256, then performs a server-side copy to the final key (which never
+ *   has a client write URL) before the artifact becomes AVAILABLE. Replaying
+ *   an old presigned PUT can only overwrite staging bytes, never the
+ *   immutable AVAILABLE object (RF-001 / P0-A). Content is untrusted input:
+ *   it is never parsed or executed.
  * - Downloads require `ack.artifact.read` (subject to resource ACL) and a
  *   short-lived presigned GET URL with an attachment disposition.
  * - Deletion is a soft delete with an optional retention window.
@@ -60,6 +64,11 @@ export class ArtifactsService {
 
   static storageKeyFor(projectId: string, artifactId: string): string {
     return `projects/${projectId}/artifacts/${artifactId}`;
+  }
+
+  /** One-time upload target; the only key a presigned PUT URL is issued for. */
+  static stagingKeyFor(projectId: string, artifactId: string): string {
+    return `projects/${projectId}/staging/${artifactId}`;
   }
 
   async create(
@@ -138,10 +147,13 @@ export class ArtifactsService {
 
     const artifactId = randomUUID();
     const storageKey = ArtifactsService.storageKeyFor(projectId, artifactId);
+    const stagingKey = ArtifactsService.stagingKeyFor(projectId, artifactId);
     const contentType = dto.contentType.toLowerCase();
     const artifactType = dto.artifactType ?? ARTIFACT_DEFAULTS.artifactType;
+    // Presigned uploads target the one-time staging key only. The final
+    // storageKey is written exclusively by the server during finalize.
     const upload = await this.storage.createUploadUrl({
-      key: storageKey,
+      key: stagingKey,
       contentType,
       expiresInSeconds: ARTIFACT_DEFAULTS.uploadUrlTtlSeconds,
     });
@@ -173,6 +185,7 @@ export class ArtifactsService {
             sha256: dto.sha256,
             version,
             supersedesArtifactId: dto.supersedesArtifactId ?? null,
+            stagingKey,
             storageKey,
             sourcePrincipalId: actor.principalId,
             workItemId,
@@ -249,7 +262,8 @@ export class ArtifactsService {
       });
     }
 
-    const head = await this.storage.headObject(artifact.storageKey);
+    const uploadKey = artifact.stagingKey ?? artifact.storageKey;
+    const head = await this.storage.headObject(uploadKey);
     if (!head) {
       await this.recordFinalizeFailure(scope, artifact, actor, 'OBJECT_NOT_FOUND', {}, ctx);
       throw apiError(
@@ -272,9 +286,10 @@ export class ArtifactsService {
           actualSizeBytes: head.sizeBytes,
         },
         ctx,
+        uploadKey,
       );
     }
-    const digest = await this.storage.digestObject(artifact.storageKey);
+    const digest = await this.storage.digestObject(uploadKey);
     if (!digest) {
       await this.recordFinalizeFailure(scope, artifact, actor, 'OBJECT_NOT_FOUND', {}, ctx);
       throw apiError(
@@ -297,45 +312,104 @@ export class ArtifactsService {
           actualSizeBytes: digest.sizeBytes,
         },
         ctx,
+        uploadKey,
       );
     }
 
     const now = new Date();
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.artifact.updateMany({
-        where: { id: artifact.id, status: 'PENDING_UPLOAD' },
-        data: { status: 'AVAILABLE', availableAt: now },
+    const promotion: { finalKey: string | null } = { finalKey: null };
+    let updated: Artifact;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        // Serialize concurrent finalize calls on the artifact row: exactly one
+        // performs the promotion copy, the rest observe AVAILABLE.
+        await tx.$queryRaw`SELECT "id" FROM "artifacts" WHERE "id" = ${artifact.id}::uuid FOR UPDATE`;
+        const locked = await tx.artifact.findUniqueOrThrow({ where: { id: artifact.id } });
+        if (locked.status === 'AVAILABLE') return locked;
+        if (locked.status !== 'PENDING_UPLOAD') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Artifact upload state changed concurrently',
+          );
+        }
+        let versionId: string | null = locked.storageVersionId;
+        if (uploadKey !== locked.storageKey) {
+          let copy: { versionId: string | null };
+          try {
+            copy = await this.storage.copyObject(uploadKey, locked.storageKey);
+          } catch (error) {
+            throw apiError(
+              HttpStatus.BAD_GATEWAY,
+              ERROR_CODES.INTERNAL_ERROR,
+              'Failed to promote verified upload to immutable storage',
+              { cause: error instanceof Error ? error.message : String(error) },
+            );
+          }
+          promotion.finalKey = locked.storageKey;
+          versionId = copy.versionId;
+        }
+        const changed = await tx.artifact.updateMany({
+          where: { id: locked.id, status: 'PENDING_UPLOAD' },
+          data: { status: 'AVAILABLE', availableAt: now, storageVersionId: versionId },
+        });
+        if (changed.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Artifact upload state changed concurrently',
+          );
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.ARTIFACT_AVAILABLE,
+          resourceType: 'artifact',
+          resourceId: artifact.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            sha256: artifact.sha256,
+            sizeBytes: artifact.sizeBytes,
+            version: artifact.version,
+            workItemId: artifact.workItemId,
+            executionId: artifact.executionId,
+            storageVersionId: versionId,
+          },
+        });
+        return tx.artifact.findUniqueOrThrow({ where: { id: artifact.id } });
       });
-      if (changed.count !== 1) return null;
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.ARTIFACT_AVAILABLE,
-        resourceType: 'artifact',
-        resourceId: artifact.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          sha256: artifact.sha256,
-          sizeBytes: artifact.sizeBytes,
-          version: artifact.version,
-          workItemId: artifact.workItemId,
-          executionId: artifact.executionId,
-        },
-      });
-      return tx.artifact.findUniqueOrThrow({ where: { id: artifact.id } });
-    });
-    if (!updated) {
-      const current = await this.prisma.artifact.findUniqueOrThrow({ where: { id: artifact.id } });
-      if (current.status === 'AVAILABLE') return toArtifact(current);
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Artifact upload state changed concurrently',
-      );
+    } catch (error) {
+      // Compensation: if the transaction did not commit after the final object
+      // was copied, remove the orphaned final object so a retry starts clean.
+      if (promotion.finalKey) {
+        try {
+          await this.storage.deleteObject(promotion.finalKey);
+        } catch (cleanupError) {
+          this.logger.warn(
+            `Failed to clean orphaned final object for artifact ${artifact.id}: ${
+              cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+            }`,
+          );
+        }
+      }
+      throw error;
+    }
+    if (uploadKey !== artifact.storageKey) {
+      // Staging cleanup is best-effort and repeatable; a leftover staging
+      // object can only ever be overwritten, never served or finalized again.
+      try {
+        await this.storage.deleteObject(uploadKey);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to clean staging object for artifact ${artifact.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
     return toArtifact(updated);
   }
@@ -392,6 +466,7 @@ export class ArtifactsService {
     projectId: string,
     artifactId: string,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ArtifactDownloadTicket> {
     const { scope, artifact } = await this.policy.requireArtifact(
       actor,
@@ -410,32 +485,43 @@ export class ArtifactsService {
         'Artifact is not available for download',
       );
     }
-    const download = await this.storage.createDownloadUrl({
-      key: artifact.storageKey,
-      fileName: artifact.name,
-      contentType: artifact.contentType,
-      expiresInSeconds: ARTIFACT_DEFAULTS.downloadUrlTtlSeconds,
-    });
-    await this.audit.record({
-      organizationId: scope.organization.id,
-      projectId,
-      actorPrincipalId: actor.principalId,
-      actorKind: actor.kind,
-      action: AUDIT_ACTIONS.ARTIFACT_DOWNLOAD_URL_ISSUED,
-      resourceType: 'artifact',
-      resourceId: artifact.id,
-      outcome: 'SUCCESS',
-      requestId: ctx.requestId,
-      metadata: {
-        sizeBytes: artifact.sizeBytes,
-        expiresAt: download.expiresAt.toISOString(),
+    return this.idempotency.execute<ArtifactDownloadTicket>({
+      actor,
+      scope: 'POST /projects/:projectId/artifacts/:artifactId/download-url',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, artifactId }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const download = await this.storage.createDownloadUrl({
+          key: artifact.storageKey,
+          fileName: artifact.name,
+          contentType: artifact.contentType,
+          expiresInSeconds: ARTIFACT_DEFAULTS.downloadUrlTtlSeconds,
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.ARTIFACT_DOWNLOAD_URL_ISSUED,
+          resourceType: 'artifact',
+          resourceId: artifact.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            sizeBytes: artifact.sizeBytes,
+            expiresAt: download.expiresAt.toISOString(),
+          },
+        });
+        const ticket: ArtifactDownloadTicket = {
+          url: download.url,
+          method: 'GET',
+          expiresAt: download.expiresAt.toISOString(),
+        };
+        return { result: ticket, response: ticket };
       },
     });
-    return {
-      url: download.url,
-      method: 'GET',
-      expiresAt: download.expiresAt.toISOString(),
-    };
   }
 
   async remove(
@@ -486,14 +572,19 @@ export class ArtifactsService {
       return true;
     });
     if (!removed) return;
-    try {
-      await this.storage.deleteObject(artifact.storageKey);
-    } catch (error) {
-      // Metadata is already DELETED and download URLs can no longer be issued;
-      // an orphaned object becomes a retention/cleanup task, not a failed delete.
-      this.logger.warn(
-        `Failed to delete object for artifact ${artifact.id}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    const keys = new Set(
+      [artifact.storageKey, artifact.stagingKey].filter((k): k is string => Boolean(k)),
+    );
+    for (const key of keys) {
+      try {
+        await this.storage.deleteObject(key);
+      } catch (error) {
+        // Metadata is already DELETED and download URLs can no longer be issued;
+        // an orphaned object becomes a retention/cleanup task, not a failed delete.
+        this.logger.warn(
+          `Failed to delete object for artifact ${artifact.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   }
 
@@ -526,6 +617,7 @@ export class ArtifactsService {
     reason: FinalizeFailureReason,
     details: Record<string, unknown>,
     ctx: RequestContext,
+    uploadKey: string = artifact.stagingKey ?? artifact.storageKey,
   ): Promise<ArtifactView> {
     const now = new Date();
     const rejected = await this.prisma.$transaction(async (tx) => {
@@ -559,7 +651,7 @@ export class ArtifactsService {
       );
     }
     try {
-      await this.storage.deleteObject(artifact.storageKey);
+      await this.storage.deleteObject(uploadKey);
     } catch (error) {
       this.logger.warn(
         `Failed to delete rejected object for artifact ${artifact.id}: ${error instanceof Error ? error.message : String(error)}`,

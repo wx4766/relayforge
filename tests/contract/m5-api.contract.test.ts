@@ -128,7 +128,7 @@ describe.skipIf(!testDatabaseUrl)('M5 API responses validate against the OpenAPI
     );
 
     storage.putObject(
-      ArtifactsService.storageKeyFor(tenant.projectId, artifactId),
+      ArtifactsService.stagingKeyFor(tenant.projectId, artifactId),
       bytes,
       'text/plain',
     );

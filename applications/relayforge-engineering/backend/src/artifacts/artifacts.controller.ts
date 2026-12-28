@@ -79,9 +79,16 @@ export class ArtifactsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Param('artifactId', UuidPipe) artifactId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ArtifactDownloadTicket> {
-    return this.artifacts.createDownloadUrl(actor, projectId, artifactId, getRequestContext(req));
+    return this.artifacts.createDownloadUrl(
+      actor,
+      projectId,
+      artifactId,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Delete(':artifactId')

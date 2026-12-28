@@ -46,7 +46,7 @@ describe.skipIf(!testDatabaseUrl)('M2-04 Messages and threads', () => {
       .expect(201);
     const artifactId = created.body.artifact.id as string;
     storage.putObject(
-      ArtifactsService.storageKeyFor(tenant.projectId, artifactId),
+      ArtifactsService.stagingKeyFor(tenant.projectId, artifactId),
       bytes,
       'text/plain',
     );

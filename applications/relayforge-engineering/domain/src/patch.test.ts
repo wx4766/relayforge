@@ -24,6 +24,8 @@ function validReport(): Record<string, unknown> {
     schema: TEST_REPORT_SCHEMA,
     schemaVersion: TEST_REPORT_SCHEMA_VERSION,
     patchHeadSha: HEAD,
+    verificationRunId: '00000000-0000-4000-8000-000000000010',
+    suite: 'unit+integration',
     status: 'passed',
     tests: { total: 5, passed: 5, failed: 0, skipped: 0 },
     environment: { os: 'linux', runtime: 'node 22' },
@@ -90,6 +92,8 @@ describe('validateTestReport', () => {
     if (result.ok) {
       expect(result.report.tests).toEqual({ total: 5, passed: 5, failed: 0, skipped: 0 });
       expect(result.report.environment).toEqual({ os: 'linux', runtime: 'node 22' });
+      expect(result.report.suite).toBe('unit+integration');
+      expect(result.report.verificationRunId).toBe('00000000-0000-4000-8000-000000000010');
     }
   });
 
@@ -188,10 +192,42 @@ describe('validateTestReport strictness', () => {
       { ...base, environment: { os: 'linux', runtime: 'node', extra: true } },
       { ...base, environment: { os: '', runtime: 'node' } },
       { ...base, environment: { os: 'linux', runtime: 22 } },
+      { ...base, tests: { total: 1, passed: 0, failed: 0, skipped: 1 } },
+      { ...base, tests: { total: 2, passed: 1, failed: 0, skipped: 1 } },
+      { ...base, verificationRunId: 'not-a-uuid' },
+      { ...base, verificationRunId: undefined },
+      { ...base, suite: '' },
+      { ...base, suite: 42 },
     ];
     for (const candidate of cases) {
       expect(validateTestReport(candidate, HEAD).ok, JSON.stringify(candidate)).toBe(false);
     }
+  });
+
+  it('enforces the verification run binding and project skip policy', () => {
+    const runId = '00000000-0000-4000-8000-0000000000aa';
+    expect(validateTestReport(validReport(), HEAD, { verificationRunId: runId }).ok).toBe(false);
+    const bound = {
+      ...validReport(),
+      verificationRunId: runId,
+      tests: { total: 10, passed: 8, failed: 0, skipped: 2 },
+    };
+    const strict = validateTestReport(bound, HEAD, { verificationRunId: runId });
+    expect(strict.ok).toBe(false);
+    if (!strict.ok) expect(strict.issues.join('; ')).toContain('skipped');
+    expect(
+      validateTestReport(bound, HEAD, { verificationRunId: runId, maxSkippedRatio: 0.2 }).ok,
+    ).toBe(true);
+    expect(
+      validateTestReport(bound, HEAD, { verificationRunId: runId, maxSkippedRatio: 0.1 }).ok,
+    ).toBe(false);
+    // Failed reports may contain skipped tests under any policy.
+    const failedWithSkips = {
+      ...bound,
+      status: 'failed',
+      tests: { total: 10, passed: 5, failed: 1, skipped: 4 },
+    };
+    expect(validateTestReport(failedWithSkips, HEAD, { verificationRunId: runId }).ok).toBe(true);
   });
 
   it('accepts a failed report with skipped tests and reports missing pieces', () => {

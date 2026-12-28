@@ -73,8 +73,16 @@ export class WorkItemsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('workItemId', UuidPipe) workItemId: string,
     @Body() dto: UpdateWorkItemDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<WorkItemView> {
-    return this.workItems.update(actor, projectId, workItemId, dto, getRequestContext(req));
+    return this.workItems.update(
+      actor,
+      projectId,
+      workItemId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 }

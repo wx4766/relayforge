@@ -108,7 +108,8 @@ export interface ProjectMember {
   principal: Principal & { status?: string };
 }
 
-export type PatchStatus = 'PROPOSED' | 'MERGED' | 'SUPERSEDED' | 'WITHDRAWN';
+export type PatchStatus =
+  'PROPOSED' | 'MERGED' | 'MERGED_UNAUTHORIZED' | 'SUPERSEDED' | 'WITHDRAWN';
 export type VerificationStatus = 'PENDING' | 'PASSED' | 'FAILED' | 'ERROR' | 'CANCELLED';
 
 export interface VerificationRun {
