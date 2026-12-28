@@ -13,7 +13,8 @@
 - **Tests**：前端纯逻辑单测 4 文件 / 11 条（format / transitions / router / sha256）；全量 **44 文件 / 238 条 / 0 skipped**，覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%；`pnpm check` 无 DB 110 passed / 128 skipped
 - **Docs**：`docs/development/console-demo-plan.md`（WBS/设计/验收/结果）、`docs/development/dogfood-notes.md`（首轮 9 条真实摩擦点，M7 输入）、README 一键演示与截图、testing-strategy Phase 2 基线、推进表 §4.6 完成
 - **Fixed during build**：单管理员演示的自审批死路（种子改为 Agent 发起审批；控制台对发起人禁用通过/拒绝并提示 `SELF_APPROVAL_FORBIDDEN`）；移动端缺陷表格隐藏次要列以保持可读；登录页内联代码不再折行
-- **Pending（需人类）**：P1-01 云端 CI 首次真实运行——沙箱无 GitHub 凭据/SSH key；在本机执行 `gh auth login && gh repo create relayforge --private --source . --push` 后 GitHub Actions 即可运行 `.github/workflows/ci.yml`
+- **Cloud CI（P1-01 / Q-07）**：私有远端仓库 `https://github.com/wx4766/relayforge` 建立并推送 `main`；首次 GitHub Actions 运行（run `52229065773`）暴露 2 个 CI 专属问题，修复后 PR #1 CI run `52231496769` 4/4 通过（Quality gates / Migration / Authorization & cross-tenant / Audit）
+- **Fixed during first cloud CI run**：Authorization job 补 `prisma:generate` 与 `build:libs`（干净 runner 上 `@prisma/client` 未生成、worker 进程级测试 `tsc` 缺库产物）；`durable-work` 状态迁移与 `defects` 并发定性测试改为时序无关不变量（慢 runner 上幂等 no-op 200 与顺序合法 200 不再误判）；`worker-process` 测试 `afterAll` 容错
 
 ### Added — M6 DefectCase (Engineering Pack thin slice)
 

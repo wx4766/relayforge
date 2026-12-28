@@ -1,7 +1,7 @@
 # Phase 2 · 最小控制台与可演示闭环（D-03）实施计划
 
 - **日期**：2026-12-27
-- **状态**：已完成（P0 全部 + P1-02；P1-01 云端 CI 待人类登录 GitHub 后执行）
+- **状态**：已完成（P0 全部 + P1-02 + P1-01 云端仓库与 CI 首次真实运行）
 - **依据**：D-03 裁决（与 M6/M7 并行交付 3 页面最小控制台）、`docs/roadmap/06` §9（M7 前产品可见性）、复盘结论（技术风险已降、产品可见性风险最高）
 - **基线**：`main` `473d246`（M6 已合入；124 API 操作；40 文件 / 227 条测试；前端仅 380 行脚手架）
 
@@ -30,7 +30,7 @@
 | P0-08 | 演示脚本：`demo:seed`、`demo:up`、`demo:agent`、CLI `upload/serve` | `pnpm demo:up` 一条命令起 PostgreSQL + s3mock + backend + worker + demo agent 并 seed；浏览器按演示剧本走通 | ✅ |
 | P0-09 | 浏览器实测与截图证据 | Playwright 驱动 Chromium 走通黄金路径并截图（工作台/详情/审批）；无控制台错误 | ✅ |
 | P0-10 | 文档与门禁 | README 快速开始、CHANGELOG、推进表、测试策略；`pnpm check`/`test:ci`/`build` 全过 | ✅ |
-| P1-01 | 云端仓库与 CI 首次真实运行（Q-07） | 需 `gh auth`：建远程仓库 push → Actions 跑通 `test:ci`（若沙箱无法登录则给出待执行命令） | ⛔ 待 GitHub 登录 |
+| P1-01 | 云端仓库与 CI 首次真实运行（Q-07） | 建远程仓库 push → Actions 跑通全部 4 个 job（`test:ci`、迁移、授权/跨租户、依赖审计） | ✅ 仓库 `https://github.com/wx4766/relayforge`（private）；首跑暴露 2 个 CI 专属问题并在 PR #1 修复；PR CI run `52231496769` 4/4 通过 |
 | P1-02 | Dogfood 记录模板 | `docs/development/dogfood-notes.md` 模板 + 首轮自用记录（≥5 条真实摩擦点） | ✅ |
 
 ## 3. 控制台设计
@@ -96,7 +96,7 @@
 | 预签名 URL 主机名绑定 | 文档明确 `S3_ENDPOINT` 必须浏览器可达；本机 demo 用 localhost |
 | s3mock 非持久 | 仅演示；`.demo` 与数据库可重建；生产换持久 S3 |
 | 前端无自动化组件测试 | 纯逻辑走 Vitest；页面用 Playwright 实测截图，CI 仍以 API/契约/安全测试为主 |
-| 沙箱无 GitHub 凭据 | P1-01 给出待执行命令，不阻塞 P0 |
+| 沙箱无 GitHub 凭据 | 已解决：用户提供临时 PAT，`gh auth login --with-token` 写入沙箱 `~/.config/gh/hosts.yml`（未入仓库）；建仓后建议轮换为 fine-grained PAT |
 
 ## 9. 验收结果（2026-12-27）
 
@@ -110,7 +110,7 @@
 | 自用记录 | `docs/development/dogfood-notes.md`：首轮 9 条真实摩擦点（自审批职责分离、空组织引导、实时刷新、description 清空、领域消息入口等），作为 M7 输入 |
 | 全量门禁 | `pnpm test:ci`：**44 文件 / 238 条 / 0 skipped**；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%；`pnpm check`（无 DB）110 passed / 128 skipped；`pnpm test:migration`、`pnpm build`、`pnpm check:audit`、`check:authz`、`check:api-docs` 均通过 |
 | 发现的真实问题 | 审批中心最初允许管理员对自己发起的请求点击“通过”→ 服务端按 `SELF_APPROVAL_FORBIDDEN` 返回 403（冒烟首跑暴露）。修复：① 种子改为由 Agent 发起审批请求；② 控制台识别“发起人 == 当前用户”时禁用按钮并展示职责分离提示（回归写入 `console-smoke.mjs`） |
-| P1-01 云端 CI | **未执行**：沙箱无 `gh` 登录、无 SSH key、无 GitHub token，无法创建远程仓库；命令已写入 §7，需老汪在本机执行（`gh auth login` → `gh repo create relayforge --private --source . --push`） |
+| P1-01 云端 CI | **已完成**：2026-12-28 创建私有仓库 `wx4766/relayforge` 并推送 `main`；首次运行（run `52229065773`）暴露两处 CI 专属问题并修复（PR #1：Authorization job 补 `prisma:generate` 与 `build:libs`；并发迁移/定性断言改为时序无关不变量；worker 测试 `afterAll` 容错）；PR #1 CI run `52231496769` 4 个 job 全绿（Quality gates / Migration / Authorization & cross-tenant / Audit） |
 
 ## 10. 后续（本计划完成后）
 
