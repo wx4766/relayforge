@@ -25,26 +25,38 @@ export const ENGINEERING_PATCH_AUDIT_ACTIONS = {
   PATCH_SUPERSEDED: 'relayforge.engineering.patch.superseded',
   PATCH_HEAD_UPDATED: 'relayforge.engineering.patch.head_updated',
   PATCH_MERGED: 'relayforge.engineering.patch.merged',
+  PATCH_MERGED_UNAUTHORIZED: 'relayforge.engineering.patch.merged_unauthorized',
+  PATCH_BASE_BRANCH_CHANGED: 'relayforge.engineering.patch.base_branch_changed',
   PATCH_WITHDRAWN: 'relayforge.engineering.patch.withdrawn',
   VERIFICATION_REQUESTED: 'relayforge.engineering.verification.requested',
   VERIFICATION_COMPLETED: 'relayforge.engineering.verification.completed',
   MERGE_REQUESTED: 'relayforge.engineering.merge.requested',
   MERGE_INVALIDATED: 'relayforge.engineering.merge.authorization_invalidated',
   MERGE_SYNCED: 'relayforge.engineering.merge.authorization_synced',
+  MERGE_SYNC_BLOCKED: 'relayforge.engineering.merge.sync_blocked',
+  EXTERNAL_MERGE_DETECTED: 'relayforge.engineering.github.external_merge_detected',
   GITHUB_WEBHOOK_RECEIVED: 'relayforge.engineering.github.webhook_received',
 } as const;
 
 export const PATCH_ARTIFACT_TYPE = 'relayforge.engineering.patch';
 export const TEST_REPORT_ARTIFACT_TYPE = 'relayforge.engineering.test-report';
 export const TEST_REPORT_SCHEMA = 'relayforge.engineering.test-report';
-export const TEST_REPORT_SCHEMA_VERSION = '1.0';
+export const TEST_REPORT_SCHEMA_VERSION = '1.1';
 export const TEST_REPORT_MAX_BYTES = 1024 * 1024;
+/** Default verification policy: no skipped tests are tolerated for a PASSED run. */
+export const TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO = 0;
 
 export const MERGE_AUTHORIZATION_DECISION_TYPE = 'relayforge.engineering.merge-authorization';
 export const MERGE_EXECUTE_ACTION = 'relayforge.engineering.merge.execute';
 export const GITHUB_MERGE_STATUS_CONTEXT = 'relayforge/merge-authorization';
 
-export const PATCH_PROPOSAL_STATUSES = ['PROPOSED', 'MERGED', 'SUPERSEDED', 'WITHDRAWN'] as const;
+export const PATCH_PROPOSAL_STATUSES = [
+  'PROPOSED',
+  'MERGED',
+  'MERGED_UNAUTHORIZED',
+  'SUPERSEDED',
+  'WITHDRAWN',
+] as const;
 export type PatchProposalStatus = (typeof PATCH_PROPOSAL_STATUSES)[number];
 
 /** Only an open proposal may receive verifications or a merge authorization. */
@@ -232,9 +244,20 @@ export interface TestReport {
   schema: typeof TEST_REPORT_SCHEMA;
   schemaVersion: typeof TEST_REPORT_SCHEMA_VERSION;
   patchHeadSha: string;
+  /** Binds the report to the exact VerificationRun it was produced for (P0-D). */
+  verificationRunId: string;
+  /** Human-readable test suite / test plan identifier (e.g. "unit+integration"). */
+  suite: string;
   status: 'passed' | 'failed';
   tests: TestReportCounts;
   environment: TestReportEnvironment;
+}
+
+export interface TestReportPolicy {
+  /** When supplied, `report.verificationRunId` must equal the run under completion. */
+  verificationRunId?: string;
+  /** Project verification policy: maximum skipped/total ratio for a PASSED run. */
+  maxSkippedRatio?: number;
 }
 
 export type TestReportValidation =
@@ -254,10 +277,23 @@ function isNonNegativeInt(value: unknown): value is number {
  * only this closed schema is accepted, counts must add up, and the reported
  * commit must match the patch head SHA being verified.
  */
-export function validateTestReport(raw: unknown, expectedHeadSha: string): TestReportValidation {
+export function validateTestReport(
+  raw: unknown,
+  expectedHeadSha: string,
+  policy: TestReportPolicy = {},
+): TestReportValidation {
   const issues: string[] = [];
   if (!isRecord(raw)) return { ok: false, issues: ['report must be a JSON object'] };
-  const allowedTop = ['schema', 'schemaVersion', 'patchHeadSha', 'status', 'tests', 'environment'];
+  const allowedTop = [
+    'schema',
+    'schemaVersion',
+    'patchHeadSha',
+    'verificationRunId',
+    'suite',
+    'status',
+    'tests',
+    'environment',
+  ];
   for (const key of Object.keys(raw)) {
     if (!allowedTop.includes(key)) issues.push(`report.${key} is not allowed`);
   }
@@ -271,6 +307,17 @@ export function validateTestReport(raw: unknown, expectedHeadSha: string): TestR
     issues.push('report.patchHeadSha must be a lowercase hex commit SHA');
   } else if (raw.patchHeadSha !== expectedHeadSha) {
     issues.push('report.patchHeadSha must match the patch head SHA under verification');
+  }
+  if (typeof raw.verificationRunId !== 'string' || !UUID_PATTERN.test(raw.verificationRunId)) {
+    issues.push('report.verificationRunId must be a UUID');
+  } else if (
+    policy.verificationRunId !== undefined &&
+    raw.verificationRunId !== policy.verificationRunId
+  ) {
+    issues.push('report.verificationRunId must match the verification run under completion');
+  }
+  if (typeof raw.suite !== 'string' || raw.suite.trim().length === 0 || raw.suite.length > 200) {
+    issues.push('report.suite must be a non-empty suite identifier (<=200 chars)');
   }
   if (raw.status !== 'passed' && raw.status !== 'failed') {
     issues.push('report.status must be "passed" or "failed"');
@@ -301,8 +348,22 @@ export function validateTestReport(raw: unknown, expectedHeadSha: string): TestR
       if (passed + failed + skipped !== total) {
         issues.push('report.tests passed + failed + skipped must equal total');
       }
-      if (raw.status === 'passed' && failed > 0) {
-        issues.push('report.status "passed" requires zero failed tests');
+      if (raw.status === 'passed') {
+        if (failed > 0) issues.push('report.status "passed" requires zero failed tests');
+        if (passed < 1) {
+          issues.push('report.status "passed" requires at least one passed test');
+        }
+        const maxSkippedRatio =
+          typeof policy.maxSkippedRatio === 'number' &&
+          policy.maxSkippedRatio >= 0 &&
+          policy.maxSkippedRatio <= 1
+            ? policy.maxSkippedRatio
+            : TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO;
+        if (total > 0 && skipped / total > maxSkippedRatio + 1e-9) {
+          issues.push(
+            `report.status "passed" allows at most ${Math.round(maxSkippedRatio * 100)}% skipped tests`,
+          );
+        }
       }
       if (raw.status === 'failed' && failed < 1) {
         issues.push('report.status "failed" requires at least one failed test');
@@ -346,6 +407,8 @@ export function validateTestReport(raw: unknown, expectedHeadSha: string): TestR
       schema: TEST_REPORT_SCHEMA,
       schemaVersion: TEST_REPORT_SCHEMA_VERSION,
       patchHeadSha: raw.patchHeadSha as string,
+      verificationRunId: raw.verificationRunId as string,
+      suite: raw.suite as string,
       status: raw.status as 'passed' | 'failed',
       tests: counts as TestReportCounts,
       environment: environment as TestReportEnvironment,

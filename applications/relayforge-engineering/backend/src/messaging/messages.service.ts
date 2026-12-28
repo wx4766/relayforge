@@ -13,6 +13,7 @@ import { ERROR_CODES } from '@relayforge/ack-api';
 import type { AudienceSnapshot, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
+import { RateLimitService, positiveEnv } from '../common/rate-limit.service';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import {
   isActiveCollaborator,
@@ -97,6 +98,7 @@ export class MessagesService {
     private readonly registry: MessageSchemaRegistry,
     private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
+    private readonly rateLimit: RateLimitService,
   ) {}
 
   /**
@@ -876,6 +878,37 @@ export class MessagesService {
         HttpStatus.CONFLICT,
         ERROR_CODES.CONFLICT,
         'Announcements can only be published to ANNOUNCEMENT channels',
+      );
+    }
+    const announcementLimit = positiveEnv('ANNOUNCEMENT_RATE_LIMIT_MAX', 20);
+    const announcementWindow = positiveEnv('ANNOUNCEMENT_RATE_LIMIT_WINDOW_SECONDS', 60);
+    const announcementRate = await this.rateLimit.consume(
+      RateLimitService.opaqueKey('announcement:channel', actor.principalId, channelId),
+      announcementLimit,
+      announcementWindow,
+    );
+    if (!announcementRate.allowed) {
+      await this.audit.record({
+        organizationId: access.scope.organization.id,
+        projectId,
+        actorPrincipalId: actor.principalId,
+        actorKind: actor.kind,
+        action: AUDIT_ACTIONS.ANNOUNCEMENT_RATE_LIMITED,
+        resourceType: 'channel',
+        resourceId: channelId,
+        outcome: 'DENIED',
+        requestId: ctx.requestId,
+        metadata: {
+          limit: announcementLimit,
+          windowSeconds: announcementWindow,
+          retryAfterSeconds: announcementRate.retryAfterSeconds,
+        },
+      });
+      throw apiError(
+        HttpStatus.TOO_MANY_REQUESTS,
+        ERROR_CODES.TOO_MANY_REQUESTS,
+        'Announcement rate limit exceeded, try again later',
+        { retryAfterSeconds: announcementRate.retryAfterSeconds },
       );
     }
     const prepared = await this.prepareEnvelope(

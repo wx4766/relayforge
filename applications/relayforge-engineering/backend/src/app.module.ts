@@ -4,6 +4,8 @@ import { AgentsModule } from './agents/agents.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { DecisionPolicyModule } from './common/decision-policy';
+import { RateLimitModule } from './common/rate-limit.service';
 import { ChannelsModule } from './channels/channels.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { DeliveryModule } from './delivery/delivery.module';
@@ -22,6 +24,8 @@ import { WorkModule } from './work/work.module';
 @Module({
   imports: [
     PrismaModule,
+    DecisionPolicyModule,
+    RateLimitModule,
     AuditModule,
     PolicyModule,
     AuthModule,

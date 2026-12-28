@@ -56,7 +56,7 @@
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
-| POST | `/api/v1/integrations/github/webhook` | `receiveGitHubWebhook` | any | yes | — | public | natural | `relayforge.engineering.github.webhook_received`, `relayforge.engineering.patch.head_updated`, `relayforge.engineering.patch.merged`, `relayforge.engineering.patch.withdrawn` |
+| POST | `/api/v1/integrations/github/webhook` | `receiveGitHubWebhook` | any | yes | — | public | natural | `relayforge.engineering.github.webhook_received`, `relayforge.engineering.github.external_merge_detected`, `relayforge.engineering.patch.head_updated`, `relayforge.engineering.patch.base_branch_changed`, `relayforge.engineering.patch.merged`, `relayforge.engineering.patch.merged_unauthorized`, `relayforge.engineering.patch.withdrawn` |
 
 ### 消息与线程
 
@@ -150,7 +150,7 @@
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
-| POST | `/api/v1/projects/{projectId}/channels/{channelId}/announcements` | `publishAnnouncement` | any | yes | `ack.channel.publish` | project | idempotency-key | `announcement.published`, `message.schema.unrecognized`, `message.schema.invalid` |
+| POST | `/api/v1/projects/{projectId}/channels/{channelId}/announcements` | `publishAnnouncement` | any | yes | `ack.channel.publish` | project | idempotency-key | `announcement.published`, `announcement.rate_limited`, `message.schema.unrecognized`, `message.schema.invalid` |
 | GET | `/api/v1/projects/{projectId}/channels/{channelId}/announcements/{messageId}/audience` | `getAnnouncementAudience` | any | yes | `ack.message.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/channels/{channelId}/announcements/{messageId}/corrections` | `correctAnnouncement` | any | yes | `ack.channel.publish` | project | idempotency-key | `message.corrected`, `message.schema.unrecognized`, `message.schema.invalid` |
 
@@ -207,7 +207,7 @@
 | POST | `/api/v1/projects/{projectId}/patch-proposals` | `createPatchProposal` | any | yes | `relayforge.engineering.patch.manage` | project | idempotency-key | `relayforge.engineering.patch.proposed`, `relayforge.engineering.patch.superseded` |
 | GET | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}` | `getPatchProposal` | any | yes | `relayforge.engineering.patch.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations` | `createMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | idempotency-key | `relayforge.engineering.merge.requested` |
-| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations/{decisionId}/sync` | `syncMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | natural | `relayforge.engineering.merge.authorization_synced`, `relayforge.engineering.merge.authorization_invalidated`, `relayforge.engineering.patch.head_updated` |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations/{decisionId}/sync` | `syncMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | natural | `relayforge.engineering.merge.authorization_synced`, `relayforge.engineering.merge.authorization_invalidated`, `relayforge.engineering.merge.sync_blocked`, `relayforge.engineering.patch.head_updated`, `relayforge.engineering.patch.base_branch_changed` |
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications` | `createPatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.requested` |
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications/{verificationId}/complete` | `completePatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.completed` |
 

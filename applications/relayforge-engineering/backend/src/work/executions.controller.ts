@@ -75,9 +75,17 @@ export class ExecutionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('executionId', UuidPipe) executionId: string,
     @Body() dto: RenewLeaseDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ExecutionView> {
-    return this.executions.renewLease(actor, projectId, executionId, dto, getRequestContext(req));
+    return this.executions.renewLease(
+      actor,
+      projectId,
+      executionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Post('executions/:executionId/complete')
@@ -87,9 +95,17 @@ export class ExecutionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('executionId', UuidPipe) executionId: string,
     @Body() dto: CompleteExecutionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ExecutionView> {
-    return this.executions.complete(actor, projectId, executionId, dto, getRequestContext(req));
+    return this.executions.complete(
+      actor,
+      projectId,
+      executionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Post('executions/:executionId/fail')
@@ -99,9 +115,17 @@ export class ExecutionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('executionId', UuidPipe) executionId: string,
     @Body() dto: FailExecutionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ExecutionView> {
-    return this.executions.fail(actor, projectId, executionId, dto, getRequestContext(req));
+    return this.executions.fail(
+      actor,
+      projectId,
+      executionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Post('executions/:executionId/cancel')
@@ -110,8 +134,15 @@ export class ExecutionsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Param('executionId', UuidPipe) executionId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<ExecutionView> {
-    return this.executions.cancel(actor, projectId, executionId, getRequestContext(req));
+    return this.executions.cancel(
+      actor,
+      projectId,
+      executionId,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 }

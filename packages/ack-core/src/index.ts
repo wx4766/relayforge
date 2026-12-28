@@ -351,6 +351,7 @@ export const AUTHORIZATION_DENY_REASONS = [
   'SESSION_CLOSED',
   'EXECUTION_OWNER_REQUIRED',
   'SELF_APPROVAL_FORBIDDEN',
+  'PATCH_AUTHOR_APPROVAL_FORBIDDEN',
   'ARTIFACT_OWNER_REQUIRED',
 ] as const;
 
@@ -408,6 +409,7 @@ export const AUDIT_ACTIONS = {
   MESSAGE_SCHEMA_INVALID: 'message.schema.invalid',
   MESSAGE_CORRECTED: 'message.corrected',
   ANNOUNCEMENT_PUBLISHED: 'announcement.published',
+  ANNOUNCEMENT_RATE_LIMITED: 'announcement.rate_limited',
   DELIVERY_ACKNOWLEDGED: 'delivery.acknowledged',
   DELIVERY_PROCESSED: 'delivery.processed',
   DELIVERY_RETRY_SCHEDULED: 'delivery.retry_scheduled',

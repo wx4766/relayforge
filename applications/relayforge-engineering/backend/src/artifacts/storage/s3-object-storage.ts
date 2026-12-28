@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -146,6 +147,25 @@ export class S3ObjectStorage implements ObjectStorage {
       { expiresIn: input.expiresInSeconds },
     );
     return { url, expiresAt: new Date(Date.now() + input.expiresInSeconds * 1000) };
+  }
+
+  async copyObject(
+    sourceKey: string,
+    destinationKey: string,
+  ): Promise<{ versionId: string | null }> {
+    const encodedSource = `${encodeURIComponent(this.config.bucket)}/${sourceKey
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/')}`;
+    const response = await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.config.bucket,
+        Key: destinationKey,
+        CopySource: encodedSource,
+        MetadataDirective: 'COPY',
+      }),
+    );
+    return { versionId: response.VersionId ?? null };
   }
 
   async headObject(key: string): Promise<ObjectHead | null> {

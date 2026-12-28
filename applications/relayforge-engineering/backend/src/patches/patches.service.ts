@@ -10,6 +10,7 @@ import {
   PATCH_ARTIFACT_TYPE,
   PATCH_OPEN_STATUSES,
   TEST_REPORT_ARTIFACT_TYPE,
+  TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO,
   TEST_REPORT_MAX_BYTES,
   validateTestReport,
   type PatchProposalStatus,
@@ -504,7 +505,10 @@ export class PatchesService {
       if (dto.status === 'ERROR') {
         if (dto.environment !== undefined) environment = this.assertEnvironment(dto.environment);
       } else {
-        const validation = validateTestReport(parsed, patch.headSha);
+        const validation = validateTestReport(parsed, patch.headSha, {
+          verificationRunId: run.id,
+          maxSkippedRatio: this.maxSkippedRatio(),
+        });
         if (!validation.ok) {
           throw apiError(
             HttpStatus.BAD_REQUEST,
@@ -525,6 +529,12 @@ export class PatchesService {
           tests: validation.report.tests,
           reportStatus: validation.report.status,
           patchHeadSha: validation.report.patchHeadSha,
+          verificationRunId: validation.report.verificationRunId,
+          suite: validation.report.suite,
+          skippedRatio:
+            validation.report.tests.total > 0
+              ? validation.report.tests.skipped / validation.report.tests.total
+              : 0,
         };
         const baseEnv: Record<string, unknown> = {
           os: validation.report.environment.os,
@@ -704,6 +714,16 @@ export class PatchesService {
       storageKey: artifact.storageKey,
       sizeBytes: artifact.sizeBytes,
     };
+  }
+
+  /** Project verification policy: max skipped ratio allowed for a PASSED report. */
+  private maxSkippedRatio(): number {
+    const raw = process.env.VERIFICATION_MAX_SKIPPED_RATIO;
+    if (raw === undefined || raw.trim() === '') return TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1
+      ? parsed
+      : TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO;
   }
 
   private assertEnvironment(environment: Record<string, unknown>): Prisma.InputJsonValue {

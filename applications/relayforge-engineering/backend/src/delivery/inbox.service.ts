@@ -23,6 +23,28 @@ export interface InboxPage {
   limit: number;
   offset: number;
   total: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const separator = decoded.indexOf('|');
+  if (separator <= 0) {
+    throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'cursor is invalid');
+  }
+  const createdAt = new Date(decoded.slice(0, separator));
+  const id = decoded.slice(separator + 1);
+  if (Number.isNaN(createdAt.getTime()) || !UUID_PATTERN.test(id)) {
+    throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'cursor is invalid');
+  }
+  return { createdAt, id };
+}
+
+function encodeCursor(createdAt: Date, id: string): string {
+  return Buffer.from(`${createdAt.toISOString()}|${id}`, 'utf8').toString('base64url');
 }
 
 const entryInclude = {
@@ -53,100 +75,97 @@ export class InboxService {
   ): Promise<InboxPage> {
     await this.policy.requireAgentActor(actor, ctx);
     const limit = Math.min(query.limit ?? INBOX_PAGE_DEFAULT_LIMIT, INBOX_PAGE_MAX_LIMIT);
-    const offset = query.offset ?? 0;
-    const where: Prisma.InboxEntryWhereInput = {
-      recipientPrincipalId: actor.principalId,
-      ...(query.status ? { status: query.status } : {}),
-      message: {
-        project: {
-          status: 'ACTIVE',
-          memberships: { some: { principalId: actor.principalId, status: 'ACTIVE' } },
-        },
-      },
-    };
-    const entries = await this.prisma.inboxEntry.findMany({
-      where,
-      include: entryInclude,
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    // A delivered entry must not outlive the recipient's access to its target:
-    // removed conversation/channel members (or re-joined members who can no
-    // longer see older history) must not read the payload from the inbox.
-    const readable = await this.filterReadable(actor, entries);
+    const offset = query.cursor ? 0 : (query.offset ?? 0);
+    const cursor = query.cursor ? decodeCursor(query.cursor) : null;
+
+    // RF-009: tenant/project membership, conversation membership + join-time
+    // history rule and channel visibility are all evaluated inside PostgreSQL.
+    // Ordering is a stable (created_at, id) keyset so cursor pages never skip
+    // or duplicate rows while new messages are being delivered.
+    const aclConditions: Prisma.Sql[] = [
+      Prisma.sql`ie."recipient_principal_id" = ${actor.principalId}::uuid`,
+      Prisma.sql`p."status"::text = 'ACTIVE'`,
+      Prisma.sql`m."project_id" = p."id"`,
+      Prisma.sql`EXISTS (
+        SELECT 1 FROM "project_memberships" pm
+        WHERE pm."project_id" = p."id"
+          AND pm."principal_id" = ${actor.principalId}::uuid
+          AND pm."status"::text = 'ACTIVE'
+      )`,
+      Prisma.sql`(
+        (m."conversation_id" IS NOT NULL
+          AND cm."conversation_id" IS NOT NULL
+          AND m."created_at" >= cm."joined_at")
+        OR
+        (m."channel_id" IS NOT NULL
+          AND c."id" IS NOT NULL
+          AND c."status"::text = 'ACTIVE'
+          AND c."project_id" = m."project_id"
+          AND (c."type"::text <> 'PROJECT_PRIVATE' OR chm."channel_id" IS NOT NULL))
+      )`,
+    ];
+    if (query.status) {
+      aclConditions.push(Prisma.sql`ie."status"::text = ${query.status}`);
+    }
+    const pageConditions = [...aclConditions];
+    if (cursor) {
+      pageConditions.push(
+        Prisma.sql`(ie."created_at", ie."id") > (${cursor.createdAt.toISOString()}::timestamp, ${cursor.id}::uuid)`,
+      );
+    }
+    const joins = Prisma.sql`
+      FROM "inbox_entries" ie
+      JOIN "messages" m ON m."id" = ie."message_id"
+      JOIN "projects" p ON p."id" = m."project_id"
+      LEFT JOIN "conversation_members" cm
+        ON cm."conversation_id" = m."conversation_id"
+        AND cm."principal_id" = ${actor.principalId}::uuid
+        AND cm."status"::text = 'ACTIVE'
+      LEFT JOIN "channels" c ON c."id" = m."channel_id"
+      LEFT JOIN "channel_members" chm
+        ON chm."channel_id" = m."channel_id"
+        AND chm."principal_id" = ${actor.principalId}::uuid
+        AND chm."status"::text = 'ACTIVE'
+    `;
+    const where = Prisma.sql`WHERE ${Prisma.join(pageConditions, ' AND ')}`;
+    const legacyOffset = !cursor && offset > 0 ? Prisma.sql`OFFSET ${offset}` : Prisma.empty;
+    const pageRows = await this.prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
+      SELECT ie."id"::text AS id, ie."created_at" AS "createdAt"
+      ${joins}
+      ${where}
+      ORDER BY ie."created_at" ASC, ie."id" ASC
+      LIMIT ${limit + 1}
+      ${legacyOffset}
+    `;
+    const hasMore = pageRows.length > limit;
+    const pageIds = pageRows.slice(0, limit).map((row) => row.id);
+    const entries =
+      pageIds.length > 0
+        ? await this.prisma.inboxEntry.findMany({
+            where: { id: { in: pageIds } },
+            include: entryInclude,
+          })
+        : [];
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    const items = pageIds
+      .map((id) => byId.get(id))
+      .filter((entry): entry is EntryWithMessage => Boolean(entry))
+      .map(toInboxEntry);
+    const countRows = await this.prisma.$queryRaw<{ total: number }[]>`
+      SELECT COUNT(*)::int AS total
+      ${joins}
+      WHERE ${Prisma.join(aclConditions, ' AND ')}
+    `;
+    const total = countRows[0]?.total ?? 0;
+    const lastRow = pageRows[Math.min(limit, pageRows.length) - 1];
     return {
-      items: readable.slice(offset, offset + limit).map(toInboxEntry),
+      items,
       limit,
       offset,
-      total: readable.length,
+      total,
+      nextCursor: hasMore && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null,
+      hasMore,
     };
-  }
-
-  private async filterReadable(
-    actor: AuthenticatedPrincipal,
-    entries: EntryWithMessage[],
-  ): Promise<EntryWithMessage[]> {
-    if (entries.length === 0) return [];
-    const conversationIds = [
-      ...new Set(
-        entries
-          .map((entry) => entry.message.conversationId)
-          .filter((id): id is string => id !== null),
-      ),
-    ];
-    const channelIds = [
-      ...new Set(
-        entries.map((entry) => entry.message.channelId).filter((id): id is string => id !== null),
-      ),
-    ];
-    const [conversationMembers, channelMembers, channels] = await Promise.all([
-      conversationIds.length > 0
-        ? this.prisma.conversationMember.findMany({
-            where: {
-              principalId: actor.principalId,
-              conversationId: { in: conversationIds },
-              status: 'ACTIVE',
-            },
-            select: { conversationId: true, joinedAt: true },
-          })
-        : Promise.resolve([]),
-      channelIds.length > 0
-        ? this.prisma.channelMember.findMany({
-            where: {
-              principalId: actor.principalId,
-              channelId: { in: channelIds },
-              status: 'ACTIVE',
-            },
-            select: { channelId: true },
-          })
-        : Promise.resolve([]),
-      channelIds.length > 0
-        ? this.prisma.channel.findMany({
-            where: { id: { in: channelIds } },
-            select: { id: true, projectId: true, status: true, type: true },
-          })
-        : Promise.resolve([]),
-    ]);
-    const conversationMap = new Map(
-      conversationMembers.map((member) => [member.conversationId, member.joinedAt]),
-    );
-    const channelMemberIds = new Set(channelMembers.map((member) => member.channelId));
-    const channelMap = new Map(channels.map((channel) => [channel.id, channel]));
-    return entries.filter((entry) => {
-      const message = entry.message;
-      if (message.conversationId) {
-        const joinedAt = conversationMap.get(message.conversationId);
-        return Boolean(joinedAt && message.createdAt.getTime() >= joinedAt.getTime());
-      }
-      if (message.channelId) {
-        const channel = channelMap.get(message.channelId);
-        if (!channel || channel.status !== 'ACTIVE' || channel.projectId !== entry.projectId) {
-          return false;
-        }
-        if (channel.type === 'PROJECT_PRIVATE') return channelMemberIds.has(channel.id);
-        return true;
-      }
-      return false;
-    });
   }
 
   private async findOwnEntry(

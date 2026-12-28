@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ import { ArtifactsService } from '../../applications/relayforge-engineering/back
 import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
 import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
 import { GITHUB_CONFIG } from '../../applications/relayforge-engineering/backend/src/patches/github/github.config';
+import { PolicyService } from '../../applications/relayforge-engineering/backend/src/policy/policy.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {
@@ -51,13 +53,14 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
   let storage: InMemoryObjectStorage;
   let server: Server;
   let githubRequests: CapturedRequest[] = [];
+  let prReadFailure = false;
   let pullRequest: {
     number: number;
     state: 'open' | 'closed';
     merged: boolean;
     merge_commit_sha: string | null;
     head: { sha: string };
-    base: { ref: string };
+    base: { ref: string; sha?: string };
   } | null = null;
 
   const projectPath = () => `/api/v1/projects/${tenant.projectId}`;
@@ -84,6 +87,11 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
         });
         const prMatch = /^\/repos\/wx4766\/relayforge\/pulls\/7$/.exec(req.url ?? '');
         if (req.method === 'GET' && prMatch) {
+          if (prReadFailure) {
+            res.writeHead(503, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ message: 'Service Unavailable' }));
+            return;
+          }
           if (!pullRequest) {
             res.writeHead(404, { 'content-type': 'application/json' });
             res.end(JSON.stringify({ message: 'Not Found' }));
@@ -130,6 +138,7 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     await resetDatabase(prisma);
     tenant = await seedTenantFixture(app, prisma, 'a');
     githubRequests = [];
+    prReadFailure = false;
     pullRequest = {
       number: 7,
       state: 'open',
@@ -169,7 +178,7 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
       .expect(201);
     const artifactId = created.body.artifact.id as string;
     storage.putObject(
-      ArtifactsService.storageKeyFor(tenant.projectId, artifactId),
+      ArtifactsService.stagingKeyFor(tenant.projectId, artifactId),
       options.bytes,
       options.contentType,
     );
@@ -231,21 +240,28 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     options: {
       token?: string;
       headSha?: string;
+      verificationId?: string;
       status?: 'passed' | 'failed';
       failedTests?: number;
+      skippedTests?: number;
+      passedTests?: number;
+      suite?: string;
       name?: string;
     } = {},
   ): Promise<{ id: string; sha256: string }> {
     const headSha = options.headSha ?? HEAD_A;
     const failed = options.failedTests ?? (options.status === 'failed' ? 1 : 0);
+    const skipped = options.skippedTests ?? 0;
     const total = 5;
-    const passed = total - failed;
+    const passed = options.passedTests ?? total - failed - skipped;
     const report = {
       schema: TEST_REPORT_SCHEMA,
       schemaVersion: TEST_REPORT_SCHEMA_VERSION,
       patchHeadSha: headSha,
+      verificationRunId: options.verificationId ?? randomUUID(),
+      suite: options.suite ?? 'unit+integration',
       status: options.status ?? 'passed',
-      tests: { total, passed, failed, skipped: 0 },
+      tests: { total, passed, failed, skipped },
       environment: { os: 'linux', runtime: 'node 22' },
     };
     return createArtifact(options.token ?? tenant.member.token, {
@@ -309,7 +325,7 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
 
   async function passedVerification(patchId: string, headSha = HEAD_A) {
     const verificationId = await startVerification(patchId);
-    const report = await reportArtifact({ headSha });
+    const report = await reportArtifact({ headSha, verificationId });
     const completed = await completeVerification(patchId, verificationId, {
       status: 'PASSED',
       reportArtifactId: report.id,
@@ -452,7 +468,7 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     });
     expect(missingReport.status).toBe(400);
 
-    const wrongHeadReport = await reportArtifact({ headSha: HEAD_C });
+    const wrongHeadReport = await reportArtifact({ headSha: HEAD_C, verificationId });
     const wrongHead = await completeVerification(patchId, verificationId, {
       status: 'PASSED',
       reportArtifactId: wrongHeadReport.id,
@@ -461,7 +477,11 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     expect(wrongHead.status).toBe(400);
     expect(wrongHead.body.error.details.issues.join('; ')).toContain('patchHeadSha');
 
-    const failedReport = await reportArtifact({ status: 'failed', failedTests: 1 });
+    const failedReport = await reportArtifact({
+      status: 'failed',
+      failedTests: 1,
+      verificationId,
+    });
     const mismatchedStatus = await completeVerification(patchId, verificationId, {
       status: 'PASSED',
       reportArtifactId: failedReport.id,
@@ -482,7 +502,51 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     });
     expect(wrongArtifactType.status).toBe(400);
 
-    const passingReport = await reportArtifact();
+    // P0-D: zero passed, skipped tests and a report bound to another run are rejected.
+    const allSkippedReport = await createArtifact(tenant.member.token, {
+      name: 'all-skipped.json',
+      artifactType: TEST_REPORT_ARTIFACT_TYPE,
+      contentType: 'application/json',
+      bytes: Buffer.from(
+        JSON.stringify({
+          schema: TEST_REPORT_SCHEMA,
+          schemaVersion: TEST_REPORT_SCHEMA_VERSION,
+          patchHeadSha: HEAD_A,
+          verificationRunId: verificationId,
+          suite: 'critical',
+          status: 'passed',
+          tests: { total: 1, passed: 0, failed: 0, skipped: 1 },
+          environment: { os: 'linux', runtime: 'node 22' },
+        }),
+      ),
+    });
+    const allSkipped = await completeVerification(patchId, verificationId, {
+      status: 'PASSED',
+      reportArtifactId: allSkippedReport.id,
+      summary: 'Skipped everything',
+    });
+    expect(allSkipped.status).toBe(400);
+    expect(allSkipped.body.error.details.issues.join('; ')).toContain('at least one passed');
+
+    const skippedPassedReport = await reportArtifact({ verificationId, skippedTests: 1 });
+    const skippedPassed = await completeVerification(patchId, verificationId, {
+      status: 'PASSED',
+      reportArtifactId: skippedPassedReport.id,
+      summary: 'Skipped one',
+    });
+    expect(skippedPassed.status).toBe(400);
+    expect(skippedPassed.body.error.details.issues.join('; ')).toContain('skipped');
+
+    const foreignRunReport = await reportArtifact({ verificationId: randomUUID() });
+    const foreignRun = await completeVerification(patchId, verificationId, {
+      status: 'PASSED',
+      reportArtifactId: foreignRunReport.id,
+      summary: 'Report from another run',
+    });
+    expect(foreignRun.status).toBe(400);
+    expect(foreignRun.body.error.details.issues.join('; ')).toContain('verificationRunId');
+
+    const passingReport = await reportArtifact({ verificationId });
     const otherMember = await completeVerification(
       patchId,
       verificationId,
@@ -516,7 +580,11 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
 
     // A later FAILED verification supersedes the earlier PASSED one and blocks merge.
     const failedVerificationId = await startVerification(patchId);
-    const failedReport2 = await reportArtifact({ status: 'failed', failedTests: 2 });
+    const failedReport2 = await reportArtifact({
+      status: 'failed',
+      failedTests: 2,
+      verificationId: failedVerificationId,
+    });
     const failedComplete = await completeVerification(patchId, failedVerificationId, {
       status: 'FAILED',
       reportArtifactId: failedReport2.id,
@@ -868,14 +936,20 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     );
     expect(merged.status).toBe(202);
     const mergedPatch = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patchId } });
-    expect(mergedPatch.status).toBe('MERGED');
+    // The earlier approval was bound to HEAD_A and expired when the head moved
+    // to HEAD_B, so merging HEAD_B without re-approval is an unauthorized merge.
+    expect(mergedPatch.status).toBe('MERGED_UNAUTHORIZED');
     expect(mergedPatch.mergedAt).not.toBeNull();
     const mergedAudit = await prisma.auditEvent.findFirst({
-      where: { resourceId: patchId, action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED },
+      where: {
+        resourceId: patchId,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+      },
     });
     expect(mergedAudit?.metadata).toMatchObject({
       mergeCommitSha: 'e'.repeat(40),
       headSha: HEAD_B,
+      reason: 'no approved merge authorization',
     });
 
     // Closed without merge -> WITHDRAWN on a separate patch.
@@ -898,6 +972,466 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     for (const schema of Object.values(ENGINEERING_PATCH_SCHEMA_NAMES)) {
       expect(listed).toContain(`${schema}@1.0`);
     }
+  });
+
+  it('invalidates approvals when the PR base branch changes, fails closed on GitHub errors and audits base changes', async () => {
+    const defectCaseId = await confirmedCase();
+    const patch = await createPatch(defectCaseId);
+    const patchId = patch.body.id as string;
+    await passedVerification(patchId);
+    const request = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Ready' });
+    expect(request.status).toBe(201);
+    const decisionId = request.body.decision.id as string;
+    await api(app)
+      .post(`${projectPath()}/decisions/${decisionId}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    const firstSync = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations/${decisionId}/sync`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    expect(firstSync.body).toMatchObject({ applied: 'success', decisionStatus: 'APPROVED' });
+
+    // GitHub API outage: fail closed, no new status published, approval kept for retry.
+    prReadFailure = true;
+    const postsBefore = githubRequests.filter((entry) => entry.method === 'POST').length;
+    const failedSync = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations/${decisionId}/sync`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    expect(failedSync.status).toBe(502);
+    expect(githubRequests.filter((entry) => entry.method === 'POST').length).toBe(postsBefore);
+    const blockedAudit = await prisma.auditEvent.findFirst({
+      where: { resourceId: patchId, action: ENGINEERING_PATCH_AUDIT_ACTIONS.MERGE_SYNC_BLOCKED },
+    });
+    expect(blockedAudit?.outcome).toBe('FAILURE');
+    prReadFailure = false;
+
+    // Head SHA unchanged, base branch changed -> approval invalidated, target branch not rewritten.
+    pullRequest = {
+      ...pullRequest!,
+      base: { ref: 'release/next', sha: 'f'.repeat(40) },
+    };
+    const baseChangedSync = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations/${decisionId}/sync`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    expect(baseChangedSync.status).toBe(200);
+    expect(baseChangedSync.body).toMatchObject({
+      decisionStatus: 'EXPIRED',
+      fresh: false,
+      applied: 'failure',
+    });
+    const failureStatus = githubRequests
+      .filter(
+        (entry) => entry.method === 'POST' && entry.url === `/repos/${REPO}/statuses/${HEAD_A}`,
+      )
+      .at(-1);
+    expect(failureStatus?.body?.state).toBe('failure');
+    const patchAfter = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patchId } });
+    expect(patchAfter.targetBranch).toBe('main');
+    expect(patchAfter.status).toBe('PROPOSED');
+    const baseAudit = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patchId,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_BASE_BRANCH_CHANGED,
+      },
+    });
+    expect(baseAudit?.metadata).toMatchObject({
+      targetBranch: 'main',
+      baseRef: 'release/next',
+      source: 'github_sync',
+    });
+
+    // Changing the base back does not resurrect the expired approval or publish success.
+    pullRequest = { ...pullRequest!, base: { ref: 'main', sha: 'f'.repeat(40) } };
+    const successBefore = githubRequests.filter(
+      (entry) => entry.method === 'POST' && entry.body?.state === 'success',
+    ).length;
+    const restored = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations/${decisionId}/sync`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    expect(restored.body.decisionStatus).toBe('EXPIRED');
+    expect(restored.body.applied).toBe('none');
+    expect(
+      githubRequests.filter((entry) => entry.method === 'POST' && entry.body?.state === 'success')
+        .length,
+    ).toBe(successBefore);
+
+    // Creating a fresh authorization against a changed base is rejected as stale.
+    const freshVerification = await passedVerification(patchId);
+    expect(freshVerification.verificationId).toBeTruthy();
+    pullRequest = { ...pullRequest!, base: { ref: 'release/next', sha: 'f'.repeat(40) } };
+    const staleCreate = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Should be stale' });
+    expect(staleCreate.status).toBe(409);
+    expect(staleCreate.body.error.details).toMatchObject({
+      expectedBaseRef: 'main',
+      currentBaseRef: 'release/next',
+    });
+    pullRequest = { ...pullRequest!, base: { ref: 'main', sha: 'f'.repeat(40) } };
+  });
+
+  it('separates authorized merges from unauthorized external merges in webhook handling', async () => {
+    const postWebhook = (
+      payload: Record<string, unknown>,
+      options: { delivery?: string; event?: string } = {},
+    ) => {
+      const raw = Buffer.from(JSON.stringify(payload), 'utf8');
+      const signature = `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex')}`;
+      return api(app)
+        .post('/api/v1/integrations/github/webhook')
+        .set('content-type', 'application/json')
+        .set('x-github-event', options.event ?? 'pull_request')
+        .set('x-github-delivery', options.delivery ?? `delivery-${randomUUID()}`)
+        .set('x-hub-signature-256', signature)
+        .send(raw.toString('utf8'));
+    };
+    const prPayload = (action: string, overrides: Record<string, unknown> = {}) => ({
+      action,
+      number: 7,
+      repository: { full_name: REPO },
+      pull_request: {
+        number: 7,
+        state: 'open',
+        merged: false,
+        merge_commit_sha: null,
+        head: { sha: HEAD_A },
+        base: { ref: 'main', sha: 'f'.repeat(40) },
+        ...overrides,
+      },
+    });
+    const mergedPayload = (overrides: Record<string, unknown> = {}) =>
+      prPayload('closed', {
+        state: 'closed',
+        merged: true,
+        merge_commit_sha: 'e'.repeat(40),
+        ...overrides,
+      });
+
+    // 1. No approval at all -> MERGED_UNAUTHORIZED with security audit, never PATCH_MERGED.
+    const defect1 = await confirmedCase();
+    const patch1 = await createPatch(defect1);
+    const patch1Id = patch1.body.id as string;
+    const unauthorized = await postWebhook(mergedPayload());
+    expect(unauthorized.status).toBe(202);
+    const patch1After = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch1Id } });
+    expect(patch1After.status).toBe('MERGED_UNAUTHORIZED');
+    expect(patch1After.mergedAt).not.toBeNull();
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: patch1Id, action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED },
+      }),
+    ).toBe(0);
+    const unauthAudit = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patch1Id,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+      },
+    });
+    expect(unauthAudit?.outcome).toBe('FAILURE');
+    expect(unauthAudit?.metadata).toMatchObject({
+      reason: 'no approved merge authorization',
+      mergeCommitSha: 'e'.repeat(40),
+      headSha: HEAD_A,
+    });
+    const securityAudit = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patch1Id,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.EXTERNAL_MERGE_DETECTED,
+      },
+    });
+    expect(securityAudit?.outcome).toBe('FAILURE');
+
+    // 2. Approved but head SHA mismatch (PR merged a newer commit) -> unauthorized.
+    const defect2 = await confirmedCase();
+    const patch2 = await createPatch(defect2);
+    const patch2Id = patch2.body.id as string;
+    await passedVerification(patch2Id);
+    const request2 = await api(app)
+      .post(`${patchesPath()}/${patch2Id}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    await api(app)
+      .post(`${projectPath()}/decisions/${request2.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    // Head changes via synchronize webhook -> decision expired and patch head updated.
+    const syncEvent = await postWebhook(prPayload('synchronize', { head: { sha: HEAD_B } }));
+    expect(syncEvent.status).toBe(202);
+    const expired = await prisma.decision.findUniqueOrThrow({
+      where: { id: request2.body.decision.id },
+    });
+    expect(expired.status).toBe('EXPIRED');
+    await postWebhook(mergedPayload({ head: { sha: HEAD_B } }));
+    const patch2After = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch2Id } });
+    expect(patch2After.status).toBe('MERGED_UNAUTHORIZED');
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: patch2Id, action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED },
+      }),
+    ).toBe(0);
+
+    // 3. Approved but base branch mismatch -> unauthorized with base mismatch reason.
+    const defect3 = await confirmedCase();
+    const patch3 = await createPatch(defect3);
+    const patch3Id = patch3.body.id as string;
+    await passedVerification(patch3Id);
+    const request3 = await api(app)
+      .post(`${patchesPath()}/${patch3Id}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    await api(app)
+      .post(`${projectPath()}/decisions/${request3.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    await postWebhook(mergedPayload({ base: { ref: 'release', sha: 'f'.repeat(40) } }));
+    const patch3After = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch3Id } });
+    expect(patch3After.status).toBe('MERGED_UNAUTHORIZED');
+    const baseMismatchAudit = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patch3Id,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+      },
+    });
+    expect(baseMismatchAudit?.metadata).toMatchObject({
+      reason: 'snapshot target branch does not match the merge base branch',
+    });
+
+    // 4. Authorized merge: fresh approval + matching snapshot -> MERGED with link to decision.
+    const defect4 = await confirmedCase();
+    const patch4 = await createPatch(defect4);
+    const patch4Id = patch4.body.id as string;
+    await passedVerification(patch4Id);
+    const request4 = await api(app)
+      .post(`${patchesPath()}/${patch4Id}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    await api(app)
+      .post(`${projectPath()}/decisions/${request4.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    const authorizedDelivery = `delivery-${randomUUID()}`;
+    const authorizedMerge = await postWebhook(mergedPayload(), { delivery: authorizedDelivery });
+    expect(authorizedMerge.status).toBe(202);
+    const patch4After = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch4Id } });
+    expect(patch4After.status).toBe('MERGED');
+    const authorizedAudit = await prisma.auditEvent.findFirst({
+      where: { resourceId: patch4Id, action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED },
+    });
+    expect(authorizedAudit?.metadata).toMatchObject({
+      mergeCommitSha: 'e'.repeat(40),
+      headSha: HEAD_A,
+      baseRef: 'main',
+      approvedDecisionId: request4.body.decision.id,
+      source: 'github_webhook',
+    });
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          resourceId: patch4Id,
+          action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+        },
+      }),
+    ).toBe(0);
+
+    // 5. Replay of the same delivery is a no-op; stale synchronize after close does not revert.
+    const replay = await postWebhook(mergedPayload(), { delivery: authorizedDelivery });
+    expect(replay.body).toMatchObject({ status: 'duplicate' });
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: patch4Id, action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED },
+      }),
+    ).toBe(1);
+    const lateSync = await postWebhook(prPayload('synchronize', { head: { sha: HEAD_B } }));
+    expect(lateSync.status).toBe(202);
+    expect(lateSync.body).toMatchObject({ status: 'processed', patches: 0 });
+    const stillMerged = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch4Id } });
+    expect(stillMerged.status).toBe('MERGED');
+    expect(stillMerged.headSha).toBe(HEAD_A);
+
+    // 6. Expired approval at merge time -> unauthorized.
+    const defect5 = await confirmedCase();
+    const patch5 = await createPatch(defect5);
+    const patch5Id = patch5.body.id as string;
+    await passedVerification(patch5Id);
+    const request5 = await api(app)
+      .post(`${patchesPath()}/${patch5Id}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    await api(app)
+      .post(`${projectPath()}/decisions/${request5.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    await prisma.decision.update({
+      where: { id: request5.body.decision.id },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    await postWebhook(mergedPayload());
+    const patch5After = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patch5Id } });
+    expect(patch5After.status).toBe('MERGED_UNAUTHORIZED');
+    const expiredAudit = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patch5Id,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_MERGED_UNAUTHORIZED,
+      },
+    });
+    expect(expiredAudit?.metadata).toMatchObject({
+      reason: 'authorization expired before the merge',
+    });
+
+    // 7. Multiple candidate patches on one PR: the merged commit's patch is kept,
+    //    stale candidates are withdrawn by the external merge.
+    const defect6 = await confirmedCase();
+    const patchA = await createPatch(defect6, { headSha: HEAD_A });
+    const patchAId = patchA.body.id as string;
+    await passedVerification(patchAId);
+    const requestA = await api(app)
+      .post(`${patchesPath()}/${patchAId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({});
+    await api(app)
+      .post(`${projectPath()}/decisions/${requestA.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({})
+      .expect(200);
+    const patchB = await createPatch(defect6, { headSha: HEAD_B });
+    const patchBId = patchB.body.id as string;
+    const multiMerge = await postWebhook(mergedPayload({ head: { sha: HEAD_B } }));
+    expect(multiMerge.status).toBe(202);
+    const patchAAfter = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patchAId } });
+    const patchBAfter = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patchBId } });
+    expect(patchAAfter.status).toBe('WITHDRAWN');
+    expect(patchBAfter.status).toBe('MERGED_UNAUTHORIZED');
+  });
+
+  it('enforces merge approval dual permission, patch-author exclusion and snapshot freshness', async () => {
+    const policy = app.get(PolicyService);
+
+    // (a) A patch author cannot approve a merge authorization for their own patch,
+    // even with ack.decision.decide and relayforge.engineering.merge.approve.
+    const defectA = await confirmedCase();
+    const patchA = await createPatch(defectA, { token: tenant.admin.token });
+    const patchAId = patchA.body.id as string;
+    await passedVerification(patchAId);
+    const requestA = await api(app)
+      .post(`${patchesPath()}/${patchAId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Author-authored patch' });
+    expect(requestA.status).toBe(201);
+    const authorApprove = await api(app)
+      .post(`${projectPath()}/decisions/${requestA.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .set('x-request-id', 'merge-author-probe')
+      .send({});
+    expect(authorApprove.status).toBe(403);
+    const authorDenied = await prisma.auditEvent.findFirst({
+      where: { requestId: 'merge-author-probe', action: AUDIT_ACTIONS.AUTHZ_DENIED },
+    });
+    expect(authorDenied?.metadata).toMatchObject({
+      permission: 'relayforge.engineering.merge.approve',
+      reason: 'PATCH_AUTHOR_APPROVAL_FORBIDDEN',
+    });
+    expect(
+      (await prisma.decision.findUniqueOrThrow({ where: { id: requestA.body.decision.id } }))
+        .status,
+    ).toBe('PENDING');
+
+    // (b) Without the domain merge.approve grant, ack.decision.decide alone is insufficient.
+    const defectB = await confirmedCase();
+    const patchB = await createPatch(defectB);
+    const patchBId = patchB.body.id as string;
+    await passedVerification(patchBId);
+    const requestB = await api(app)
+      .post(`${patchesPath()}/${patchBId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Permission probe' });
+    expect(requestB.status).toBe(201);
+    await prisma.rolePermission.delete({
+      where: {
+        roleKey_permissionKey: {
+          roleKey: 'PROJECT_ADMIN',
+          permissionKey: 'relayforge.engineering.merge.approve',
+        },
+      },
+    });
+    policy.invalidateRoleCache();
+    try {
+      const noDomainPermission = await api(app)
+        .post(`${projectPath()}/decisions/${requestB.body.decision.id}/approve`)
+        .set(bearer(tenant.admin.token))
+        .set('x-request-id', 'merge-perm-probe')
+        .send({});
+      expect(noDomainPermission.status).toBe(403);
+      const permDenied = await prisma.auditEvent.findFirst({
+        where: { requestId: 'merge-perm-probe', action: AUDIT_ACTIONS.AUTHZ_DENIED },
+      });
+      expect(permDenied?.metadata).toMatchObject({
+        permission: 'relayforge.engineering.merge.approve',
+        reason: 'ROLE_PERMISSION_MISSING',
+      });
+    } finally {
+      await prisma.rolePermission.create({
+        data: {
+          roleKey: 'PROJECT_ADMIN',
+          permissionKey: 'relayforge.engineering.merge.approve',
+        },
+      });
+      policy.invalidateRoleCache();
+    }
+
+    // (c) Snapshot becomes stale before approval (a newer FAILED verification):
+    // approval is refused, the pending decision expires and must be re-requested.
+    const defectC = await confirmedCase();
+    const patchC = await createPatch(defectC);
+    const patchCId = patchC.body.id as string;
+    await passedVerification(patchCId);
+    const requestC = await api(app)
+      .post(`${patchesPath()}/${patchCId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Freshness probe' });
+    expect(requestC.status).toBe(201);
+    const freshRun = await startVerification(patchCId);
+    const failedReport = await reportArtifact({
+      status: 'failed',
+      failedTests: 1,
+      verificationId: freshRun,
+    });
+    const failedComplete = await completeVerification(patchCId, freshRun, {
+      status: 'FAILED',
+      reportArtifactId: failedReport.id,
+      summary: 'Regression found',
+    });
+    expect(failedComplete.status).toBe(200);
+    const staleApprove = await api(app)
+      .post(`${projectPath()}/decisions/${requestC.body.decision.id}/approve`)
+      .set(bearer(tenant.admin.token))
+      .send({});
+    expect(staleApprove.status).toBe(409);
+    const expiredDecision = await prisma.decision.findUniqueOrThrow({
+      where: { id: requestC.body.decision.id },
+    });
+    expect(expiredDecision.status).toBe('EXPIRED');
+    const invalidated = await prisma.auditEvent.findFirst({
+      where: {
+        resourceId: patchCId,
+        action: ENGINEERING_PATCH_AUDIT_ACTIONS.MERGE_INVALIDATED,
+      },
+    });
+    expect(invalidated?.metadata).toMatchObject({
+      reason: 'snapshot_changed_before_approval',
+    });
   });
 
   it('exposes the domain permissions used by migrations and role grants', async () => {

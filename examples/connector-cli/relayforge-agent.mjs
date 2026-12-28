@@ -20,6 +20,16 @@
  *   node examples/connector-cli/relayforge-agent.mjs send <projectId> <conversationId> <text> [idempotencyKey]
  *   node examples/connector-cli/relayforge-agent.mjs reply <projectId> <rootMessageId> <text> [idempotencyKey]
  *   node examples/connector-cli/relayforge-agent.mjs upload <projectId> <file> [artifactType] [workItemId]
+ *   node examples/connector-cli/relayforge-agent.mjs patch create --project <id> --defect <id> --patch-file <file> --repo <owner/name> --pr <n> --branch <target> --base <sha> --head <sha> --summary <text>
+ *   node examples/connector-cli/relayforge-agent.mjs patch get --project <id> --patch <id>
+ *   node examples/connector-cli/relayforge-agent.mjs verification start --project <id> --patch <id> [--note <text>]
+ *   node examples/connector-cli/relayforge-agent.mjs verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text>
+ *   node examples/connector-cli/relayforge-agent.mjs merge request --project <id> --patch <id> [--reason <text>]
+ *   node examples/connector-cli/relayforge-agent.mjs merge sync --project <id> --patch <id> --decision <id>
+ *   node examples/connector-cli/relayforge-agent.mjs work start --project <id> --work-item <id> [--ttl seconds]
+ *   node examples/connector-cli/relayforge-agent.mjs work renew --project <id> --execution <id> --token <n> [--ttl seconds]
+ *   node examples/connector-cli/relayforge-agent.mjs work complete --project <id> --execution <id> --token <n> [--result json]
+ *   node examples/connector-cli/relayforge-agent.mjs work fail --project <id> --execution <id> --token <n> --error <text>
  *   node examples/connector-cli/relayforge-agent.mjs serve [--interval <ms>] [--once]
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -96,6 +106,130 @@ async function authenticate() {
 
 function envelope(intent, text) {
   return { intent, payload: { text } };
+}
+
+/** Minimal `--flag value` / `--boolean` parser for the engineering commands. */
+function parseFlags(args) {
+  const flags = {};
+  const positional = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg.startsWith('--')) {
+      const key = arg.slice(2);
+      const next = args[index + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        flags[key] = next;
+        index += 1;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { flags, positional };
+}
+
+function requireFlags(flags, names, usage) {
+  for (const name of names) {
+    if (flags[name] === undefined || flags[name] === true || String(flags[name]).length === 0) {
+      fail(`Missing --${name}. Usage: ${usage}`);
+    }
+  }
+}
+
+function printJson(value) {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+async function createPatchFromFile(token, flags) {
+  const usage =
+    'patch create --project <id> --defect <id> --patch-file <file> --repo <owner/name> --pr <n> --branch <target> --base <sha> --head <sha> --summary <text> [--risk-notes <text>] [--key <idempotency-key>]';
+  requireFlags(
+    flags,
+    ['project', 'defect', 'patch-file', 'repo', 'pr', 'branch', 'base', 'head', 'summary'],
+    usage,
+  );
+  const info = await stat(flags['patch-file']);
+  if (!info.isFile()) fail(`Not a file: ${flags['patch-file']}`);
+  const bytes = await readFile(flags['patch-file']);
+  const artifact = await uploadBytes(token, flags.project, {
+    name: basename(flags['patch-file']),
+    contentType: contentTypeForFile(flags['patch-file']),
+    bytes,
+    artifactType: 'relayforge.engineering.patch',
+  });
+  return call('POST', `projects/${flags.project}/patch-proposals`, {
+    token,
+    idempotencyKey: flags.key ?? randomUUID(),
+    body: {
+      defectCaseId: flags.defect,
+      patchArtifactId: artifact.id,
+      repository: flags.repo,
+      pullRequestNumber: Number(flags.pr),
+      targetBranch: flags.branch,
+      baseCommit: flags.base,
+      headSha: flags.head,
+      summary: flags.summary,
+      ...(flags['risk-notes'] ? { riskNotes: flags['risk-notes'] } : {}),
+    },
+  });
+}
+
+async function submitVerificationReport(token, flags) {
+  const usage =
+    'verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text> [--environment <json>] [--key <idempotency-key>]';
+  requireFlags(flags, ['project', 'patch', 'verification', 'report', 'status', 'summary'], usage);
+  const status = String(flags.status).toUpperCase();
+  if (!['PASSED', 'FAILED', 'ERROR'].includes(status)) {
+    fail('--status must be PASSED, FAILED or ERROR');
+  }
+  const reportPath = flags.report;
+  const info = await stat(reportPath);
+  if (!info.isFile()) fail(`Not a file: ${reportPath}`);
+  const reportText = await readFile(reportPath, 'utf8');
+  let reportJson;
+  try {
+    reportJson = JSON.parse(reportText);
+  } catch {
+    fail('--report must contain valid JSON');
+  }
+  if (reportJson.verificationRunId !== flags.verification) {
+    fail(
+      'report.verificationRunId must equal --verification (start the run first, then bind the report to that run id)',
+    );
+  }
+  let reportArtifactId;
+  if (status !== 'ERROR') {
+    const artifact = await uploadBytes(token, flags.project, {
+      name: basename(reportPath),
+      contentType: 'application/json',
+      bytes: Buffer.from(reportText, 'utf8'),
+      artifactType: 'relayforge.engineering.test-report',
+    });
+    reportArtifactId = artifact.id;
+  }
+  let environment;
+  if (flags.environment) {
+    try {
+      environment = JSON.parse(String(flags.environment));
+    } catch {
+      fail('--environment must be valid JSON');
+    }
+  }
+  return call(
+    'POST',
+    `projects/${flags.project}/patch-proposals/${flags.patch}/verifications/${flags.verification}/complete`,
+    {
+      token,
+      body: {
+        status,
+        summary: flags.summary,
+        ...(reportArtifactId ? { reportArtifactId } : {}),
+        ...(environment ? { environment } : {}),
+      },
+    },
+  );
 }
 
 function contentTypeForFile(filePath) {
@@ -344,12 +478,172 @@ switch (command) {
     console.log(JSON.stringify(artifact, null, 2));
     break;
   }
+  case 'patch': {
+    const [sub, ...rest] = args;
+    const { flags } = parseFlags(rest);
+    if (sub === 'create') {
+      printJson(await createPatchFromFile(token, flags));
+    } else if (sub === 'get') {
+      requireFlags(flags, ['project', 'patch'], 'patch get --project <id> --patch <id>');
+      printJson(
+        await call('GET', `projects/${flags.project}/patch-proposals/${flags.patch}`, { token }),
+      );
+    } else {
+      fail('Usage: patch create ... | patch get --project <id> --patch <id>');
+    }
+    break;
+  }
+  case 'verification': {
+    const [sub, ...rest] = args;
+    const { flags } = parseFlags(rest);
+    if (sub === 'start') {
+      requireFlags(
+        flags,
+        ['project', 'patch'],
+        'verification start --project <id> --patch <id> [--note <text>]',
+      );
+      printJson(
+        await call(
+          'POST',
+          `projects/${flags.project}/patch-proposals/${flags.patch}/verifications`,
+          {
+            token,
+            body: flags.note ? { note: flags.note } : {},
+            idempotencyKey: flags.key ?? randomUUID(),
+          },
+        ),
+      );
+    } else if (sub === 'submit') {
+      printJson(await submitVerificationReport(token, flags));
+    } else {
+      fail(
+        'Usage: verification start --project <id> --patch <id> [--note <text>] | verification submit --project <id> --patch <id> --verification <id> --report <file> --status PASSED|FAILED|ERROR --summary <text>',
+      );
+    }
+    break;
+  }
+  case 'merge': {
+    const [sub, ...rest] = args;
+    const { flags } = parseFlags(rest);
+    if (sub === 'request') {
+      requireFlags(
+        flags,
+        ['project', 'patch'],
+        'merge request --project <id> --patch <id> [--reason <text>]',
+      );
+      printJson(
+        await call(
+          'POST',
+          `projects/${flags.project}/patch-proposals/${flags.patch}/merge-authorizations`,
+          {
+            token,
+            idempotencyKey: flags.key ?? randomUUID(),
+            body: {
+              ...(flags.reason ? { reason: flags.reason } : {}),
+              ...(flags['expires-in'] ? { expiresInSeconds: Number(flags['expires-in']) } : {}),
+            },
+          },
+        ),
+      );
+    } else if (sub === 'sync') {
+      requireFlags(
+        flags,
+        ['project', 'patch', 'decision'],
+        'merge sync --project <id> --patch <id> --decision <id>',
+      );
+      printJson(
+        await call(
+          'POST',
+          `projects/${flags.project}/patch-proposals/${flags.patch}/merge-authorizations/${flags.decision}/sync`,
+          { token, body: {} },
+        ),
+      );
+    } else {
+      fail('Usage: merge request ... | merge sync --project <id> --patch <id> --decision <id>');
+    }
+    break;
+  }
+  case 'work': {
+    const [sub, ...rest] = args;
+    const { flags } = parseFlags(rest);
+    if (sub === 'start') {
+      requireFlags(
+        flags,
+        ['project', 'work-item'],
+        'work start --project <id> --work-item <id> [--ttl seconds] [--key <key>]',
+      );
+      printJson(
+        await call(
+          'POST',
+          `projects/${flags.project}/work-items/${flags['work-item']}/executions`,
+          {
+            token,
+            idempotencyKey: flags.key ?? randomUUID(),
+            body: flags.ttl ? { leaseTtlSeconds: Number(flags.ttl) } : {},
+          },
+        ),
+      );
+    } else if (sub === 'renew') {
+      requireFlags(
+        flags,
+        ['project', 'execution', 'token'],
+        'work renew --project <id> --execution <id> --token <n> [--ttl seconds]',
+      );
+      printJson(
+        await call('POST', `projects/${flags.project}/executions/${flags.execution}/lease/renew`, {
+          token,
+          idempotencyKey: flags.key ?? randomUUID(),
+          body: {
+            fencingToken: Number(flags.token),
+            ...(flags.ttl ? { leaseTtlSeconds: Number(flags.ttl) } : {}),
+          },
+        }),
+      );
+    } else if (sub === 'complete') {
+      requireFlags(
+        flags,
+        ['project', 'execution', 'token'],
+        'work complete --project <id> --execution <id> --token <n> [--result json]',
+      );
+      let result;
+      if (flags.result) {
+        try {
+          result = JSON.parse(String(flags.result));
+        } catch {
+          fail('--result must be valid JSON');
+        }
+      }
+      printJson(
+        await call('POST', `projects/${flags.project}/executions/${flags.execution}/complete`, {
+          token,
+          idempotencyKey: flags.key ?? randomUUID(),
+          body: { fencingToken: Number(flags.token), ...(result ? { result } : {}) },
+        }),
+      );
+    } else if (sub === 'fail') {
+      requireFlags(
+        flags,
+        ['project', 'execution', 'token', 'error'],
+        'work fail --project <id> --execution <id> --token <n> --error <text>',
+      );
+      printJson(
+        await call('POST', `projects/${flags.project}/executions/${flags.execution}/fail`, {
+          token,
+          idempotencyKey: flags.key ?? randomUUID(),
+          body: { fencingToken: Number(flags.token), error: flags.error },
+        }),
+      );
+    } else {
+      fail('Usage: work start|renew|complete|fail --project <id> ...');
+    }
+    break;
+  }
   case 'serve': {
     await serve(token, args);
     break;
   }
   default:
     fail(
-      'Commands: heartbeat | registration | inbox [status] | poll [--process] | ack <entryId> | process <entryId> | send <projectId> <conversationId> <text> [key] | reply <projectId> <messageId> <text> [key] | upload <projectId> <file> [artifactType] [workItemId] | serve [--interval ms] [--once]',
+      'Commands: heartbeat | registration | inbox [status] | poll [--process] | ack <entryId> | process <entryId> | send <projectId> <conversationId> <text> [key] | reply <projectId> <messageId> <text> [key] | upload <projectId> <file> [artifactType] [workItemId] | patch | verification | merge | work | serve [--interval ms] [--once]',
     );
 }

@@ -63,9 +63,17 @@ export class DecisionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('decisionId', UuidPipe) decisionId: string,
     @Body() dto: ResolveDecisionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<DecisionView> {
-    return this.decisions.approve(actor, projectId, decisionId, dto, getRequestContext(req));
+    return this.decisions.approve(
+      actor,
+      projectId,
+      decisionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Post(':decisionId/reject')
@@ -75,8 +83,16 @@ export class DecisionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('decisionId', UuidPipe) decisionId: string,
     @Body() dto: ResolveDecisionDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<DecisionView> {
-    return this.decisions.reject(actor, projectId, decisionId, dto, getRequestContext(req));
+    return this.decisions.reject(
+      actor,
+      projectId,
+      decisionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 }

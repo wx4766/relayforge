@@ -89,6 +89,9 @@ export interface AckInboxPage {
   limit: number;
   offset: number;
   total: number;
+  /** Opaque keyset cursor for the next page; null when exhausted. */
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
 export interface AckHeartbeatAck {
@@ -332,12 +335,14 @@ export class AckConnector {
       status?: 'PENDING' | 'ACKNOWLEDGED' | 'PROCESSED';
       limit?: number;
       offset?: number;
+      cursor?: string;
     } = {},
   ): Promise<AckInboxPage> {
     const params = new URLSearchParams();
     if (query.status) params.set('status', query.status);
     if (query.limit !== undefined) params.set('limit', String(query.limit));
     if (query.offset !== undefined) params.set('offset', String(query.offset));
+    if (query.cursor !== undefined) params.set('cursor', query.cursor);
     const suffix = params.size > 0 ? `?${params.toString()}` : '';
     return this.request('GET', `agents/me/inbox${suffix}`);
   }
@@ -358,16 +363,16 @@ export class AckConnector {
   async pollOnce(options: AckPollOptions = {}): Promise<AckInboxEntry[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
     const collected: AckInboxEntry[] = [];
-    let offset = 0;
+    let cursor: string | undefined;
     for (let page = 0; page < 20; page += 1) {
       const result = await this.listInbox({
         ...(options.status ? { status: options.status } : {}),
         limit,
-        offset,
+        ...(cursor ? { cursor } : {}),
       });
       collected.push(...result.items);
-      offset += result.items.length;
-      if (result.items.length === 0 || offset >= result.total) break;
+      if (result.items.length === 0 || !result.hasMore || !result.nextCursor) break;
+      cursor = result.nextCursor;
     }
     const results: AckInboxEntry[] = [];
     for (const entry of collected) {

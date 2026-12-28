@@ -328,6 +328,7 @@ export class ExecutionsService {
     executionId: string,
     dto: RenewLeaseDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ExecutionView> {
     const { scope, execution } = await this.policy.requireExecution(
       actor,
@@ -336,43 +337,55 @@ export class ExecutionsService {
       PERMISSIONS.EXECUTION_MANAGE,
       ctx,
     );
-    const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
-    const ttlSeconds = dto.leaseTtlSeconds ?? EXECUTION_LEASE_DEFAULTS.ttlSeconds;
-    const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const updatedLease = await tx.lease.updateMany({
-        where: {
-          id: lease.id,
-          status: 'ACTIVE',
-          fencingToken: dto.fencingToken,
-          expiresAt: { gt: now },
-        },
-        data: {
-          expiresAt: new Date(now.getTime() + ttlSeconds * 1000),
-          lastRenewedAt: now,
-        },
-      });
-      if (updatedLease.count !== 1) {
-        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution lease is not active');
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.EXECUTION_LEASE_RENEWED,
-        resourceType: 'execution',
-        resourceId: execution.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { leaseId: lease.id, fencingToken: lease.fencingToken, ttlSeconds },
-      });
-      const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
-      const freshExecution = await tx.execution.findUniqueOrThrow({
-        where: { id: execution.id },
-      });
-      return toExecution(freshExecution, freshLease);
+    return this.idempotency.execute<ExecutionView>({
+      actor,
+      scope: 'POST /projects/:projectId/executions/:executionId/lease/renew',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, executionId, dto }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
+        const ttlSeconds = dto.leaseTtlSeconds ?? EXECUTION_LEASE_DEFAULTS.ttlSeconds;
+        const now = new Date();
+        const updatedLease = await tx.lease.updateMany({
+          where: {
+            id: lease.id,
+            status: 'ACTIVE',
+            fencingToken: dto.fencingToken,
+            expiresAt: { gt: now },
+          },
+          data: {
+            expiresAt: new Date(now.getTime() + ttlSeconds * 1000),
+            lastRenewedAt: now,
+          },
+        });
+        if (updatedLease.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution lease is not active',
+          );
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.EXECUTION_LEASE_RENEWED,
+          resourceType: 'execution',
+          resourceId: execution.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { leaseId: lease.id, fencingToken: lease.fencingToken, ttlSeconds },
+        });
+        const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
+        const freshExecution = await tx.execution.findUniqueOrThrow({
+          where: { id: execution.id },
+        });
+        const view = toExecution(freshExecution, freshLease);
+        return { result: view, response: view };
+      },
     });
   }
 
@@ -382,6 +395,7 @@ export class ExecutionsService {
     executionId: string,
     dto: CompleteExecutionDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ExecutionView> {
     const { scope, execution } = await this.policy.requireExecution(
       actor,
@@ -390,50 +404,66 @@ export class ExecutionsService {
       PERMISSIONS.EXECUTION_MANAGE,
       ctx,
     );
-    const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
-    const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const released = await tx.lease.updateMany({
-        where: {
-          id: lease.id,
-          status: 'ACTIVE',
-          fencingToken: dto.fencingToken,
-          expiresAt: { gt: now },
-        },
-        data: { status: 'RELEASED' },
-      });
-      if (released.count !== 1) {
-        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution lease is not active');
-      }
-      const finished = await tx.execution.updateMany({
-        where: { id: execution.id, status: 'RUNNING', agentPrincipalId: actor.principalId },
-        data: {
-          status: 'SUCCEEDED',
-          endedAt: now,
-          ...(dto.result ? { result: dto.result as Prisma.InputJsonValue } : {}),
-        },
-      });
-      if (finished.count !== 1) {
-        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution is no longer running');
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.EXECUTION_COMPLETED,
-        resourceType: 'execution',
-        resourceId: execution.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { workItemId: execution.workItemId, fencingToken: lease.fencingToken },
-      });
-      const freshExecution = await tx.execution.findUniqueOrThrow({
-        where: { id: execution.id },
-      });
-      const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
-      return toExecution(freshExecution, freshLease);
+    return this.idempotency.execute<ExecutionView>({
+      actor,
+      scope: 'POST /projects/:projectId/executions/:executionId/complete',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, executionId, dto }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
+        const now = new Date();
+        const released = await tx.lease.updateMany({
+          where: {
+            id: lease.id,
+            status: 'ACTIVE',
+            fencingToken: dto.fencingToken,
+            expiresAt: { gt: now },
+          },
+          data: { status: 'RELEASED' },
+        });
+        if (released.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution lease is not active',
+          );
+        }
+        const finished = await tx.execution.updateMany({
+          where: { id: execution.id, status: 'RUNNING', agentPrincipalId: actor.principalId },
+          data: {
+            status: 'SUCCEEDED',
+            endedAt: now,
+            ...(dto.result ? { result: dto.result as Prisma.InputJsonValue } : {}),
+          },
+        });
+        if (finished.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution is no longer running',
+          );
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.EXECUTION_COMPLETED,
+          resourceType: 'execution',
+          resourceId: execution.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { workItemId: execution.workItemId, fencingToken: lease.fencingToken },
+        });
+        const freshExecution = await tx.execution.findUniqueOrThrow({
+          where: { id: execution.id },
+        });
+        const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
+        const view = toExecution(freshExecution, freshLease);
+        return { result: view, response: view };
+      },
     });
   }
 
@@ -443,6 +473,7 @@ export class ExecutionsService {
     executionId: string,
     dto: FailExecutionDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ExecutionView> {
     const { scope, execution } = await this.policy.requireExecution(
       actor,
@@ -451,51 +482,67 @@ export class ExecutionsService {
       PERMISSIONS.EXECUTION_MANAGE,
       ctx,
     );
-    const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
-    const now = new Date();
-    const error = dto.error ?? 'Execution failed';
-    return this.prisma.$transaction(async (tx) => {
-      const released = await tx.lease.updateMany({
-        where: {
-          id: lease.id,
-          status: 'ACTIVE',
-          fencingToken: dto.fencingToken,
-          expiresAt: { gt: now },
-        },
-        data: { status: 'RELEASED' },
-      });
-      if (released.count !== 1) {
-        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution lease is not active');
-      }
-      const finished = await tx.execution.updateMany({
-        where: { id: execution.id, status: 'RUNNING', agentPrincipalId: actor.principalId },
-        data: { status: 'FAILED', endedAt: now, error },
-      });
-      if (finished.count !== 1) {
-        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution is no longer running');
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.EXECUTION_FAILED,
-        resourceType: 'execution',
-        resourceId: execution.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: {
-          workItemId: execution.workItemId,
-          fencingToken: lease.fencingToken,
-          error: error.slice(0, 500),
-        },
-      });
-      const freshExecution = await tx.execution.findUniqueOrThrow({
-        where: { id: execution.id },
-      });
-      const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
-      return toExecution(freshExecution, freshLease);
+    return this.idempotency.execute<ExecutionView>({
+      actor,
+      scope: 'POST /projects/:projectId/executions/:executionId/fail',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, executionId, dto }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const lease = await this.requireActiveLease(actor, execution, scope, dto.fencingToken, ctx);
+        const now = new Date();
+        const error = dto.error ?? 'Execution failed';
+        const released = await tx.lease.updateMany({
+          where: {
+            id: lease.id,
+            status: 'ACTIVE',
+            fencingToken: dto.fencingToken,
+            expiresAt: { gt: now },
+          },
+          data: { status: 'RELEASED' },
+        });
+        if (released.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution lease is not active',
+          );
+        }
+        const finished = await tx.execution.updateMany({
+          where: { id: execution.id, status: 'RUNNING', agentPrincipalId: actor.principalId },
+          data: { status: 'FAILED', endedAt: now, error },
+        });
+        if (finished.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution is no longer running',
+          );
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.EXECUTION_FAILED,
+          resourceType: 'execution',
+          resourceId: execution.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: {
+            workItemId: execution.workItemId,
+            fencingToken: lease.fencingToken,
+            error: error.slice(0, 500),
+          },
+        });
+        const freshExecution = await tx.execution.findUniqueOrThrow({
+          where: { id: execution.id },
+        });
+        const freshLease = await tx.lease.findUniqueOrThrow({ where: { id: lease.id } });
+        const view = toExecution(freshExecution, freshLease);
+        return { result: view, response: view };
+      },
     });
   }
 
@@ -504,6 +551,7 @@ export class ExecutionsService {
     projectId: string,
     executionId: string,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<ExecutionView> {
     const { scope, execution } = await this.policy.requireExecution(
       actor,
@@ -528,44 +576,57 @@ export class ExecutionsService {
         });
       }
     }
-    if (TERMINAL_EXECUTION_STATUSES.has(execution.status)) {
-      throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Execution is already finished');
-    }
-    const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.execution.updateMany({
-        where: { id: execution.id, status: { in: ['RUNNING', 'WAITING'] } },
-        data: { status: 'CANCELLED', endedAt: now },
-      });
-      if (updated.count !== 1) {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ERROR_CODES.CONFLICT,
-          'Execution state changed concurrently',
-        );
-      }
-      await tx.lease.updateMany({
-        where: { executionId: execution.id, status: 'ACTIVE' },
-        data: { status: 'RELEASED' },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.EXECUTION_CANCELLED,
-        resourceType: 'execution',
-        resourceId: execution.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { workItemId: execution.workItemId, previousStatus: execution.status },
-      });
-      const freshExecution = await tx.execution.findUniqueOrThrow({
-        where: { id: execution.id },
-      });
-      const freshLease = await tx.lease.findUnique({ where: { executionId: execution.id } });
-      return toExecution(freshExecution, freshLease);
+    return this.idempotency.execute<ExecutionView>({
+      actor,
+      scope: 'POST /projects/:projectId/executions/:executionId/cancel',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, executionId }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const current = await tx.execution.findUniqueOrThrow({ where: { id: execution.id } });
+        if (TERMINAL_EXECUTION_STATUSES.has(current.status)) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution is already finished',
+          );
+        }
+        const now = new Date();
+        const updated = await tx.execution.updateMany({
+          where: { id: execution.id, status: { in: ['RUNNING', 'WAITING'] } },
+          data: { status: 'CANCELLED', endedAt: now },
+        });
+        if (updated.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Execution state changed concurrently',
+          );
+        }
+        await tx.lease.updateMany({
+          where: { executionId: execution.id, status: 'ACTIVE' },
+          data: { status: 'RELEASED' },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.EXECUTION_CANCELLED,
+          resourceType: 'execution',
+          resourceId: execution.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { workItemId: execution.workItemId, previousStatus: current.status },
+        });
+        const freshExecution = await tx.execution.findUniqueOrThrow({
+          where: { id: execution.id },
+        });
+        const freshLease = await tx.lease.findUnique({ where: { executionId: execution.id } });
+        const view = toExecution(freshExecution, freshLease);
+        return { result: view, response: view };
+      },
     });
   }
 

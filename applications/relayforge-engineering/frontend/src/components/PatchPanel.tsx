@@ -20,6 +20,7 @@ interface PatchPanelProps {
 const PATCH_STATUS_LABELS: Record<PatchStatus, string> = {
   PROPOSED: '待合入',
   MERGED: '已合入',
+  MERGED_UNAUTHORIZED: '未授权合并',
   SUPERSEDED: '已被替代',
   WITHDRAWN: '已撤回',
 };

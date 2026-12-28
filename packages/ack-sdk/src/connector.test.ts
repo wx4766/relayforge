@@ -101,7 +101,14 @@ describe('AckConnector', () => {
     const { fetchImpl, calls } = scriptedFetch((call) => {
       if (call.url.endsWith('/agent/auth')) return jsonResponse(200, TOKEN);
       if (call.url.includes('/agents/me/inbox')) {
-        return jsonResponse(200, { items: [], limit: 20, offset: 0, total: 0 });
+        return jsonResponse(200, {
+          items: [],
+          limit: 20,
+          offset: 0,
+          total: 0,
+          nextCursor: null,
+          hasMore: false,
+        });
       }
       return jsonResponse(200, { online: true });
     });
@@ -145,7 +152,14 @@ describe('AckConnector', () => {
           error: { code: 'UNAUTHORIZED', message: 'Invalid or expired token', requestId: 'r1' },
         });
       }
-      return jsonResponse(200, { items: [], limit: 50, offset: 0, total: 0 });
+      return jsonResponse(200, {
+        items: [],
+        limit: 50,
+        offset: 0,
+        total: 0,
+        nextCursor: null,
+        hasMore: false,
+      });
     });
     const connector = new AckConnector({
       baseUrl: BASE,
@@ -229,7 +243,14 @@ describe('AckConnector', () => {
     const { fetchImpl, calls } = scriptedFetch((call) => {
       if (call.url.endsWith('/agent/auth')) return jsonResponse(200, TOKEN);
       if (call.method === 'GET' && call.url.includes('/agents/me/inbox')) {
-        return jsonResponse(200, { items: [entry], limit: 50, offset: 0, total: 1 });
+        return jsonResponse(200, {
+          items: [entry],
+          limit: 50,
+          offset: 0,
+          total: 1,
+          nextCursor: null,
+          hasMore: false,
+        });
       }
       if (call.url.endsWith('/acknowledge')) {
         return jsonResponse(200, { ...entry, status: 'ACKNOWLEDGED', acknowledgedAt: 't1' });
@@ -264,7 +285,7 @@ describe('AckConnector', () => {
     expect(seen).toEqual(['entry-1:ACKNOWLEDGED']);
     expect(calls.map((call) => `${call.method} ${call.url.replace(BASE, '')}`)).toEqual([
       'POST /agent/auth',
-      'GET /agents/me/inbox?limit=10&offset=0',
+      'GET /agents/me/inbox?limit=10',
       'POST /agents/me/inbox/entry-1/acknowledge',
       'POST /agents/me/inbox/entry-1/process',
     ]);

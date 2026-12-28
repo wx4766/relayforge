@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### Security hardening Round 1 — architect review P0/P1 (RF-001–RF-011)
+
+- **RF-001 证据不可变**：Artifact 上传只签发一次性 staging key；Finalize 校验后服务端 copy 至正式 key（正式 key 无客户端写 URL），记录 `storage_version_id`；并发 Finalize 行锁、copy 失败补偿/可重试、staging 清理容错；删除与清理同时覆盖正式/staging 对象
+- **RF-002/RF-005 GitHub 快照绑定与 fail-closed**：PR 读取校验 `number/state/head/base`；Base Branch 变化不追认旧审批、不修改 `targetBranch`、审计 `patch.base_branch_changed` 并失效旧授权；GitHub 读取失败 502 + `merge.sync_blocked`，绝不发布 success
+- **RF-003 未授权合并**：`PatchProposalStatus` 新增 `MERGED_UNAUTHORIZED`；仅在新鲜 APPROVED 决策且快照/证据完全匹配时记 `MERGED`，否则记 `MERGED_UNAUTHORIZED` + `EXTERNAL_MERGE_DETECTED`/`patch.merged_unauthorized` 审计；多候选冲突与乱序回放测试
+- **RF-004 测试报告语义**：报告 Schema `1.1` 绑定 `verificationRunId`/`suite`；PASSED 需 `passed ≥ 1`、`failed = 0`、skipped 比例 ≤ `VERIFICATION_MAX_SKIPPED_RATIO`（默认 0）
+- **RF-006 租约令牌围栏**：`outbox_events`/`deliveries` 增加 `lease_token`，每次 Claim 随机生成，完成/失败条件匹配 status + token + 未过期；`locked_by` 仅观测
+- **RF-007 合并审批策略**：人类 + `ack.decision.decide` + `relayforge.engineering.merge.approve` + 非请求人 + 非 Patch 作者 + 快照仍新鲜；领域策略经 `DecisionPolicyRegistry` 注册（保持 R7 边界）；新增拒绝码 `PATCH_AUTHOR_APPROVAL_FORBIDDEN`
+- **RF-008 幂等补齐**：Decision approve/reject、WorkItem PATCH、Execution renew/complete/fail/cancel、Artifact download-url 支持 `Idempotency-Key`（同 key 重放返回原响应，异体 409）
+- **RF-009 Inbox SQL 游标分页**：项目/会话/频道 ACL 下推 PostgreSQL，`(created_at,id)` 稳定游标、`nextCursor/hasMore`，保留 deprecated `offset`
+- **RF-010 分布式限流**：新增 `rate_limit_buckets` 原子计数器；登录（账号+IP）、Agent 认证（凭证+IP）、公告（actor+channel）；`TRUST_PROXY` 默认关闭；Worker 清理过期桶
+- **RF-011 Engineering CLI**：新增 `patch create/get`、`verification start/submit`、`merge request/sync`、`work start/renew/complete/fail`
+- **迁移**：新增 `20261229090000_p0_evidence_immutability`、`20261229100000_p1_lease_tokens_and_rate_limit`（累计 10 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射）
+- **Tests**：全量 **52 文件 / 289 条 / 0 skipped**；覆盖率 lines 91.67% / statements 90.19% / functions 97.24% / branches 80.68%；`test:migration` 干净库通过；详见 `docs/development/security-hardening-baseline.md` 与 `security-hardening-implementation-record.md`
+
 ### Added — P2.5 usability/trace patch + M7 Patch/Verification/Merge Authorization
 
 - **控制台 P2.5**：新增 `#/setup`「组织与成员」页（新建项目、创建人类成员、加入项目并赋角色、成员列表），解决自审批死路所需的第二个真实人类；DefectCase 详情与审批中心每 5 秒静默轮询；审计时间线改为结构化键值；`description` 可清空（显式 `null`，同步关联 WorkItem）；审批列表显示发起人/缺陷或补丁摘要

@@ -18,7 +18,7 @@ import { IdempotencyService } from '../common/idempotency.service';
 import { toDecision } from '../common/serializers';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { GitHubService } from './github/github.service';
+import { GitHubService, type GitHubPullRequest } from './github/github.service';
 import type { CreateMergeAuthorizationDto } from './dto/patch.dto';
 
 export interface MergeAuthorizationView {
@@ -45,7 +45,7 @@ export interface MergeSyncView {
 
 const DEFAULT_MERGE_AUTH_TTL_SECONDS = 3600;
 
-function extractStoredPayload(
+export function extractStoredPayload(
   payload: Prisma.JsonValue | null,
 ): { snapshot: MergeSnapshot; snapshotHash: string } | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
@@ -136,35 +136,44 @@ export class MergeAuthorizationService {
           'Repository is not allowed for the GitHub merge gate',
         );
       }
-      if (patch.pullRequestNumber !== null) {
-        const pr = await this.github.getPullRequest(patch.repository, patch.pullRequestNumber);
-        if (!pr) {
-          throw apiError(
-            HttpStatus.CONFLICT,
-            ERROR_CODES.CONFLICT,
-            'GitHub pull request not found',
-          );
-        }
-        if (pr.state !== 'open' || pr.merged) {
-          throw apiError(
-            HttpStatus.CONFLICT,
-            ERROR_CODES.CONFLICT,
-            'GitHub pull request is not open',
-          );
-        }
-        if (pr.headSha !== patch.headSha || pr.baseRef !== patch.targetBranch) {
-          throw apiError(
-            HttpStatus.CONFLICT,
-            ERROR_CODES.CONFLICT,
-            'Patch proposal is stale relative to the current GitHub pull request',
-            {
-              expectedHeadSha: patch.headSha,
-              currentHeadSha: pr.headSha,
-              expectedBaseRef: patch.targetBranch,
-              currentBaseRef: pr.baseRef,
-            },
-          );
-        }
+      if (patch.pullRequestNumber === null) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'A linked GitHub pull request number is required for merge authorization when the GitHub merge gate is enabled',
+        );
+      }
+      const pr = await this.github.getPullRequest(patch.repository, patch.pullRequestNumber);
+      if (!pr) {
+        throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'GitHub pull request not found');
+      }
+      if (pr.number !== patch.pullRequestNumber) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'GitHub pull request response does not match the linked pull request',
+        );
+      }
+      if (pr.state !== 'open' || pr.merged) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'GitHub pull request is not open',
+        );
+      }
+      if (pr.headSha !== patch.headSha || pr.baseRef !== patch.targetBranch) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ERROR_CODES.CONFLICT,
+          'Patch proposal is stale relative to the current GitHub pull request',
+          {
+            expectedHeadSha: patch.headSha,
+            currentHeadSha: pr.headSha,
+            expectedBaseRef: patch.targetBranch,
+            currentBaseRef: pr.baseRef,
+            baseSha: pr.baseSha,
+          },
+        );
       }
     }
     const { snapshot, snapshotHash } = current;
@@ -320,40 +329,105 @@ export class MergeAuthorizationService {
     const now = new Date();
     let freshPatch: PatchProposal = patch;
     let prIssue: string | null = null;
+    let pr: GitHubPullRequest | null = null;
     const githubEnabled = this.github.enabled();
     const repoAllowed = githubEnabled && this.github.allowed(patch.repository);
-    if (repoAllowed && patch.pullRequestNumber !== null) {
-      const pr = await this.github.getPullRequest(patch.repository, patch.pullRequestNumber);
-      if (!pr) {
-        prIssue = 'GitHub pull request not found';
-      } else if (pr.state !== 'open' || pr.merged) {
-        prIssue = 'GitHub pull request is no longer open';
-      } else if (pr.headSha !== patch.headSha) {
-        const changed = await this.prisma.patchProposal.updateMany({
-          where: { id: patch.id, headSha: patch.headSha, status: 'PROPOSED' },
-          data: { headSha: pr.headSha },
-        });
-        if (changed.count === 1) {
-          freshPatch = { ...patch, headSha: pr.headSha };
+    if (repoAllowed) {
+      if (patch.pullRequestNumber === null) {
+        prIssue = 'Patch proposal has no linked pull request';
+      } else {
+        try {
+          pr = await this.github.getPullRequest(patch.repository, patch.pullRequestNumber);
+        } catch (error) {
+          // Fail closed (RF-005): when the authoritative PR state cannot be
+          // read, never publish a success status. The decision is left intact
+          // so the caller can retry `sync` once GitHub is reachable again.
           await this.audit.record({
             organizationId: scope.organization.id,
             projectId,
             actorPrincipalId: actor.principalId,
             actorKind: actor.kind,
-            action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_HEAD_UPDATED,
+            action: ENGINEERING_PATCH_AUDIT_ACTIONS.MERGE_SYNC_BLOCKED,
             resourceType: 'patch_proposal',
             resourceId: patch.id,
-            outcome: 'SUCCESS',
+            outcome: 'FAILURE',
             requestId: ctx.requestId,
             metadata: {
-              previousHeadSha: patch.headSha,
-              headSha: pr.headSha,
-              source: 'github_sync',
+              decisionId: decision.id,
+              reason: 'github_pr_unavailable',
+              detail:
+                error instanceof Error ? error.message.slice(0, 300) : 'GitHub API request failed',
             },
           });
+          throw apiError(
+            HttpStatus.BAD_GATEWAY,
+            ERROR_CODES.INTERNAL_ERROR,
+            'Unable to verify the current GitHub pull request state; no merge status was published',
+          );
+        }
+        if (!pr) {
+          prIssue = 'GitHub pull request not found';
+        } else if (pr.number !== patch.pullRequestNumber) {
+          prIssue = 'GitHub pull request number mismatch';
+        } else if (pr.state !== 'open' || pr.merged) {
+          prIssue = 'GitHub pull request is no longer open';
         } else {
-          const refreshed = await this.prisma.patchProposal.findUnique({ where: { id: patch.id } });
-          if (refreshed) freshPatch = refreshed;
+          if (pr.headSha !== patch.headSha) {
+            const changed = await this.prisma.patchProposal.updateMany({
+              where: { id: patch.id, headSha: patch.headSha, status: 'PROPOSED' },
+              data: { headSha: pr.headSha },
+            });
+            if (changed.count === 1) {
+              freshPatch = { ...patch, headSha: pr.headSha };
+              await this.audit.record({
+                organizationId: scope.organization.id,
+                projectId,
+                actorPrincipalId: actor.principalId,
+                actorKind: actor.kind,
+                action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_HEAD_UPDATED,
+                resourceType: 'patch_proposal',
+                resourceId: patch.id,
+                outcome: 'SUCCESS',
+                requestId: ctx.requestId,
+                metadata: {
+                  previousHeadSha: patch.headSha,
+                  headSha: pr.headSha,
+                  source: 'github_sync',
+                },
+              });
+            } else {
+              const refreshed = await this.prisma.patchProposal.findUnique({
+                where: { id: patch.id },
+              });
+              if (refreshed) freshPatch = refreshed;
+            }
+          }
+          if (pr.baseRef !== freshPatch.targetBranch) {
+            // RF-002: a base-branch change never ratifies the old approval and
+            // is never silently written onto the patch proposal. The old
+            // authorization is invalidated and a new patch/verification flow
+            // is required for the new target branch.
+            prIssue = `Pull request base branch changed from ${freshPatch.targetBranch} to ${pr.baseRef}`;
+            await this.audit.record({
+              organizationId: scope.organization.id,
+              projectId,
+              actorPrincipalId: actor.principalId,
+              actorKind: actor.kind,
+              action: ENGINEERING_PATCH_AUDIT_ACTIONS.PATCH_BASE_BRANCH_CHANGED,
+              resourceType: 'patch_proposal',
+              resourceId: patch.id,
+              outcome: 'SUCCESS',
+              requestId: ctx.requestId,
+              metadata: {
+                targetBranch: freshPatch.targetBranch,
+                baseRef: pr.baseRef,
+                baseSha: pr.baseSha,
+                headSha: pr.headSha,
+                source: 'github_sync',
+                decisionId: decision.id,
+              },
+            });
+          }
         }
       }
     }
@@ -366,6 +440,20 @@ export class MergeAuthorizationService {
       staleReasons.push('pull request head changed');
     if (!fresh) staleReasons.push('patch/verification snapshot changed');
     if (prIssue) staleReasons.push(prIssue);
+    if (pr && pr.state === 'open' && !pr.merged) {
+      if (pr.headSha !== stored.snapshot.headSha) {
+        staleReasons.push('pull request head changed since approval');
+      }
+      if (pr.baseRef !== stored.snapshot.targetBranch) {
+        staleReasons.push('pull request base branch changed since approval');
+      }
+      if (
+        stored.snapshot.pullRequestNumber !== null &&
+        pr.number !== stored.snapshot.pullRequestNumber
+      ) {
+        staleReasons.push('pull request number mismatch');
+      }
+    }
     if (
       decision.expiresAt &&
       decision.expiresAt.getTime() <= now.getTime() &&

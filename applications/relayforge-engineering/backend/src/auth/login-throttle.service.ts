@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { RateLimitService, positiveEnv } from '../common/rate-limit.service';
 
 export interface LoginThrottleOptions {
   maxFailures: number;
@@ -9,12 +10,6 @@ export interface LoginThrottleOptions {
 }
 
 const DEFAULT_MAX_KEYS = 10_000;
-
-function envPositiveInt(value: string | undefined, fallback: number): number {
-  if (!value) return fallback;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
 
 /**
  * In-memory failed-login throttling: once `maxFailures` failures occur within
@@ -78,14 +73,49 @@ export class FailureTracker {
   }
 }
 
-/** Nest-injectable service configured from AUTH_LOGIN_* environment variables. */
+/**
+ * Distributed failed-login throttling backed by PostgreSQL rate-limit buckets
+ * (RF-010). All API replicas share the counters; the legacy in-memory
+ * `FailureTracker` remains exported for unit tests of the window algorithm.
+ */
 @Injectable()
-export class LoginThrottleService extends FailureTracker {
-  constructor() {
-    super({
-      maxFailures: envPositiveInt(process.env.AUTH_LOGIN_MAX_FAILURES, 5),
-      lockSeconds: envPositiveInt(process.env.AUTH_LOGIN_LOCK_SECONDS, 900),
-      now: Date.now,
-    });
+export class LoginThrottleService {
+  private readonly maxFailures: number;
+  private readonly lockSeconds: number;
+  private readonly maxIpFailures: number;
+
+  constructor(private readonly rateLimit: RateLimitService) {
+    this.maxFailures = positiveEnv('AUTH_LOGIN_MAX_FAILURES', 5);
+    this.lockSeconds = positiveEnv('AUTH_LOGIN_LOCK_SECONDS', 900);
+    this.maxIpFailures = positiveEnv('AUTH_LOGIN_IP_MAX_FAILURES', 30);
+  }
+
+  private accountKey(email: string): string {
+    return RateLimitService.opaqueKey('login:account', email.trim().toLowerCase());
+  }
+
+  private ipKey(clientIp: string): string {
+    return RateLimitService.opaqueKey('login:ip', clientIp);
+  }
+
+  async isLocked(email: string, clientIp?: string): Promise<boolean> {
+    const account = await this.rateLimit.peek(this.accountKey(email));
+    if (account && account.count >= this.maxFailures) return true;
+    if (clientIp) {
+      const ip = await this.rateLimit.peek(this.ipKey(clientIp));
+      if (ip && ip.count >= this.maxIpFailures) return true;
+    }
+    return false;
+  }
+
+  async recordFailure(email: string, clientIp?: string): Promise<void> {
+    await this.rateLimit.consume(this.accountKey(email), this.maxFailures, this.lockSeconds);
+    if (clientIp) {
+      await this.rateLimit.consume(this.ipKey(clientIp), this.maxIpFailures, this.lockSeconds);
+    }
+  }
+
+  async reset(email: string): Promise<void> {
+    await this.rateLimit.reset(this.accountKey(email));
   }
 }

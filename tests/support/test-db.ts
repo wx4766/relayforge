@@ -19,6 +19,7 @@ const MUTABLE_TABLES = [
   'deliveries',
   'outbox_events',
   'idempotency_records',
+  'rate_limit_buckets',
   'audience_snapshot_members',
   'audience_snapshots',
   'artifacts',
