@@ -98,7 +98,7 @@
 | 静态门禁 | `pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`、`pnpm check:api-docs` | 全部通过（132 路由 / 132 操作） |
 | 构建 | `pnpm build` | 通过（含前端） |
 | 新增/加固测试 | 见 §1 各行 | 全部通过 |
-| 云端 CI | GitHub Actions（PR） | 见 PR checks |
+| 云端 CI | GitHub Actions（PR #4） | run `52339204373` **4/4 通过**：Quality gates / Migration test / Authorization & cross-tenant security / Dependency vulnerability scan |
 
 ### 3.1 本轮新增测试文件与数量
 
