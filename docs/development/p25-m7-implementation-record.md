@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-28
 - **分支**：`feat/m7-e2e-closure`
-- **状态**：P2.5 ✅；M7 核心闭环 ✅（自动化验证 + 云端 CI 完成）；真实 GitHub 仓库 dogfood 待配置 token / 分支保护后执行
+- **状态**：P2.5 ✅；M7 核心闭环 ✅（自动化验证 + 云端 CI + 真实 GitHub 仓库 dogfood 完成）
 - **前置**：`main` `be4cb82`（Phase 2 控制台 + P1-01 云端 CI 已通过）
 - **许可批准（D-07）**：用户于 2026-12-28 指示“按你推荐执行，高质量的完成这些任务”，视为批准 M7 领域权限扩展（7 项权限 + 16 条角色映射）。
 
@@ -79,11 +79,12 @@
 | P2.5 集成测试 | `tests/integration/p25-observability.integration.test.ts`：2 条（trace 透传、描述清空） |
 | 契约/安全 | `endpoint-governance` 132 操作元数据；`check:authz` 132 路由；跨租户安全测试覆盖 127 受保护/116 跨租户；OpenAPI 契约测试更新 |
 | 覆盖率 | `pnpm test:ci`：**47 文件 / 263 条 / 0 skipped**；lines 91.84% / statements 90.16% / functions 96.79% / branches 80.45%；目录阈值（domain/artifacts/work/policy 等）全部通过 |
+| 真实 GitHub dogfood | `wx4766/relayforge-dogfood` PR #1（public 沙箱，分支保护要求 `relayforge/merge-authorization`）：审批前 `mergeable_state=blocked`、merge API HTTP 405；管理员批准 + sync 后 commit status `success`；GitHub merge API 200（merge commit `7060ba9b`）；签名 webhook 投递后补丁 `MERGED`；详见 `dogfood-notes.md` Round 2 |
 | 迁移/构建 | `pnpm test:migration` PASSED（41 表 / 50 权限 / 5 角色 / 103 映射 / 8 迁移，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`（132 路由）、`pnpm check:api-docs`（132 操作）通过 |
 
 ## 5. 已知限制与后续
 
-- 真实 GitHub 仓库 dogfood（启用分支保护 + required check `relayforge/merge-authorization`、真实 PR 流程）需要配置 `GITHUB_TOKEN`（建议 GitHub App / fine-grained PAT）与 Webhook 公网可达地址；当前以本地 HTTP 桩覆盖协议、签名与状态机。同步接口可在无公网 Webhook 时手动/定时拉取 PR 头部，作为降级路径。
+- 真实 GitHub 仓库 dogfood 已完成（`wx4766/relayforge-dogfood` PR #1，见 `dogfood-notes.md` Round 2）；公网 Webhook 回调仍需公网可达地址，当前以 `sync` 拉取真实 PR + 对真实 merge 事实签名投递覆盖；生产建议 GitHub App / fine-grained PAT 与真实 S3。GitHub 免费账号私有仓库无法启用分支保护，dogfood 沙箱因此设为 public。
 - 控制台当前通过人工上传结构化测试报告 JSON 完成验证（后端仍强制校验报告内容与 head SHA）；测试 Agent 可用 Connector SDK/CLI 调同样 API 自动提交。
 - `merge.approve` 目前是域策略位与角色映射；实际审批人校验依赖通用 Decision 的人类专属 `ack.decision.decide` 与自批禁止。若后续要按域权限进一步限制审批角色，可在 M8 扩展 Decision 审批前钩子。
 - M8/M9（生产化、可靠性矩阵、otlp 导出、ACK 抽取与第二领域验证）尚未开始。
