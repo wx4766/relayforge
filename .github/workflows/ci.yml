@@ -114,6 +114,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Authorization manifest coverage
         run: pnpm check:authz
+      - name: Generate Prisma client
+        run: pnpm --filter @relayforge/engineering-backend run prisma:generate
       - name: Apply migrations on a clean database
         run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
         env:
