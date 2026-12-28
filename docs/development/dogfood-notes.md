@@ -30,3 +30,19 @@
 | 9 | 审计时间线 | metadata 直接拼接为一行文本，长 JSON（如证据 ID 列表）会把关键字段挤到后面，扫读效率一般 | P3 | M7 控制台优化（结构化 key-value 折叠） |
 
 **结论**：控制台最小闭环已可演示，但“多人协作 / 实时刷新 / 完整领域消息入口”是下一步最真实的三个摩擦点；M7 设计时应带入这些输入（尤其 #1、#2、#3），而不是先做 Git Provider 自动合并。
+
+## Round 2 — 2026-12-28（M7 真实 GitHub 仓库 dogfood）
+
+环境：真实 GitHub 沙箱仓库 `wx4766/relayforge-dogfood`（public，PR #1，分支保护 `main` 要求 required status check `relayforge/merge-authorization` 且 `enforce_admins=true`）；RelayForge 后端以真实 Nest 应用 + 临时 PostgreSQL 16 + 内存对象存储运行（补丁与测试报告字节经存储接口注入，GitHub API 为真实公网调用）。
+
+| # | 场景 | 结果 |
+|---|---|---|
+| 1 | 疑似缺陷 → 证据 → 定性 `CONFIRMED` → 补丁提案（PR #1，head `ec154db…`） | ✅ 创建/审计/权限全部通过 |
+| 2 | 独立验证：成员（非补丁作者 Agent）提交结构化测试报告 JSON（`patchHeadSha=head`、3/3 passed） | ✅ 服务端校验并记录 `PASSED`，绑定 `headSha` |
+| 3 | 合并授权：成员发起（snapshotHash `5dd44f73…`），管理员批准（自批仍被拒） | ✅ 快照绑定 + 职责分离 |
+| 4 | **负向门禁**：审批前检查 PR `mergeable_state=blocked`，调用 GitHub merge API | ✅ 返回 **HTTP 405**，PR 保持 open/未合并 |
+| 5 | 批准后 `sync`：向精确 head SHA 发布 commit status | ✅ `relayforge/merge-authorization = success`（description `Merge authorized by decision 89b975b6`） |
+| 6 | GitHub merge API 合并 PR | ✅ HTTP 200，merge commit `7060ba9b…` |
+| 7 | 真实 merge 事实经 HMAC 签名 webhook 投递 | ✅ 补丁置 `MERGED` + `mergedAt`，审计含 `mergeCommitSha` / `approvedDecisionId` |
+
+**摩擦点 / 限制**：① GitHub 免费账号的私有仓库不能启用分支保护（403 要求 Pro 或 public），dogfood 沙箱改为 public；② 对象存储本轮使用内存驱动（真实 S3 预签名上传待 M8 生产部署验证）；③ 公网 Webhook 回调未穿透本地环境，使用 `sync` 拉取真实 PR + 对真实 merge 事实手工签名投递验证处理器。

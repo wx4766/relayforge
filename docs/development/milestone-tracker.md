@@ -2,7 +2,7 @@
 
 > **更新日期**：2026-12-28
 > **当前分支**：`main`
-> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → 下一步：真实 GitHub 仓库 dogfood 与 M8 生产化
+> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → **M7 真实 GitHub dogfood 通过（`dogfood-notes.md` Round 2）** → 下一步 M8 生产化
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -29,7 +29,7 @@
 | **M6 Engineering Pack** | DefectCase 状态机、证据协作、定性、根因分析 | ✅ | 40 文件 227 条（0 skipped）；124 操作 / 90 path / 96 Schema；迁移 7 条/38 表/43 权限/87 映射；6 个领域消息 Schema；E2E 黄金路径通过；专家自审 R6-07–R6-13；D-06 获批；合入 `main` `ff86fd6` | — |
 | **Phase 2 控制台与演示（D-03）** | 3 页面控制台（工作台/DefectCase 详情/审批中心）、一键 demo、浏览器黄金路径、自用记录 | ✅ | 44 文件 238 条（+11 前端单测，0 skipped）；`pnpm demo:up` 全新数据卷实跑；`console-smoke.mjs` 真实 Chromium 走通并 12 张截图零控制台错误；`console-demo-plan.md` / `dogfood-notes.md`；`github.com/wx4766/relayforge`（private）建仓，PR #1 CI 4/4 通过 | M7 按 dogfood 输入启动 |
 | **P2.5 可用性补丁** | 组织与成员入口、审批/详情轮询、结构化审计、描述清空、trace_id 透传 | ✅ | 控制台 `#/setup`；`p25-observability` 2 条集成测试；`test:ci` 全量通过 | — |
-| **M7 End-to-End（核心闭环）** | PatchProposal、独立 VerificationRun（结构化测试报告）、Merge Authorization 快照 + GitHub required commit status + Webhook | 🟡 实施完成，自动化验证通过；真实 GitHub 仓库 dogfood 待配置 | 领域 `patch.ts` + 14 条单测；`patches.integration.test.ts` 6 条（含 GitHub HTTP 桩、Webhook HMAC/去重/合并/撤回）；全量 47 文件/263 条/0 skipped，覆盖率 lines 91.84%；迁移 8 条/41 表/50 权限/103 映射；OpenAPI 132 操作；控制台补丁面板 | 配置真实仓库 + 分支保护跑一次 dogfood；M8 生产化 |
+| **M7 End-to-End（核心闭环）** | PatchProposal、独立 VerificationRun（结构化测试报告）、Merge Authorization 快照 + GitHub required commit status + Webhook | ✅ 实施 + 真实 GitHub dogfood 通过 | 领域 `patch.ts` + 14 条单测；`patches.integration.test.ts` 6 条；全量 47 文件/263 条/0 skipped，覆盖率 lines 91.84%；迁移 8 条/41 表/50 权限/103 映射；OpenAPI 132 操作；控制台补丁面板；**真实 dogfood**：`wx4766/relayforge-dogfood` PR #1，审批前 merge HTTP 405 / PR blocked，批准后 commit status success → merge `7060ba9b` → 签名 webhook → `MERGED`（见 `dogfood-notes.md` Round 2） | M8 生产化（真实 S3/部署/可观测/安全） |
 | **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | ⬜ | — | — |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
@@ -232,3 +232,4 @@
 | 2026-12-27 | M6 合并前第二轮专家自审（R6-07–R6-13）：定性重校证据/ACL、详情 Artifact ACL 屏蔽、根因分析记录、消息 Schema 证据约束、可定性状态收紧、WorkItem 描述同步、审计命名对齐；40 文件 227 条 0 skipped；D-06 获批并合入 `main`（`ff86fd6`） | `feat/m6-defect-case` → `main` |
 | 2026-12-27 | Phase 2 最小控制台与演示（D-03）：3 页面 + 登录 + API 客户端；审计资源过滤 + `FRONTEND_DIST_DIR` 静态托管；`demo:up/seed/agent` + CLI `upload/serve`；Playwright 真实浏览器黄金路径（含浏览器直传 S3、Agent 自动回复、审批职责分离）；修复自审批 403 交互问题；44 文件 238 条 0 skipped | `feat/phase2-console` → `main`（`94c587b`） |
 | 2026-12-28 | P2.5 + M7：组织/成员入口、轮询、结构化审计、description 清空、traceId→审计/Outbox；PatchProposal/VerificationRun/合并授权快照/GitHub required status + Webhook；控制台补丁面板 | `feat/m7-e2e-closure` → `main`（PR #2；CI run `52281518266` 4/4 通过） |
+| 2026-12-28 | M7 真实 GitHub 仓库 dogfood：dogfood 沙箱 PR #1（审批前 blocked/405，批准后 status success → merge `7060ba9b` → 签名 webhook MERGED）；M7 状态更新为 ✅ | `wx4766/relayforge-dogfood`（public sandbox） |
