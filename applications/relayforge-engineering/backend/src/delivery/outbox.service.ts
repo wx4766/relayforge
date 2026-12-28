@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { type Prisma } from '@prisma/client';
 import { OUTBOX_DEFAULTS } from '@relayforge/ack-core';
+import { currentTraceId } from '../common/trace-context';
 
 export interface EnqueueMessageDispatchInput {
   projectId: string;
   messageId: string;
   /** Recipients frozen at send time; the dispatcher re-validates them at fan-out. */
   recipientPrincipalIds: string[];
+  /** ADR-0013 trace id captured at enqueue time (defaults to the async trace context). */
+  traceId?: string;
 }
 
 /** Transactional outbox writer (ADR-0005). Must be called with the business transaction client. */
@@ -17,13 +20,18 @@ export class OutboxService {
     input: EnqueueMessageDispatchInput,
   ): Promise<void> {
     const recipientPrincipalIds = [...new Set(input.recipientPrincipalIds)].sort();
+    const traceId = input.traceId ?? currentTraceId();
     await tx.outboxEvent.create({
       data: {
         projectId: input.projectId,
         eventType: 'message.dispatch',
         aggregateType: 'message',
         aggregateId: input.messageId,
-        payload: { messageId: input.messageId, recipientPrincipalIds } as Prisma.InputJsonValue,
+        payload: {
+          messageId: input.messageId,
+          recipientPrincipalIds,
+          ...(traceId ? { traceId } : {}),
+        } as Prisma.InputJsonValue,
         maxAttempts: OUTBOX_DEFAULTS.maxAttempts,
       },
     });

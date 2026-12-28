@@ -6301,6 +6301,456 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /projects/{projectId}/patch-proposals:
+    get:
+      operationId: listPatchProposals
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.patch.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: List patch proposals in the project
+      tags:
+        - patches
+      parameters:
+        - &id001
+          $ref: '#/components/parameters/ProjectId'
+        - name: defectCaseId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PROPOSED
+              - MERGED
+              - SUPERSEDED
+              - WITHDRAWN
+      responses:
+        '200':
+          description: Patch proposal list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PatchProposal'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createPatchProposal
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.patch.manage
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.patch.proposed
+        - relayforge.engineering.patch.superseded
+      summary: Propose a patch for a confirmed defect case
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - &id003
+          $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatchProposalRequest'
+      responses:
+        '201':
+          description: Patch proposal created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatchProposalDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict or invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/patch-proposals/{patchProposalId}:
+    get:
+      operationId: getPatchProposal
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.patch.read
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Read a patch proposal with verification and authorization history
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - &id002
+          $ref: '#/components/parameters/PatchProposalId'
+      responses:
+        '200':
+          description: Patch proposal detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatchProposalDetail'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/patch-proposals/{patchProposalId}/verifications:
+    post:
+      operationId: createPatchVerification
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.verification.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.verification.requested
+      summary: Start an independent verification run for a patch proposal
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVerificationRequest'
+      responses:
+        '201':
+          description: Verification run created in PENDING state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationRun'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict or invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/patch-proposals/{patchProposalId}/verifications/{verificationId}/complete:
+    post:
+      operationId: completePatchVerification
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.verification.manage
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.verification.completed
+      summary: Record the result of an independent verification run
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - *id002
+        - $ref: '#/components/parameters/VerificationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteVerificationRequest'
+      responses:
+        '200':
+          description: Verification run completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationRun'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict or invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations:
+    post:
+      operationId: createMergeAuthorization
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.merge.request
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.merge.requested
+      summary: Request human merge authorization bound to an exact patch snapshot
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - *id002
+        - *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMergeAuthorizationRequest'
+      responses:
+        '201':
+          description: Pending merge authorization decision with immutable snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeAuthorization'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict or invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations/{decisionId}/sync:
+    post:
+      operationId: syncMergeAuthorization
+      x-ack-actor: any
+      x-ack-permission: relayforge.engineering.merge.request
+      x-ack-scope: project
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.merge.authorization_synced
+        - relayforge.engineering.merge.authorization_invalidated
+        - relayforge.engineering.patch.head_updated
+      summary: Recompute the snapshot and publish or revoke the GitHub merge status
+      tags:
+        - patches
+      parameters:
+        - *id001
+        - *id002
+        - $ref: '#/components/parameters/DecisionId'
+      responses:
+        '200':
+          description: Synchronization result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeSyncResult'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict or invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /integrations/github/webhook:
+    post:
+      operationId: receiveGitHubWebhook
+      x-ack-actor: any
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: natural
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - relayforge.engineering.github.webhook_received
+        - relayforge.engineering.patch.head_updated
+        - relayforge.engineering.patch.merged
+        - relayforge.engineering.patch.withdrawn
+      summary: Receive a GitHub webhook delivery (HMAC-SHA256 signature verified)
+      tags:
+        - integrations
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '202':
+          description: Delivery accepted, deduplicated or ignored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          description: Missing headers or malformed payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Invalid webhook signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Webhook secret is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6310,6 +6760,20 @@ components:
   parameters:
     DefectCaseId:
       name: defectCaseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PatchProposalId:
+      name: patchProposalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    VerificationId:
+      name: verificationId
       in: path
       required: true
       schema:
@@ -8379,6 +8843,7 @@ components:
           maxLength: 200
         description:
           type: string
+          nullable: true
           minLength: 1
           maxLength: 4000
         priority:
@@ -9292,6 +9757,7 @@ components:
           maxLength: 200
         description:
           type: string
+          nullable: true
           minLength: 1
           maxLength: 4000
         severity:
@@ -9367,3 +9833,406 @@ components:
       required:
         - verdict
         - rationale
+    PatchProposal:
+      type: object
+      additionalProperties: false
+      properties:
+        id: &id001
+          type: string
+          format: uuid
+        projectId: *id001
+        defectCaseId: *id001
+        workItemId: &id003
+          type: string
+          format: uuid
+          nullable: true
+        authorPrincipalId: *id001
+        repository: &id006
+          type: string
+        pullRequestNumber: &id007
+          type: integer
+          nullable: true
+        targetBranch: &id008
+          type: string
+        baseCommit: &id009
+          type: string
+        headSha: &id010
+          type: string
+        patchArtifactId: *id001
+        patchArtifactSha256: &id002
+          type: string
+          nullable: true
+        summary: &id011
+          type: string
+        riskNotes: *id002
+        status: &id012
+          type: string
+          enum:
+            - PROPOSED
+            - MERGED
+            - SUPERSEDED
+            - WITHDRAWN
+        supersedesPatchId: *id003
+        mergedAt: &id005
+          type: string
+          format: date-time
+          nullable: true
+        createdAt: &id004
+          type: string
+          format: date-time
+        updatedAt: *id004
+      required:
+        - id
+        - projectId
+        - defectCaseId
+        - workItemId
+        - authorPrincipalId
+        - repository
+        - pullRequestNumber
+        - targetBranch
+        - baseCommit
+        - headSha
+        - patchArtifactId
+        - patchArtifactSha256
+        - summary
+        - riskNotes
+        - status
+        - supersedesPatchId
+        - mergedAt
+        - createdAt
+        - updatedAt
+    VerificationRun:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        projectId: *id001
+        patchProposalId: *id001
+        verifierPrincipalId: *id001
+        status:
+          type: string
+          enum:
+            - PENDING
+            - PASSED
+            - FAILED
+            - ERROR
+            - CANCELLED
+        headSha: *id002
+        reportArtifactId: *id003
+        reportSha256: *id002
+        summary: *id002
+        environment:
+          type: object
+          nullable: true
+          additionalProperties: true
+        startedAt: *id004
+        completedAt: *id005
+        createdAt: *id004
+        updatedAt: *id004
+      required:
+        - id
+        - projectId
+        - patchProposalId
+        - verifierPrincipalId
+        - status
+        - headSha
+        - reportArtifactId
+        - reportSha256
+        - summary
+        - environment
+        - startedAt
+        - completedAt
+        - createdAt
+        - updatedAt
+    PatchProposalDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        projectId: *id001
+        defectCaseId: *id001
+        workItemId: *id003
+        authorPrincipalId: *id001
+        repository: *id006
+        pullRequestNumber: *id007
+        targetBranch: *id008
+        baseCommit: *id009
+        headSha: *id010
+        patchArtifactId: *id001
+        patchArtifactSha256: *id002
+        summary: *id011
+        riskNotes: *id002
+        status: *id012
+        supersedesPatchId: *id003
+        mergedAt: *id005
+        createdAt: *id004
+        updatedAt: *id004
+        verifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/VerificationRun'
+        mergeAuthorizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Decision'
+      required:
+        - id
+        - projectId
+        - defectCaseId
+        - workItemId
+        - authorPrincipalId
+        - repository
+        - pullRequestNumber
+        - targetBranch
+        - baseCommit
+        - headSha
+        - patchArtifactId
+        - patchArtifactSha256
+        - summary
+        - riskNotes
+        - status
+        - supersedesPatchId
+        - mergedAt
+        - createdAt
+        - updatedAt
+        - verifications
+        - mergeAuthorizations
+    CreatePatchProposalRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        defectCaseId: *id001
+        patchArtifactId: *id001
+        repository:
+          type: string
+          minLength: 3
+          maxLength: 200
+        pullRequestNumber:
+          type: integer
+          minimum: 1
+          maximum: 999999
+        targetBranch:
+          type: string
+          minLength: 1
+          maxLength: 200
+        baseCommit:
+          type: string
+          minLength: 7
+          maxLength: 64
+        headSha:
+          type: string
+          minLength: 7
+          maxLength: 64
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        riskNotes:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        supersedesPatchId: *id001
+      required:
+        - defectCaseId
+        - patchArtifactId
+        - repository
+        - targetBranch
+        - baseCommit
+        - headSha
+        - summary
+    CreateVerificationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required: []
+    CompleteVerificationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - PASSED
+            - FAILED
+            - ERROR
+        reportArtifactId: *id001
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        environment:
+          type: object
+          additionalProperties: true
+      required:
+        - status
+        - summary
+    CreateMergeAuthorizationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        expiresInSeconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+      required: []
+    MergeSnapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          enum:
+            - 1
+        projectId: *id001
+        defectCaseId: *id001
+        patchProposalId: *id001
+        authorPrincipalId: *id001
+        repository:
+          type: string
+        pullRequestNumber:
+          type: integer
+          nullable: true
+        targetBranch:
+          type: string
+        baseCommit:
+          type: string
+        headSha:
+          type: string
+        patchArtifactId: *id001
+        patchArtifactSha256:
+          type: string
+        verification:
+          type: object
+          additionalProperties: false
+          properties:
+            id: *id001
+            verifierPrincipalId: *id001
+            reportArtifactId: *id001
+            reportSha256:
+              type: string
+            completedAt: *id004
+          required:
+            - id
+            - verifierPrincipalId
+            - reportArtifactId
+            - reportSha256
+            - completedAt
+      required:
+        - version
+        - projectId
+        - defectCaseId
+        - patchProposalId
+        - authorPrincipalId
+        - repository
+        - pullRequestNumber
+        - targetBranch
+        - baseCommit
+        - headSha
+        - patchArtifactId
+        - patchArtifactSha256
+        - verification
+    MergeAuthorization:
+      type: object
+      additionalProperties: false
+      properties:
+        decision:
+          $ref: '#/components/schemas/Decision'
+        snapshot:
+          $ref: '#/components/schemas/MergeSnapshot'
+        snapshotHash:
+          type: string
+        github:
+          type: object
+          additionalProperties: false
+          properties:
+            enabled:
+              type: boolean
+            repositoryAllowed:
+              type: boolean
+            status:
+              type: string
+              enum:
+                - not_synced
+          required:
+            - enabled
+            - repositoryAllowed
+            - status
+      required:
+        - decision
+        - snapshot
+        - snapshotHash
+        - github
+    MergeSyncResult:
+      type: object
+      additionalProperties: false
+      properties:
+        decisionId: *id001
+        decisionStatus:
+          type: string
+        storedSnapshotHash:
+          type: string
+        currentSnapshotHash: *id002
+        fresh:
+          type: boolean
+        applied:
+          type: string
+          enum:
+            - success
+            - failure
+            - none
+        message:
+          type: string
+        github:
+          type: object
+          additionalProperties: false
+          properties:
+            enabled:
+              type: boolean
+            status:
+              type: string
+              enum:
+                - success
+                - failure
+                - skipped
+                - error
+            detail:
+              type: string
+          required:
+            - enabled
+            - status
+            - detail
+      required:
+        - decisionId
+        - decisionStatus
+        - storedSnapshotHash
+        - currentSnapshotHash
+        - fresh
+        - applied
+        - message
+        - github
+    WebhookAck:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - processed
+            - duplicate
+            - ignored
+            - pong
+        message:
+          type: string
+        patches:
+          type: integer
+      required:
+        - status
+        - message

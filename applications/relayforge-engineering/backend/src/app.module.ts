@@ -11,6 +11,7 @@ import { DefectsModule } from './defects/defects.module';
 import { HealthModule } from './health/health.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { PatchesModule } from './patches/patches.module';
 import { PolicyModule } from './policy/policy.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PrincipalsModule } from './principals/principals.module';
@@ -38,6 +39,7 @@ import { WorkModule } from './work/work.module';
     WorkModule,
     ArtifactsModule,
     DefectsModule,
+    PatchesModule,
   ],
 })
 export class AppModule {}

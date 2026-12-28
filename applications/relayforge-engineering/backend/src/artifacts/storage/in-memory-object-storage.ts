@@ -68,6 +68,15 @@ export class InMemoryObjectStorage implements ObjectStorage {
     };
   }
 
+  async getObjectBuffer(key: string, maxBytes: number): Promise<Buffer | null> {
+    const object = this.objects.get(key);
+    if (!object) return null;
+    if (object.bytes.length > maxBytes) {
+      throw new Error(`Object exceeds maximum allowed size of ${maxBytes} bytes`);
+    }
+    return Buffer.from(object.bytes);
+  }
+
   async deleteObject(key: string): Promise<void> {
     this.objects.delete(key);
   }

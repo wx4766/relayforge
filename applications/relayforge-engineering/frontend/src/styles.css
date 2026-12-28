@@ -1442,3 +1442,74 @@ p {
     font-size: 18px;
   }
 }
+
+/* P2.5 / M7: setup, structured audit metadata and patch panel */
+.audit-meta {
+  margin: 0.35rem 0 0;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+}
+
+.audit-meta-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 35%) 1fr;
+  gap: 0.5rem;
+}
+
+.audit-meta-row dt {
+  color: var(--muted, #6b7280);
+  overflow-wrap: anywhere;
+}
+
+.audit-meta-row dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.patch-card {
+  list-style: none;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 0.65rem;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.patch-card > ul.stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.patch-detail {
+  border-top: 1px dashed var(--border, #e5e7eb);
+  margin-top: 0.35rem;
+  padding-top: 0.6rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.patch-detail h4 {
+  margin: 0.2rem 0;
+  font-size: 0.9rem;
+}
+
+.patch-actions {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--surface, rgba(127, 127, 127, 0.06));
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

@@ -430,6 +430,7 @@ model Project {
   decisions               Decision[]
   artifacts               Artifact[]
   defectCases             DefectCase[]
+  patchProposals          PatchProposal[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -1207,4 +1208,89 @@ model DefectCaseEvidence {
   @@index([projectId, defectCaseId])
   @@index([artifactId])
   @@map("defect_case_evidence")
+}
+
+// ---------------------------------------------------------------------------
+// RelayForge Engineering Pack — Patch / Verification / Merge Authorization (M7)
+// ---------------------------------------------------------------------------
+
+enum PatchProposalStatus {
+  PROPOSED
+  MERGED
+  SUPERSEDED
+  WITHDRAWN
+}
+
+enum VerificationStatus {
+  PENDING
+  PASSED
+  FAILED
+  ERROR
+  CANCELLED
+}
+
+/// Agent-proposed fix for a CONFIRMED DefectCase (M7-01). Classification stays
+/// immutable; the proposal links an ACK WorkItem and a patch Artifact.
+model PatchProposal {
+  id                   String              @id @default(uuid()) @db.Uuid
+  projectId            String              @map("project_id") @db.Uuid
+  defectCaseId         String              @map("defect_case_id") @db.Uuid
+  workItemId           String?             @map("work_item_id") @db.Uuid
+  authorPrincipalId    String              @map("author_principal_id") @db.Uuid
+  repository           String
+  pullRequestNumber    Int?                @map("pull_request_number")
+  targetBranch         String              @map("target_branch")
+  baseCommit           String              @map("base_commit")
+  headSha              String              @map("head_sha")
+  patchArtifactId      String              @map("patch_artifact_id") @db.Uuid
+  summary              String
+  riskNotes            String?             @map("risk_notes")
+  status               PatchProposalStatus @default(PROPOSED)
+  supersedesPatchId    String?             @unique @map("supersedes_patch_id") @db.Uuid
+  mergedAt             DateTime?           @map("merged_at")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  verifications VerificationRun[]
+
+  @@index([projectId, defectCaseId, status])
+  @@index([projectId, repository, pullRequestNumber])
+  @@map("patch_proposals")
+}
+
+/// Independent verification run for a PatchProposal (M7-02). The verifier may
+/// never be the patch author; PASSED/FAILED require a structured report Artifact.
+model VerificationRun {
+  id                  String             @id @default(uuid()) @db.Uuid
+  projectId           String             @map("project_id") @db.Uuid
+  patchProposalId     String             @map("patch_proposal_id") @db.Uuid
+  verifierPrincipalId String             @map("verifier_principal_id") @db.Uuid
+  status              VerificationStatus @default(PENDING)
+  headSha             String?            @map("head_sha")
+  reportArtifactId    String?            @map("report_artifact_id") @db.Uuid
+  summary             String?
+  environment         Json?
+  startedAt           DateTime           @default(now()) @map("started_at")
+  completedAt         DateTime?          @map("completed_at")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  patch PatchProposal @relation(fields: [patchProposalId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, patchProposalId, status])
+  @@map("verification_runs")
+}
+
+/// Inbound GitHub webhook delivery dedupe (M7-03). Payload is untrusted input
+/// and is kept bounded/redacted; only delivery identity is needed for replay
+/// protection.
+model GithubWebhookDelivery {
+  id          String   @id @default(uuid()) @db.Uuid
+  deliveryId  String   @unique @map("delivery_id")
+  event       String
+  action      String?
+  receivedAt  DateTime @default(now()) @map("received_at")
+
+  @@map("github_webhook_deliveries")
 }

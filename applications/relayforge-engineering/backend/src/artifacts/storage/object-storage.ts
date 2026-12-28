@@ -43,6 +43,12 @@ export interface ObjectStorage {
   headObject(key: string): Promise<ObjectHead | null>;
   /** Streams the object and returns its SHA-256 digest and actual byte length. */
   digestObject(key: string): Promise<ObjectDigest | null>;
+  /**
+   * Reads an object into memory only for bounded, server-validated structured
+   * artifacts (e.g. test reports, maxBytes <= 1 MiB). Throws when the object
+   * exceeds `maxBytes`; returns null when missing.
+   */
+  getObjectBuffer(key: string, maxBytes: number): Promise<Buffer | null>;
   deleteObject(key: string): Promise<void>;
 }
 

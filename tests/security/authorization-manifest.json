@@ -17,6 +17,10 @@
     {
       "method": "POST",
       "path": "/api/v1/agent/auth"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/integrations/github/webhook"
     }
   ],
   "protectedEndpoints": [
@@ -905,6 +909,66 @@
         "verdict": "NEED_MORE_EVIDENCE",
         "rationale": "Intruder classification"
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/patch-proposals",
+      "permission": "relayforge.engineering.patch.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/patch-proposals",
+      "permission": "relayforge.engineering.patch.manage",
+      "crossTenant": true,
+      "body": {
+        "defectCaseId": "00000000-0000-4000-8000-000000000001",
+        "patchArtifactId": "00000000-0000-4000-8000-000000000002",
+        "repository": "attacker/repo",
+        "pullRequestNumber": 1,
+        "targetBranch": "main",
+        "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "summary": "Intruder patch"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId",
+      "permission": "relayforge.engineering.patch.read",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId/verifications",
+      "permission": "relayforge.engineering.verification.manage",
+      "crossTenant": true,
+      "body": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId/verifications/:verificationId/complete",
+      "permission": "relayforge.engineering.verification.manage",
+      "crossTenant": true,
+      "body": {
+        "status": "ERROR",
+        "summary": "Intruder verification"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId/merge-authorizations",
+      "permission": "relayforge.engineering.merge.request",
+      "crossTenant": true,
+      "body": {
+        "reason": "Intruder merge"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId/merge-authorizations/:decisionId/sync",
+      "permission": "relayforge.engineering.merge.request",
+      "crossTenant": true
     }
   ]
 }

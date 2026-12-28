@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsString, IsUUID, Length } from 'class-validator';
+import { IsIn, IsObject, IsString, IsUUID, Length, ValidateIf } from 'class-validator';
 import {
   WORK_ITEM_PRIORITIES,
   WORK_ITEM_STATUSES,
@@ -12,10 +12,11 @@ export class CreateWorkItemDto {
   @Length(1, 200)
   title!: string;
 
-  @SkipIfUndefined()
+  /** `null` explicitly clears the description; omitted leaves it unchanged. */
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString()
   @Length(1, 4000)
-  description?: string;
+  description?: string | null;
 
   @SkipIfUndefined()
   @IsIn(WORK_ITEM_PRIORITIES)
@@ -36,10 +37,11 @@ export class UpdateWorkItemDto {
   @Length(1, 200)
   title?: string;
 
-  @SkipIfUndefined()
+  /** `null` explicitly clears the description; omitted leaves it unchanged. */
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
   @IsString()
   @Length(1, 4000)
-  description?: string;
+  description?: string | null;
 
   @SkipIfUndefined()
   @IsIn(WORK_ITEM_PRIORITIES)

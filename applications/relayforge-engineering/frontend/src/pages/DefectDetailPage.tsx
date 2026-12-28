@@ -5,7 +5,6 @@ import {
   formatDateTime,
   humanizeAction,
   shortId,
-  summarizeMetadata,
   summarizePayload,
 } from '../lib/format';
 import {
@@ -33,6 +32,7 @@ import type {
   Project,
 } from '../lib/types';
 import { Notice } from '../components/Notice';
+import { PatchPanel } from '../components/PatchPanel';
 import {
   DefectStatusPill,
   EvidenceStatusPill,
@@ -47,6 +47,18 @@ interface DefectDetailPageProps {
 }
 
 const VERDICTS: DefectVerdict[] = ['CONFIRMED', 'NOT_A_DEFECT', 'DUPLICATE', 'NEED_MORE_EVIDENCE'];
+
+function metadataEntries(metadata: Record<string, unknown> | null): [string, string][] {
+  if (!metadata) return [];
+  return Object.entries(metadata).map(([key, value]) => [
+    key,
+    typeof value === 'string'
+      ? value
+      : typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : JSON.stringify(value),
+  ]);
+}
 
 function messageSummary(message: Message): string {
   const payload = message.payload ?? {};
@@ -159,6 +171,14 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
     void load();
   }, [load]);
 
+  // Lightweight 5s polling until SSE/WebSocket push lands (dogfood #3).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!busy && document.visibilityState === 'visible') void load(true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [load, busy]);
+
   useEffect(() => {
     if (!conversationId) {
       setMessages([]);
@@ -222,7 +242,7 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
       () =>
         api.updateDefectCase(project.id, defectId, {
           title: editTitle.trim(),
-          ...(editDescription.trim() ? { description: editDescription.trim() } : {}),
+          description: editDescription.trim() ? editDescription.trim() : null,
           severity: editSeverity,
         }),
       '缺陷信息已更新',
@@ -435,6 +455,7 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
                   className="textarea"
                   rows={2}
                   maxLength={4000}
+                  placeholder="留空保存即可清空描述"
                   value={editDescription}
                   onChange={(event) => setEditDescription(event.target.value)}
                   disabled={busy}
@@ -476,6 +497,7 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
         </div>
         {!editing && (
           <div className="head-actions">
+            <span className="muted small">每 5 秒自动刷新</span>
             <button
               type="button"
               className="btn btn--ghost btn--sm"
@@ -932,6 +954,13 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
               </>
             )}
           </section>
+          <PatchPanel
+            projectId={project.id}
+            defectId={detail.id}
+            defectStatus={detail.status}
+            workItemId={detail.workItemId}
+            onChanged={() => void load(true)}
+          />
         </div>
 
         <aside className="stack">
@@ -948,7 +977,7 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
                   .slice()
                   .reverse()
                   .map((event) => {
-                    const meta = summarizeMetadata(event.metadata);
+                    const entries = metadataEntries(event.metadata);
                     return (
                       <li
                         key={event.id}
@@ -964,7 +993,16 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
                             {event.action}
                             {event.actorPrincipalId ? ` · ${shortId(event.actorPrincipalId)}` : ''}
                           </div>
-                          {meta && <p className="muted small timeline-meta">{meta}</p>}
+                          {entries.length > 0 && (
+                            <dl className="audit-meta">
+                              {entries.map(([key, value]) => (
+                                <div key={key} className="audit-meta-row">
+                                  <dt>{key}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
                         </div>
                       </li>
                     );

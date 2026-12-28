@@ -14,10 +14,17 @@ import type {
   DefectVerdict,
   Message,
   MessagePage,
+  MergeAuthorization,
+  MergeSyncResult,
   Organization,
+  OrganizationMember,
+  PatchProposalDetail,
+  PatchProposalView,
   Principal,
   Project,
+  ProjectMember,
   TokenResponse,
+  VerificationRun,
 } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1';
@@ -227,8 +234,28 @@ export interface CreateDefectInput {
 
 export interface UpdateDefectInput {
   title?: string;
-  description?: string;
+  description?: string | null;
   severity?: DefectSeverity;
+}
+
+export interface CreatePatchInput {
+  defectCaseId: string;
+  patchArtifactId: string;
+  repository: string;
+  pullRequestNumber?: number;
+  targetBranch: string;
+  baseCommit: string;
+  headSha: string;
+  summary: string;
+  riskNotes?: string;
+  supersedesPatchId?: string;
+}
+
+export interface CompleteVerificationInput {
+  status: 'PASSED' | 'FAILED' | 'ERROR';
+  reportArtifactId?: string;
+  summary: string;
+  environment?: Record<string, unknown>;
 }
 
 export interface ClassifyDefectInput {
@@ -302,6 +329,29 @@ export const api = {
   listOrganizations: () => request<Organization[]>('/organizations'),
   listProjects: (organizationId: string) =>
     request<Project[]>(`/organizations/${organizationId}/projects`),
+  createProject: (
+    organizationId: string,
+    body: { slug: string; name: string; description?: string },
+  ) =>
+    request<Project>(`/organizations/${organizationId}/projects`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  listOrganizationMembers: (organizationId: string) =>
+    request<OrganizationMember[]>(`/organizations/${organizationId}/members`),
+  createHumanMember: (
+    organizationId: string,
+    body: { displayName: string; email: string; password: string },
+  ) =>
+    request<{ principal: Principal }>(`/organizations/${organizationId}/principals`, {
+      method: 'POST',
+      body: { kind: 'HUMAN', ...body },
+    }),
+  listProjectMembers: (projectId: string) =>
+    request<ProjectMember[]>(`/projects/${projectId}/members`),
+  addProjectMember: (projectId: string, body: { principalId: string; roleKey: string }) =>
+    request<ProjectMember>(`/projects/${projectId}/members`, { method: 'POST', body }),
 
   listProjectAgents: (projectId: string) =>
     request<AgentRegistration[]>(`/projects/${projectId}/agents`),
@@ -349,6 +399,54 @@ export const api = {
       method: 'POST',
       body,
     }),
+
+  listPatchProposals: (
+    projectId: string,
+    filters: { defectCaseId?: string; status?: string } = {},
+  ) =>
+    request<PatchProposalView[]>(
+      `/projects/${projectId}/patch-proposals${queryString({
+        defectCaseId: filters.defectCaseId,
+        status: filters.status,
+      })}`,
+    ),
+  getPatchProposal: (projectId: string, patchId: string) =>
+    request<PatchProposalDetail>(`/projects/${projectId}/patch-proposals/${patchId}`),
+  createPatchProposal: (projectId: string, body: CreatePatchInput) =>
+    request<PatchProposalDetail>(`/projects/${projectId}/patch-proposals`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  createPatchVerification: (projectId: string, patchId: string, note?: string) =>
+    request<VerificationRun>(`/projects/${projectId}/patch-proposals/${patchId}/verifications`, {
+      method: 'POST',
+      body: note ? { note } : {},
+    }),
+  completePatchVerification: (
+    projectId: string,
+    patchId: string,
+    verificationId: string,
+    body: CompleteVerificationInput,
+  ) =>
+    request<VerificationRun>(
+      `/projects/${projectId}/patch-proposals/${patchId}/verifications/${verificationId}/complete`,
+      { method: 'POST', body },
+    ),
+  createMergeAuthorization: (
+    projectId: string,
+    patchId: string,
+    body: { reason?: string; expiresInSeconds?: number } = {},
+  ) =>
+    request<MergeAuthorization>(
+      `/projects/${projectId}/patch-proposals/${patchId}/merge-authorizations`,
+      { method: 'POST', body, headers: idempotencyHeaders() },
+    ),
+  syncMergeAuthorization: (projectId: string, patchId: string, decisionId: string) =>
+    request<MergeSyncResult>(
+      `/projects/${projectId}/patch-proposals/${patchId}/merge-authorizations/${decisionId}/sync`,
+      { method: 'POST', body: {} },
+    ),
 
   listArtifacts: (projectId: string) => request<Artifact[]>(`/projects/${projectId}/artifacts`),
   createArtifact: (projectId: string, body: UploadArtifactInput) =>
@@ -424,6 +522,7 @@ export async function uploadArtifactFile(
     artifactType?: string;
     workItemId?: string | null;
     name?: string;
+    contentType?: string;
   },
 ): Promise<Artifact> {
   const bytes = await options.file.arrayBuffer();
@@ -431,7 +530,7 @@ export async function uploadArtifactFile(
   const name = (options.name ?? options.file.name ?? 'upload.bin').slice(0, 255);
   const ticket = await api.createArtifact(projectId, {
     name,
-    contentType: options.file.type || 'application/octet-stream',
+    contentType: options.contentType || options.file.type || 'application/octet-stream',
     sizeBytes: bytes.byteLength,
     sha256,
     ...(options.artifactType ? { artifactType: options.artifactType } : {}),

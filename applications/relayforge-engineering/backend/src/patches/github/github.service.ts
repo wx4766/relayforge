@@ -1,0 +1,190 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { ERROR_CODES } from '@relayforge/ack-api';
+import { apiError } from '../../common/api-error';
+import {
+  GITHUB_CONFIG,
+  isGitHubEnabled,
+  isRepositoryAllowed,
+  type GitHubIntegrationConfig,
+} from './github.config';
+
+export interface GitHubPullRequest {
+  number: number;
+  state: 'open' | 'closed';
+  merged: boolean;
+  headSha: string;
+  baseRef: string;
+  mergeCommitSha: string | null;
+}
+
+export interface GitHubStatusResult {
+  state: 'success' | 'failure' | 'pending' | 'error';
+  context: string;
+  targetUrl: string | null;
+}
+
+const REPOSITORY_PATH_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const COMMIT_PATH_PATTERN = /^[0-9a-f]{7,64}$/;
+
+function statusError(message: string): never {
+  throw apiError(HttpStatus.BAD_GATEWAY, ERROR_CODES.INTERNAL_ERROR, message);
+}
+
+/**
+ * Minimal GitHub integration (M7-03): read a pull request's current head/base
+ * and publish the `relayforge/merge-authorization` commit status bound to an
+ * exact SHA. It deliberately never merges code; branch protection enforces the
+ * required status check. Only repositories on the allowlist are contacted, and
+ * credentials are never logged.
+ */
+@Injectable()
+export class GitHubService {
+  constructor(@Inject(GITHUB_CONFIG) private readonly config: GitHubIntegrationConfig) {}
+
+  enabled(): boolean {
+    return isGitHubEnabled(this.config);
+  }
+
+  allowed(repository: string): boolean {
+    return isRepositoryAllowed(this.config, repository);
+  }
+
+  statusContext(): string {
+    return this.config.statusContext;
+  }
+
+  webhookConfigured(): boolean {
+    return Boolean(this.config.webhookSecret);
+  }
+
+  targetUrl(patchProposalId: string): string | null {
+    if (!this.config.consoleBaseUrl) return null;
+    return `${this.config.consoleBaseUrl}/#/defects?patch=${encodeURIComponent(patchProposalId)}`;
+  }
+
+  private requireConfigured(): { token: string } {
+    if (!this.config.token) {
+      throw apiError(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        ERROR_CODES.INTERNAL_ERROR,
+        'GitHub integration is not configured',
+      );
+    }
+    return { token: this.config.token };
+  }
+
+  private assertTarget(repository: string, sha?: string): void {
+    if (!REPOSITORY_PATH_PATTERN.test(repository)) {
+      throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid repository');
+    }
+    if (sha !== undefined && !COMMIT_PATH_PATTERN.test(sha)) {
+      throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid commit SHA');
+    }
+    if (!isRepositoryAllowed(this.config, repository)) {
+      throw apiError(
+        HttpStatus.FORBIDDEN,
+        ERROR_CODES.FORBIDDEN,
+        'Repository is not allowed for GitHub integration',
+      );
+    }
+  }
+
+  private async request(path: string, init: RequestInit): Promise<Response> {
+    const { token } = this.requireConfigured();
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.apiBaseUrl}${path}`, {
+        ...init,
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+          'x-github-api-version': '2022-11-28',
+          'user-agent': 'relayforge-merge-gate/0.1',
+          ...(init.headers ?? {}),
+        },
+        signal: AbortSignal.timeout(this.config.timeoutMs),
+      });
+    } catch {
+      statusError('GitHub API request failed');
+    }
+    return response;
+  }
+
+  async getPullRequest(repository: string, number: number): Promise<GitHubPullRequest | null> {
+    this.assertTarget(repository);
+    if (!Number.isInteger(number) || number < 1) {
+      throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid PR number');
+    }
+    const response = await this.request(`/repos/${repository}/pulls/${number}`, { method: 'GET' });
+    if (response.status === 404) return null;
+    if (!response.ok) statusError(`GitHub pull request lookup failed (HTTP ${response.status})`);
+    const body = (await response.json()) as {
+      number?: number;
+      state?: string;
+      merged?: boolean;
+      merge_commit_sha?: string | null;
+      head?: { sha?: string };
+      base?: { ref?: string };
+    };
+    const headSha = body.head?.sha;
+    const baseRef = body.base?.ref;
+    if (
+      typeof body.number !== 'number' ||
+      (body.state !== 'open' && body.state !== 'closed') ||
+      typeof headSha !== 'string' ||
+      typeof baseRef !== 'string'
+    ) {
+      statusError('GitHub pull request response is malformed');
+    }
+    return {
+      number: body.number,
+      state: body.state,
+      merged: body.merged === true,
+      headSha,
+      baseRef,
+      mergeCommitSha: typeof body.merge_commit_sha === 'string' ? body.merge_commit_sha : null,
+    };
+  }
+
+  async setCommitStatus(
+    repository: string,
+    sha: string,
+    input: { state: GitHubStatusResult['state']; description: string },
+  ): Promise<GitHubStatusResult> {
+    this.assertTarget(repository, sha);
+    const description = input.description.trim().slice(0, 140) || input.state;
+    const targetUrl = null;
+    const response = await this.request(`/repos/${repository}/statuses/${sha}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        state: input.state,
+        context: this.config.statusContext,
+        description,
+        ...(this.config.consoleBaseUrl ? { target_url: this.config.consoleBaseUrl } : {}),
+      }),
+    });
+    if (!response.ok) statusError(`GitHub commit status update failed (HTTP ${response.status})`);
+    return { state: input.state, context: this.config.statusContext, targetUrl };
+  }
+
+  /**
+   * Verifies `X-Hub-Signature-256: sha256=<hex>` with constant-time compare.
+   * Fail-closed when no webhook secret is configured.
+   */
+  verifyWebhookSignature(rawBody: Buffer, signatureHeader: string | undefined): boolean {
+    const secret = this.config.webhookSecret;
+    if (!secret || !signatureHeader) return false;
+    const match = /^sha256=([0-9a-f]{64})$/.exec(signatureHeader.trim());
+    if (!match) return false;
+    const expected = createHmac('sha256', secret).update(rawBody).digest();
+    let provided: Buffer;
+    try {
+      provided = Buffer.from(match[1] as string, 'hex');
+    } catch {
+      return false;
+    }
+    return expected.length === provided.length && timingSafeEqual(expected, provided);
+  }
+}
