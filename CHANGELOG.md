@@ -12,6 +12,7 @@
 - **M7 后端**：PatchProposal（仅 CONFIRMED DefectCase、可读 patch Artifact、`Idempotency-Key`、替代链/旧授权过期）；独立 VerificationRun（作者禁止自验、验证者本人提交、headSha 绑定、PASSED/FAILED 强制服务端解析校验 JSON 测试报告、失败回流后最新非 PASSED 阻止合并）；Merge Authorization（快照绑定 Decision、自批禁止、过期/快照变化自动失效）；GitHub 集成（仓库白名单、PR head/base 校验、`relayforge/merge-authorization` commit status、HMAC Webhook 验签 + delivery 去重、PR synchronize/merged/closed 事件）
 - **M7 API/契约**：新增 7 个受保护操作 + 1 个公开 Webhook（累计 132 操作 / 97 path / 107 Schema；授权清单 127 受保护 / 116 跨租户）；控制台 DefectCase 详情新增补丁提案、验证报告上传、合并授权申请与 GitHub 门禁同步面板
 - **Tests**：`patch.test.ts` 14 条、`patches.integration.test.ts` 6 条（含 GitHub HTTP 桩与签名 Webhook）、`p25-observability.integration.test.ts` 2 条、对象存储有界读取边界测试；全量 `pnpm test:ci` 通过（详见 `docs/development/p25-m7-implementation-record.md`）
+- **Dogfood**：真实 GitHub 沙箱 `wx4766/relayforge-dogfood` PR #1 走通「审批前 merge 被分支保护拦截（HTTP 405）→ 人类批准 → commit status success → GitHub merge（`7060ba9b`）→ 签名 webhook → 补丁 MERGED」（见 `docs/development/dogfood-notes.md` Round 2）
 
 ### Added — Phase 2 minimal console & demo (D-03)
 
