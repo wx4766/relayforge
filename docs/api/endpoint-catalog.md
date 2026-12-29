@@ -127,7 +127,7 @@
 | POST | `/api/v1/projects/{projectId}/artifacts` | `createArtifact` | any | yes | `ack.artifact.create` | project | idempotency-key | `artifact.upload_requested` |
 | DELETE | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `deleteArtifact` | any | yes | `ack.artifact.manage` | project | natural | `artifact.deleted` |
 | GET | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `getArtifact` | any | yes | `ack.artifact.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/download-url` | `createArtifactDownloadUrl` | any | yes | `ack.artifact.read` | project | none | `artifact.download_url_issued` |
+| POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/download-url` | `createArtifactDownloadUrl` | any | yes | `ack.artifact.read` | project | idempotency-key | `artifact.download_url_issued` |
 | POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/finalize` | `finalizeArtifact` | any | yes | `ack.artifact.create` | project | none | `artifact.available`, `artifact.finalize_rejected` |
 
 ### 频道与订阅
@@ -172,8 +172,8 @@
 | GET | `/api/v1/projects/{projectId}/decisions` | `listDecisions` | any | yes | `ack.decision.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/decisions` | `createDecision` | any | yes | `ack.decision.request` | project | idempotency-key | `decision.requested` |
 | GET | `/api/v1/projects/{projectId}/decisions/{decisionId}` | `getDecision` | any | yes | `ack.decision.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/approve` | `approveDecision` | human | no | `ack.decision.decide` | project | none | `decision.approved`, `workflow.completed` |
-| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/reject` | `rejectDecision` | human | no | `ack.decision.decide` | project | none | `decision.rejected`, `workflow.failed` |
+| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/approve` | `approveDecision` | human | no | `ack.decision.decide` | project | idempotency-key | `decision.approved`, `workflow.completed` |
+| POST | `/api/v1/projects/{projectId}/decisions/{decisionId}/reject` | `rejectDecision` | human | no | `ack.decision.decide` | project | idempotency-key | `decision.rejected`, `workflow.failed` |
 
 ### defects
 
@@ -192,10 +192,10 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/executions/{executionId}` | `getExecution` | any | yes | `ack.execution.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/executions/{executionId}/cancel` | `cancelExecution` | any | yes | `ack.execution.manage` | project | none | `execution.cancelled` |
-| POST | `/api/v1/projects/{projectId}/executions/{executionId}/complete` | `completeExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.completed`, `execution.lease_expired` |
-| POST | `/api/v1/projects/{projectId}/executions/{executionId}/fail` | `failExecution` | agent | yes | `ack.execution.manage` | project | none | `execution.failed`, `execution.lease_expired` |
-| POST | `/api/v1/projects/{projectId}/executions/{executionId}/lease/renew` | `renewExecutionLease` | agent | yes | `ack.execution.manage` | project | natural | `execution.lease_renewed`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/cancel` | `cancelExecution` | any | yes | `ack.execution.manage` | project | idempotency-key | `execution.cancelled` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/complete` | `completeExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.completed`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/fail` | `failExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.failed`, `execution.lease_expired` |
+| POST | `/api/v1/projects/{projectId}/executions/{executionId}/lease/renew` | `renewExecutionLease` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.lease_renewed`, `execution.lease_expired` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `listWorkItemExecutions` | any | yes | `ack.execution.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.started`, `execution.lease_expired` |
 
@@ -209,17 +209,17 @@
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations` | `createMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | idempotency-key | `relayforge.engineering.merge.requested` |
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/merge-authorizations/{decisionId}/sync` | `syncMergeAuthorization` | any | yes | `relayforge.engineering.merge.request` | project | natural | `relayforge.engineering.merge.authorization_synced`, `relayforge.engineering.merge.authorization_invalidated`, `relayforge.engineering.merge.sync_blocked`, `relayforge.engineering.patch.head_updated`, `relayforge.engineering.patch.base_branch_changed` |
 | POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications` | `createPatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.requested` |
-| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications/{verificationId}/complete` | `completePatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.completed` |
+| POST | `/api/v1/projects/{projectId}/patch-proposals/{patchProposalId}/verifications/{verificationId}/complete` | `completePatchVerification` | any | yes | `relayforge.engineering.verification.manage` | project | none | `relayforge.engineering.verification.completed`, `relayforge.engineering.verification.attestation_rejected` |
 
 ### 协作会话
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/projects/{projectId}/sessions/{sessionId}` | `getSession` | any | yes | `ack.session.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/close` | `closeSession` | any | yes | `ack.session.manage` | project | natural | `session.closed` |
+| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/close` | `closeSession` | any | yes | `ack.session.manage` | project | idempotency-key | `session.closed` |
 | GET | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `listSessionParticipants` | any | yes | `ack.session.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `addSessionParticipant` | any | yes | `ack.session.manage` | project | none | `session.participant.added` |
-| DELETE | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants/{principalId}` | `removeSessionParticipant` | any | yes | `ack.session.manage` | project | natural | `session.participant.removed` |
+| POST | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants` | `addSessionParticipant` | any | yes | `ack.session.manage` | project | idempotency-key | `session.participant.added` |
+| DELETE | `/api/v1/projects/{projectId}/sessions/{sessionId}/participants/{principalId}` | `removeSessionParticipant` | any | yes | `ack.session.manage` | project | idempotency-key | `session.participant.removed` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `listWorkItemSessions` | any | yes | `ack.session.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/sessions` | `createSession` | any | yes | `ack.session.manage` | project | idempotency-key | `session.created` |
 
@@ -243,7 +243,7 @@
 | GET | `/api/v1/projects/{projectId}/work-items` | `listWorkItems` | any | yes | `ack.work_item.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/work-items` | `createWorkItem` | any | yes | `ack.work_item.manage` | project | idempotency-key | `work_item.created` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `getWorkItem` | any | yes | `ack.work_item.read` | project | read-only | — |
-| PATCH | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `updateWorkItem` | any | yes | `ack.work_item.manage` | project | none | `work_item.updated`, `work_item.status_changed` |
+| PATCH | `/api/v1/projects/{projectId}/work-items/{workItemId}` | `updateWorkItem` | any | yes | `ack.work_item.manage` | project | idempotency-key | `work_item.updated`, `work_item.status_changed` |
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/history` | `getWorkItemHistory` | any | yes | `ack.work_item.read` | project | read-only | — |
 
 ### 工作流
@@ -254,7 +254,7 @@
 | GET | `/api/v1/projects/{projectId}/workflow-instances` | `listWorkflowInstances` | any | yes | `ack.workflow.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/workflow-instances` | `createWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.created`, `decision.requested`, `workflow.completed`, `execution.waiting` |
 | GET | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}` | `getWorkflowInstance` | any | yes | `ack.workflow.read` | project | read-only | — |
-| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | none | `workflow.cancelled`, `decision.cancelled` |
-| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | none | `workflow.event_received`, `workflow.completed` |
+| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.cancelled`, `decision.cancelled` |
+| POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.event_received`, `workflow.completed` |
 
 > 共 132 个操作。

@@ -16,6 +16,11 @@ import {
   type PatchProposalStatus,
   type VerificationStatus,
 } from '@relayforge/engineering-domain';
+import {
+  attestationRequired,
+  verifyRunnerAttestation,
+  type VerifiedRunnerAttestation,
+} from './attestation';
 import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
@@ -55,6 +60,16 @@ export interface PatchProposalView {
   updatedAt: string;
 }
 
+export interface VerificationAttestationView {
+  issuer: string;
+  workflow: string;
+  runId: string;
+  headSha: string;
+  reportSha256: string;
+  issuedAt: string;
+  verifiedAt: string;
+}
+
 export interface VerificationRunView {
   id: string;
   projectId: string;
@@ -66,6 +81,7 @@ export interface VerificationRunView {
   reportSha256: string | null;
   summary: string | null;
   environment: Record<string, unknown> | null;
+  attestation: VerificationAttestationView | null;
   startedAt: string;
   completedAt: string | null;
   createdAt: string;
@@ -550,7 +566,56 @@ export class PatchesService {
     } else if (dto.environment !== undefined) {
       environment = this.assertEnvironment(dto.environment);
     }
+    let verifiedAttestation: VerifiedRunnerAttestation | null = null;
     const now = new Date();
+    if (dto.attestation !== undefined) {
+      if (!reportArtifact || dto.status === 'ERROR') {
+        throw apiError(
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+          'attestation requires a report artifact (PASSED or FAILED verification results)',
+        );
+      }
+      const check = verifyRunnerAttestation(dto.attestation, {
+        verificationRunId: run.id,
+        headSha: patch.headSha,
+        reportSha256: reportArtifact.sha256,
+        repository: patch.repository,
+        now,
+      });
+      if (!check.ok) {
+        await this.audit.record({
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: ENGINEERING_PATCH_AUDIT_ACTIONS.VERIFICATION_ATTESTATION_REJECTED,
+          resourceType: 'verification_run',
+          resourceId: run.id,
+          outcome: 'FAILURE',
+          requestId: ctx.requestId,
+          metadata: { issues: check.issues.slice(0, 10) },
+        });
+        throw apiError(
+          HttpStatus.BAD_REQUEST,
+          ERROR_CODES.VALIDATION_ERROR,
+          'Runner attestation failed verification',
+          { issues: check.issues },
+        );
+      }
+      verifiedAttestation = check.result;
+    }
+    if (
+      attestationRequired() &&
+      (dto.status === 'PASSED' || dto.status === 'FAILED') &&
+      !verifiedAttestation
+    ) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'A verified runner attestation is required by verification policy for PASSED/FAILED results',
+      );
+    }
     const updated = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.verificationRun.updateMany({
         where: { id: run.id, status: 'PENDING' },
@@ -560,6 +625,15 @@ export class PatchesService {
           reportArtifactId: dto.reportArtifactId ?? null,
           summary: dto.summary.trim(),
           ...(environment !== undefined ? { environment } : {}),
+          ...(verifiedAttestation
+            ? {
+                attestation: {
+                  statement: verifiedAttestation.statement,
+                } as unknown as Prisma.InputJsonValue,
+                attestationIssuer: verifiedAttestation.issuer,
+                attestationVerifiedAt: verifiedAttestation.verifiedAt,
+              }
+            : {}),
           completedAt: now,
         },
       });
@@ -588,6 +662,9 @@ export class PatchesService {
           summary: dto.summary.trim(),
           reportArtifactId: dto.reportArtifactId ?? null,
           reportSha256: reportArtifact?.sha256 ?? null,
+          attestationVerified: Boolean(verifiedAttestation),
+          attestationIssuer: verifiedAttestation?.issuer ?? null,
+          attestationRunId: verifiedAttestation?.statement.runId ?? null,
           ...(reportSummary ?? {}),
         },
       });
@@ -782,6 +859,27 @@ export class PatchesService {
       run.environment && typeof run.environment === 'object' && !Array.isArray(run.environment)
         ? (run.environment as Record<string, unknown>)
         : null;
+    let attestation: VerificationAttestationView | null = null;
+    const rawAttestation: unknown = run.attestation;
+    if (
+      run.attestationVerifiedAt &&
+      rawAttestation &&
+      typeof rawAttestation === 'object' &&
+      !Array.isArray(rawAttestation)
+    ) {
+      const statement = (rawAttestation as { statement?: Record<string, unknown> }).statement;
+      if (statement && typeof statement === 'object') {
+        attestation = {
+          issuer: String(statement.issuer ?? ''),
+          workflow: String(statement.workflow ?? ''),
+          runId: String(statement.runId ?? ''),
+          headSha: String(statement.headSha ?? ''),
+          reportSha256: String(statement.reportSha256 ?? ''),
+          issuedAt: String(statement.issuedAt ?? ''),
+          verifiedAt: run.attestationVerifiedAt.toISOString(),
+        };
+      }
+    }
     return {
       id: run.id,
       projectId: run.projectId,
@@ -793,6 +891,7 @@ export class PatchesService {
       reportSha256,
       summary: run.summary,
       environment,
+      attestation,
       startedAt: run.startedAt.toISOString(),
       completedAt: run.completedAt ? run.completedAt.toISOString() : null,
       createdAt: run.createdAt.toISOString(),

@@ -78,6 +78,7 @@ export class WorkflowsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('workflowInstanceId', UuidPipe) workflowInstanceId: string,
     @Body() dto: WorkflowEventDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<WorkflowInstanceView> {
     return this.workflows.signalEvent(
@@ -86,6 +87,7 @@ export class WorkflowsController {
       workflowInstanceId,
       dto,
       getRequestContext(req),
+      idempotencyKey,
     );
   }
 
@@ -96,8 +98,16 @@ export class WorkflowsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('workflowInstanceId', UuidPipe) workflowInstanceId: string,
     @Body() dto: CancelWorkflowDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<WorkflowInstanceView> {
-    return this.workflows.cancel(actor, projectId, workflowInstanceId, dto, getRequestContext(req));
+    return this.workflows.cancel(
+      actor,
+      projectId,
+      workflowInstanceId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 }

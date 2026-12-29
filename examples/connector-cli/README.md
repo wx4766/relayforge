@@ -44,6 +44,7 @@ node examples/connector-cli/relayforge-agent.mjs work fail --project <id> --exec
 
 - `patch create` 通过 Artifact 预签名流程上传 `relayforge.engineering.patch` 文件并创建 PatchProposal（幂等键默认随机生成，可用 `--key` 指定重试）。
 - `verification start` 由**非补丁作者**的独立 Agent/人类发起；`verification submit` 读取结构化测试报告 JSON（`schemaVersion: "1.1"`，必须包含与 `--verification` 相同的 `verificationRunId`、`patchHeadSha`、`suite`），上传为 `relayforge.engineering.test-report` Artifact 后完成验证。`PASSED` 要求至少 1 个 passed、0 failed、skipped 比例不超过项目策略（默认 0）。
+- 可信 Runner 可追加 `--attestation <attestation.json>`（statement + base64 Ed25519 `signature`，对键排序的 canonical JSON 签名）；平台按 `VERIFICATION_TRUSTED_RUNNERS` 公钥验签并绑定 run/head/report/repository；`VERIFICATION_REQUIRE_ATTESTATION=true` 时 PASSED/FAILED 必须携带已验证证明。
 - `merge request` 创建绑定精确快照的人类合并授权；人工批准后由人类在控制台或审批中心完成，必要时调用 `merge sync` 发布/撤销 GitHub 状态检查。
 - `work *` 封装执行租约生命周期；`--token` 是 `work start` 返回的 `lease.fencingToken`。
 - 所有命令输出结构化 JSON；失败时非零退出码并把错误信封打印到 stderr。

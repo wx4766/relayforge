@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Security hardening Round 2 — RF-008 closeout, Engineering SDK, SQLite outbox, runner attestation
+
+- **RF-008 收尾**：`Session participant add/remove`、`Session close`、`Workflow signalEvent/cancel` 支持 `Idempotency-Key` 重放（状态校验移入幂等 handler；重放不重复审计）；OpenAPI 13 个写操作补 `x-ack-idempotency: idempotency-key` 与 `IdempotencyKey` 参数
+- **RF-011 Engineering SDK**：新增独立包 `@relayforge/engineering-sdk`（`EngineeringClient`：patch/verification/merge/uploadArtifact + `createTestReport` + `EngineeringApiError`）；与 `@relayforge/ack-sdk` 分包，保持 R3 领域无关
+- **RF-012 SQLite Connector Outbox**：`@relayforge/ack-sdk` 新增 `SqliteOutboundQueue`（`node:sqlite`，WAL/唯一幂等键/FIFO）与 `AckConnector` 的 `outbox`/`outboxPath` 选项；离线消息跨重启保留并以原幂等键重放
+- **RF-013 Trusted Runner Attestation**：`runner-attestation@1.0` 闭合 Schema + 新鲜度校验；`VerificationRun` 新增 `attestation/attestation_issuer/attestation_verified_at`（迁移 `20261229110000_p1_runner_attestation`）；Ed25519 验签（`VERIFICATION_TRUSTED_RUNNERS`）与 `VERIFICATION_REQUIRE_ATTESTATION` 强制策略；合并与 Webhook 授权同样要求已验证证明；新增审计 `verification.attestation_rejected`；视图返回证明摘要；CLI 支持 `--attestation`
+- **Tests**：全量 **54 文件 / 303 条 / 0 skipped**（待最终覆盖率回写）；新增 `engineering-sdk` 6 条、`outbox` 4 条、attestation 领域 2 条 + 集成 1 条、Session/Workflow 幂等 1 条
+
 ### Security hardening Round 1 — architect review P0/P1 (RF-001–RF-011)
 
 - **RF-001 证据不可变**：Artifact 上传只签发一次性 staging key；Finalize 校验后服务端 copy 至正式 key（正式 key 无客户端写 URL），记录 `storage_version_id`；并发 Finalize 行锁、copy 失败补偿/可重试、staging 清理容错；删除与清理同时覆盖正式/staging 对象

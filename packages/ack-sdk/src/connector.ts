@@ -1,5 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AckSdkConfigurationError, normalizeBaseUrl, type AckClientConfig } from './config';
+import {
+  InMemoryOutboundQueue,
+  SqliteOutboundQueue,
+  type AckOutboundQueue,
+  type AckStoredOutbound,
+} from './outbox';
 
 /**
  * Minimal transport contract so the connector runs on any Node.js fetch
@@ -33,6 +39,13 @@ export interface AckConnectorOptions {
   requestTimeoutMs?: number;
   /** Bounded local outbound buffer used while the platform is unreachable (M3-03). */
   maxBufferSize?: number;
+  /**
+   * Durable local outbound queue (RF-012). When set, buffered messages survive
+   * process restarts and are replayed with their original Idempotency-Key.
+   */
+  outbox?: AckOutboundQueue;
+  /** Convenience: open a SQLite-backed outbox at this file path. */
+  outboxPath?: string;
 }
 
 export interface AckConnectorTarget {
@@ -154,13 +167,6 @@ export interface AckPollOptions {
   onEntry?: (entry: AckInboxEntry) => void | Promise<void>;
 }
 
-export interface BufferedOutbound {
-  target: AckConnectorTarget;
-  message: AckOutgoingMessage;
-  idempotencyKey: string;
-  queuedAt: string;
-}
-
 export class AckConnectorHttpError extends Error {
   readonly status: number;
   readonly code: string;
@@ -211,7 +217,7 @@ export class AckConnector {
   private readonly maxBufferSize: number;
   private token: string | null = null;
   private tokenExpiresAt = 0;
-  private readonly outboundBuffer: BufferedOutbound[] = [];
+  private readonly outbox: AckOutboundQueue;
 
   constructor(options: AckConnectorOptions) {
     const config: AckClientConfig = { baseUrl: options.baseUrl };
@@ -228,10 +234,23 @@ export class AckConnector {
     this.fetchImpl = options.fetchImpl ?? (globalFetch as FetchLike);
     this.timeoutMs = options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxBufferSize = options.maxBufferSize ?? DEFAULT_MAX_BUFFER;
+    if (options.outbox && options.outboxPath) {
+      throw new AckSdkConfigurationError('Specify either outbox or outboxPath, not both');
+    }
+    this.outbox =
+      options.outbox ??
+      (options.outboxPath
+        ? new SqliteOutboundQueue(options.outboxPath)
+        : new InMemoryOutboundQueue());
   }
 
   get bufferedCount(): number {
-    return this.outboundBuffer.length;
+    return this.outbox.size();
+  }
+
+  /** Closes the underlying durable outbox, if the store exposes a close hook. */
+  close(): void {
+    this.outbox.close?.();
   }
 
   private async rawRequest(
@@ -526,8 +545,8 @@ export class AckConnector {
     } catch (error) {
       if (!isRetryableNetworkError(error)) throw error;
       this.enqueue({
-        target,
-        message,
+        path,
+        body: this.envelope(message),
         idempotencyKey,
         queuedAt: new Date().toISOString(),
       });
@@ -535,33 +554,33 @@ export class AckConnector {
     }
   }
 
-  private enqueue(item: BufferedOutbound): void {
-    if (this.outboundBuffer.length >= this.maxBufferSize) {
+  private enqueue(item: AckStoredOutbound): void {
+    if (this.outbox.size() >= this.maxBufferSize) {
       throw new AckSdkConfigurationError(
         `Local outbound buffer is full (${this.maxBufferSize} entries)`,
       );
     }
-    this.outboundBuffer.push(item);
+    this.outbox.enqueue(item);
   }
 
   /** Retries buffered outbound messages in FIFO order; stops at the first retryable failure. */
   async flushOutboundBuffer(): Promise<{ flushed: number; remaining: number }> {
     let flushed = 0;
-    while (this.outboundBuffer.length > 0) {
-      const item = this.outboundBuffer[0] as BufferedOutbound;
+    for (let guard = 0; guard < this.maxBufferSize + 1; guard += 1) {
+      const item = this.outbox.peek();
+      if (!item) break;
       try {
-        const path = this.messagePath(item.target);
-        await this.request<AckMessage>('POST', path, {
-          body: this.envelope(item.message),
+        await this.request<AckMessage>('POST', item.path, {
+          body: item.body,
           idempotencyKey: item.idempotencyKey,
         });
-        this.outboundBuffer.shift();
+        this.outbox.remove(item.idempotencyKey);
         flushed += 1;
       } catch (error) {
         if (isRetryableNetworkError(error)) break;
         throw error;
       }
     }
-    return { flushed, remaining: this.outboundBuffer.length };
+    return { flushed, remaining: this.outbox.size() };
   }
 }

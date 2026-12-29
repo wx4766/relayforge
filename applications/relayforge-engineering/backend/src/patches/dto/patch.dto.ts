@@ -104,6 +104,15 @@ export class CompleteVerificationDto {
   @SkipIfUndefined()
   @IsObject()
   environment?: Record<string, unknown>;
+
+  /**
+   * Trusted-runner attestation (RF-013): signed statement binding the run,
+   * patch head SHA, report digest and repository. Validated server-side
+   * (closed schema + freshness + Ed25519 signature against trusted keys).
+   */
+  @SkipIfUndefined()
+  @IsObject()
+  attestation?: Record<string, unknown>;
 }
 
 export class CreateMergeAuthorizationDto {

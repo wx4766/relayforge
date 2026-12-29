@@ -30,6 +30,7 @@ export const ENGINEERING_PATCH_AUDIT_ACTIONS = {
   PATCH_WITHDRAWN: 'relayforge.engineering.patch.withdrawn',
   VERIFICATION_REQUESTED: 'relayforge.engineering.verification.requested',
   VERIFICATION_COMPLETED: 'relayforge.engineering.verification.completed',
+  VERIFICATION_ATTESTATION_REJECTED: 'relayforge.engineering.verification.attestation_rejected',
   MERGE_REQUESTED: 'relayforge.engineering.merge.requested',
   MERGE_INVALIDATED: 'relayforge.engineering.merge.authorization_invalidated',
   MERGE_SYNCED: 'relayforge.engineering.merge.authorization_synced',
@@ -45,6 +46,12 @@ export const TEST_REPORT_SCHEMA_VERSION = '1.1';
 export const TEST_REPORT_MAX_BYTES = 1024 * 1024;
 /** Default verification policy: no skipped tests are tolerated for a PASSED run. */
 export const TEST_REPORT_DEFAULT_MAX_SKIPPED_RATIO = 0;
+
+export const RUNNER_ATTESTATION_SCHEMA = 'relayforge.engineering.runner-attestation';
+export const RUNNER_ATTESTATION_VERSION = '1.0';
+/** Reject attestations older than this (default 24h) or issued in the future beyond clock skew. */
+export const RUNNER_ATTESTATION_DEFAULT_MAX_AGE_SECONDS = 86400;
+export const RUNNER_ATTESTATION_MAX_FUTURE_SKEW_SECONDS = 300;
 
 export const MERGE_AUTHORIZATION_DECISION_TYPE = 'relayforge.engineering.merge-authorization';
 export const MERGE_EXECUTE_ACTION = 'relayforge.engineering.merge.execute';
@@ -412,6 +419,119 @@ export function validateTestReport(
       status: raw.status as 'passed' | 'failed',
       tests: counts as TestReportCounts,
       environment: environment as TestReportEnvironment,
+    },
+  };
+}
+
+export interface RunnerAttestationStatement {
+  schema: typeof RUNNER_ATTESTATION_SCHEMA;
+  version: typeof RUNNER_ATTESTATION_VERSION;
+  issuer: string;
+  repository: string;
+  workflow: string;
+  runId: string;
+  headSha: string;
+  verificationRunId: string;
+  reportSha256: string;
+  issuedAt: string;
+}
+
+export interface RunnerAttestationOptions {
+  now?: Date;
+  maxAgeSeconds?: number;
+}
+
+export type RunnerAttestationValidation =
+  { ok: true; statement: RunnerAttestationStatement } | { ok: false; issues: string[] };
+
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * Closed-schema validation of a trusted-runner attestation statement (RF-013).
+ * Signature verification against configured runner public keys happens in the
+ * backend; this function only enforces shape, binding fields and freshness.
+ */
+export function validateRunnerAttestationStatement(
+  raw: unknown,
+  options: RunnerAttestationOptions = {},
+): RunnerAttestationValidation {
+  const issues: string[] = [];
+  if (!isRecord(raw)) return { ok: false, issues: ['attestation statement must be a JSON object'] };
+  const allowed = [
+    'schema',
+    'version',
+    'issuer',
+    'repository',
+    'workflow',
+    'runId',
+    'headSha',
+    'verificationRunId',
+    'reportSha256',
+    'issuedAt',
+  ];
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key)) issues.push(`attestation.${key} is not allowed`);
+  }
+  if (raw.schema !== RUNNER_ATTESTATION_SCHEMA) {
+    issues.push(`attestation.schema must be "${RUNNER_ATTESTATION_SCHEMA}"`);
+  }
+  if (raw.version !== RUNNER_ATTESTATION_VERSION) {
+    issues.push(`attestation.version must be "${RUNNER_ATTESTATION_VERSION}"`);
+  }
+  const checkText = (field: string, max: number): void => {
+    const value = raw[field];
+    if (typeof value !== 'string' || value.trim().length === 0 || value.length > max) {
+      issues.push(`attestation.${field} must be a non-empty string (<=${max} chars)`);
+    }
+  };
+  checkText('issuer', 100);
+  checkText('workflow', 200);
+  checkText('runId', 200);
+  checkText('repository', 200);
+  if (typeof raw.repository === 'string' && !PATCH_REPOSITORY_PATTERN.test(raw.repository)) {
+    issues.push('attestation.repository must be owner/name');
+  }
+  if (typeof raw.headSha !== 'string' || !PATCH_COMMIT_PATTERN.test(raw.headSha)) {
+    issues.push('attestation.headSha must be a lowercase hex commit SHA');
+  }
+  if (typeof raw.verificationRunId !== 'string' || !UUID_PATTERN.test(raw.verificationRunId)) {
+    issues.push('attestation.verificationRunId must be a UUID');
+  }
+  if (typeof raw.reportSha256 !== 'string' || !SHA256_HEX_PATTERN.test(raw.reportSha256)) {
+    issues.push('attestation.reportSha256 must be a lowercase hex SHA-256 digest');
+  }
+  const now = options.now ?? new Date();
+  if (typeof raw.issuedAt !== 'string') {
+    issues.push('attestation.issuedAt must be an ISO-8601 timestamp');
+  } else {
+    const issuedAt = new Date(raw.issuedAt);
+    if (Number.isNaN(issuedAt.getTime())) {
+      issues.push('attestation.issuedAt must be an ISO-8601 timestamp');
+    } else {
+      const ageSeconds = (now.getTime() - issuedAt.getTime()) / 1000;
+      const maxAgeSeconds = options.maxAgeSeconds ?? RUNNER_ATTESTATION_DEFAULT_MAX_AGE_SECONDS;
+      if (ageSeconds > maxAgeSeconds) {
+        issues.push(`attestation.issuedAt is older than ${maxAgeSeconds} seconds`);
+      }
+      if (ageSeconds < -RUNNER_ATTESTATION_MAX_FUTURE_SKEW_SECONDS) {
+        issues.push('attestation.issuedAt is too far in the future');
+      }
+    }
+  }
+  if (issues.length > 0) return { ok: false, issues };
+  return {
+    ok: true,
+    statement: {
+      schema: RUNNER_ATTESTATION_SCHEMA,
+      version: RUNNER_ATTESTATION_VERSION,
+      issuer: raw.issuer as string,
+      repository: raw.repository as string,
+      workflow: raw.workflow as string,
+      runId: raw.runId as string,
+      headSha: raw.headSha as string,
+      verificationRunId: raw.verificationRunId as string,
+      reportSha256: raw.reportSha256 as string,
+      issuedAt: raw.issuedAt as string,
     },
   };
 }

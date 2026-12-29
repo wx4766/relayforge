@@ -23,7 +23,7 @@
  *   node examples/connector-cli/relayforge-agent.mjs patch create --project <id> --defect <id> --patch-file <file> --repo <owner/name> --pr <n> --branch <target> --base <sha> --head <sha> --summary <text>
  *   node examples/connector-cli/relayforge-agent.mjs patch get --project <id> --patch <id>
  *   node examples/connector-cli/relayforge-agent.mjs verification start --project <id> --patch <id> [--note <text>]
- *   node examples/connector-cli/relayforge-agent.mjs verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text>
+ *   node examples/connector-cli/relayforge-agent.mjs verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text> [--attestation <json file>]
  *   node examples/connector-cli/relayforge-agent.mjs merge request --project <id> --patch <id> [--reason <text>]
  *   node examples/connector-cli/relayforge-agent.mjs merge sync --project <id> --patch <id> --decision <id>
  *   node examples/connector-cli/relayforge-agent.mjs work start --project <id> --work-item <id> [--ttl seconds]
@@ -178,7 +178,7 @@ async function createPatchFromFile(token, flags) {
 
 async function submitVerificationReport(token, flags) {
   const usage =
-    'verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text> [--environment <json>] [--key <idempotency-key>]';
+    'verification submit --project <id> --patch <id> --verification <id> --report <json file> --status PASSED|FAILED|ERROR --summary <text> [--environment <json>] [--attestation <json file>] [--key <idempotency-key>]';
   requireFlags(flags, ['project', 'patch', 'verification', 'report', 'status', 'summary'], usage);
   const status = String(flags.status).toUpperCase();
   if (!['PASSED', 'FAILED', 'ERROR'].includes(status)) {
@@ -217,6 +217,20 @@ async function submitVerificationReport(token, flags) {
       fail('--environment must be valid JSON');
     }
   }
+  let attestation;
+  if (flags.attestation) {
+    let attestationText;
+    try {
+      attestationText = await readFile(String(flags.attestation), 'utf8');
+    } catch {
+      fail(`Cannot read attestation file: ${flags.attestation}`);
+    }
+    try {
+      attestation = JSON.parse(attestationText);
+    } catch {
+      fail('--attestation must contain valid JSON');
+    }
+  }
   return call(
     'POST',
     `projects/${flags.project}/patch-proposals/${flags.patch}/verifications/${flags.verification}/complete`,
@@ -227,6 +241,7 @@ async function submitVerificationReport(token, flags) {
         summary: flags.summary,
         ...(reportArtifactId ? { reportArtifactId } : {}),
         ...(environment ? { environment } : {}),
+        ...(attestation ? { attestation } : {}),
       },
     },
   );

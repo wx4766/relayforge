@@ -4092,7 +4092,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.work_item.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - work_item.updated
@@ -4102,6 +4102,7 @@ paths:
         - work-items
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/WorkItemId'
       requestBody:
         required: true
@@ -4354,7 +4355,7 @@ paths:
       x-ack-actor: agent
       x-ack-permission: ack.execution.manage
       x-ack-scope: project
-      x-ack-idempotency: natural
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - execution.lease_renewed
@@ -4364,6 +4365,7 @@ paths:
         - executions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ExecutionId'
       requestBody:
         required: true
@@ -4414,7 +4416,7 @@ paths:
       x-ack-actor: agent
       x-ack-permission: ack.execution.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - execution.completed
@@ -4424,6 +4426,7 @@ paths:
         - executions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ExecutionId'
       requestBody:
         required: true
@@ -4474,7 +4477,7 @@ paths:
       x-ack-actor: agent
       x-ack-permission: ack.execution.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - execution.failed
@@ -4484,6 +4487,7 @@ paths:
         - executions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ExecutionId'
       requestBody:
         required: true
@@ -4534,7 +4538,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.execution.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - execution.cancelled
@@ -4543,6 +4547,7 @@ paths:
         - executions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ExecutionId'
       responses:
         '200':
@@ -4787,7 +4792,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.session.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - session.participant.added
@@ -4796,6 +4801,7 @@ paths:
         - sessions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/SessionId'
       requestBody:
         required: true
@@ -4846,7 +4852,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.session.manage
       x-ack-scope: project
-      x-ack-idempotency: natural
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - session.participant.removed
@@ -4855,6 +4861,7 @@ paths:
         - sessions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/SessionId'
         - $ref: '#/components/parameters/PrincipalId'
       responses:
@@ -4896,7 +4903,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.session.manage
       x-ack-scope: project
-      x-ack-idempotency: natural
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - session.closed
@@ -4905,6 +4912,7 @@ paths:
         - sessions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/SessionId'
       responses:
         '200':
@@ -5158,7 +5166,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.workflow.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - workflow.event_received
@@ -5168,6 +5176,7 @@ paths:
         - workflows
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/WorkflowInstanceId'
       requestBody:
         required: true
@@ -5218,7 +5227,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.workflow.manage
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - workflow.cancelled
@@ -5228,6 +5237,7 @@ paths:
         - workflows
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/WorkflowInstanceId'
       requestBody:
         required: true
@@ -5461,7 +5471,7 @@ paths:
       x-ack-actor: human
       x-ack-permission: ack.decision.decide
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: false
       x-ack-audit:
         - decision.approved
@@ -5471,6 +5481,7 @@ paths:
         - decisions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/DecisionId'
       requestBody:
         required: true
@@ -5521,7 +5532,7 @@ paths:
       x-ack-actor: human
       x-ack-permission: ack.decision.decide
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: false
       x-ack-audit:
         - decision.rejected
@@ -5531,6 +5542,7 @@ paths:
         - decisions
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/DecisionId'
       requestBody:
         required: true
@@ -5862,7 +5874,7 @@ paths:
       x-ack-actor: any
       x-ack-permission: ack.artifact.read
       x-ack-scope: project
-      x-ack-idempotency: none
+      x-ack-idempotency: idempotency-key
       x-ack-agent-callable: true
       x-ack-audit:
         - artifact.download_url_issued
@@ -5871,6 +5883,7 @@ paths:
         - artifacts
       parameters:
         - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/ArtifactId'
       responses:
         '200':
@@ -6544,6 +6557,7 @@ paths:
       x-ack-agent-callable: true
       x-ack-audit:
         - relayforge.engineering.verification.completed
+        - relayforge.engineering.verification.attestation_rejected
       summary: Record the result of an independent verification run
       tags:
         - patches
@@ -9947,6 +9961,35 @@ components:
           type: object
           nullable: true
           additionalProperties: true
+        attestation:
+          type: object
+          nullable: true
+          additionalProperties: false
+          properties:
+            issuer:
+              type: string
+            workflow:
+              type: string
+            runId:
+              type: string
+            headSha:
+              type: string
+            reportSha256:
+              type: string
+            issuedAt:
+              type: string
+              format: date-time
+            verifiedAt:
+              type: string
+              format: date-time
+          required:
+            - issuer
+            - workflow
+            - runId
+            - headSha
+            - reportSha256
+            - issuedAt
+            - verifiedAt
         startedAt: *id004
         completedAt: *id005
         createdAt: *id004
@@ -9962,6 +10005,7 @@ components:
         - reportSha256
         - summary
         - environment
+        - attestation
         - startedAt
         - completedAt
         - createdAt
@@ -10089,6 +10133,10 @@ components:
         environment:
           type: object
           additionalProperties: true
+        attestation:
+          type: object
+          additionalProperties: true
+          description: Signed trusted-runner attestation binding run id, head SHA, report digest and repository
       required:
         - status
         - summary

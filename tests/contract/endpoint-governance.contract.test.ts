@@ -97,8 +97,13 @@ describe('endpoint governance contract', () => {
       expect(agentCallable, `${key} agent callable for ${actor}`).toBe(actor !== 'human');
       const idempotency = op['x-ack-idempotency'] as string;
       if (method === 'GET') expect(idempotency, `${key} GET idempotency`).toBe('read-only');
-      if (method === 'PUT' || method === 'DELETE') {
-        expect(idempotency, `${key} ${method} idempotency`).toBe('natural');
+      if (method === 'PUT') {
+        expect(idempotency, `${key} PUT idempotency`).toBe('natural');
+      }
+      if (method === 'DELETE') {
+        // DELETE is naturally idempotent; state-changing deletes may additionally
+        // accept Idempotency-Key so replays return the original outcome (RF-008).
+        expect(['natural', 'idempotency-key'], `${key} DELETE idempotency`).toContain(idempotency);
       }
       if (method === 'POST' || method === 'PATCH') {
         expect(['none', 'natural', 'idempotency-key'], `${key} ${method} idempotency`).toContain(

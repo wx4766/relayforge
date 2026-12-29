@@ -1285,6 +1285,10 @@ model VerificationRun {
   status              VerificationStatus @default(PENDING)
   headSha             String?            @map("head_sha")
   reportArtifactId    String?            @map("report_artifact_id") @db.Uuid
+  /// Verified trusted-runner attestation statement bound to this run/report (RF-013).
+  attestation         Json?
+  attestationIssuer   String?            @map("attestation_issuer")
+  attestationVerifiedAt DateTime?        @map("attestation_verified_at")
   summary             String?
   environment         Json?
   startedAt           DateTime           @default(now()) @map("started_at")
