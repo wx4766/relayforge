@@ -23,12 +23,13 @@
 | M6 Engineering Pack — DefectCase（状态机、证据协作、定性、根因分析、领域消息 Schema） | ✅ 已完成并合入 `main` |
 | Phase 2 最小控制台与演示（D-03：工作台 / DefectCase 详情与证据时间线 / 人工审批中心、`pnpm demo:up`、浏览器黄金路径） | ✅ 已完成（`docs/development/console-demo-plan.md`） |
 | P2.5 可用性补丁（组织/成员入口、轮询刷新、结构化审计、描述清空、trace 透传） | ✅ 已完成 |
-| M7 Patch / Verification / Merge Authorization（补丁提案、独立验证与报告校验、快照绑定审批、GitHub required status + Webhook） | 🟡 实施完成；真实 GitHub 仓库 dogfood 待配置分支保护（`docs/development/p25-m7-implementation-record.md`） |
+| M7 Patch / Verification / Merge Authorization（补丁提案、独立验证与报告校验、快照绑定审批、GitHub required status + Webhook） | ✅ 核心闭环 + 真实 GitHub 沙箱 dogfood 通过（`docs/development/p25-m7-implementation-record.md`、`docs/development/dogfood-notes.md`）；生产 S3 与公网 Webhook 验证待 Phase 4 |
 | 安全加固 Round 1（架构师审视 P0/P1：证据不可变、PR 快照绑定、未授权合并分离、报告语义、租约令牌围栏、双权限审批、关键命令幂等、Inbox SQL 游标、分布式限流、工程 CLI） | ✅ P0 全部 + P1 核心（52 文件 / 289 条测试；10 迁移/42 表；`docs/development/security-hardening-implementation-record.md`） |
 | 安全加固 Round 2（RF-008 收尾：Session/Workflow 幂等；RF-011 `@relayforge/engineering-sdk`；RF-012 ACK SQLite Outbox；RF-013 Trusted Runner Attestation） | ✅（54 文件 / 303 条测试；11 迁移/42 表；`docs/development/security-hardening-round2.md`） |
-| M7–M9 | 未开始；见 `docs/development/milestone-tracker.md` |
+| RF-014 OpenTelemetry traces & metrics（Span/指标/API↔Worker↔Agent 关联、Collector 与告警规则） | ✅（57 文件 / 319 条测试；11 迁移/42 表不变；`docs/development/rf-014-opentelemetry.md`） |
+| M8 生产化 / M9 | M8 进行中（剩余 Phase 4：真实 S3/公网 Webhook、备份恢复、部署打包、独立审查）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
-**远端仓库**：<https://github.com/wx4766/relayforge>（private）。CI（`.github/workflows/ci.yml`）已在 GitHub Actions 真实运行：PR #1（run `52231496769`）4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。
+**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#5 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。
 
 ## 架构概览
 
@@ -129,10 +130,13 @@ pnpm check:audit    # 依赖漏洞扫描
 docs/        产品、架构、ADR、规格、开发规范与路线图
 packages/    ACK 通用内核包（core / api / sdk / adapters）
 applications/relayforge-engineering/  RelayForge Engineering Pack（backend / frontend / domain / integrations）
+deploy/      部署与可观测性配置（`observability/otel-collector.yaml`、`prometheus-alerts.yml`）
 tests/       unit / integration / contract / e2e / reliability / eval
 scripts/     门禁脚本（架构检查、密钥扫描、迁移测试）+ 演示与冒烟（demo-up / demo-seed / demo-agent / console-smoke）
 examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 ```
+
+可观测性：默认关闭；设置 `OTEL_ENABLED=true` 后 API/Worker 通过 OTLP/HTTP 推送 traces+metrics（可选 `OTEL_METRICS_PROMETHEUS_PORT` 暴露 `/metrics`），采集与告警配置见 `deploy/observability/`，详见 `docs/development/rf-014-opentelemetry.md`。
 
 ## 文档索引
 
@@ -164,6 +168,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - M6 评审记录：`docs/development/m6-review.md`
 - Phase 2 控制台与演示计划：`docs/development/console-demo-plan.md`
 - Dogfood 记录：`docs/development/dogfood-notes.md`
+- 可观测性（RF-014）：`docs/development/rf-014-opentelemetry.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

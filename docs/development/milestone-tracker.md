@@ -1,8 +1,8 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-29
-> **当前分支**：`feat/security-round2` → `main`
-> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → **M7 真实 GitHub dogfood 通过（`dogfood-notes.md` Round 2）** → **架构师审视整改 Round 1（Phase 0 基线/威胁模型 + Phase 1 全部 P0 + Phase 2 核心 P1；见 `security-hardening-baseline.md` / `security-hardening-implementation-record.md`）** → **安全加固 Round 2（RF-008 收尾 + RF-011 Engineering SDK + RF-012 SQLite Outbox + RF-013 Runner Attestation；见 `security-hardening-round2.md`）** → 下一步 M8 生产化（Phase 4）
+> **当前分支**：`feat/rf-014-otel` → `main`
+> **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → **M7 真实 GitHub dogfood 通过（`dogfood-notes.md` Round 2）** → **架构师审视整改 Round 1（Phase 0 基线/威胁模型 + Phase 1 全部 P0 + Phase 2 核心 P1；见 `security-hardening-baseline.md` / `security-hardening-implementation-record.md`）** → **安全加固 Round 2（RF-008 收尾 + RF-011 Engineering SDK + RF-012 SQLite Outbox + RF-013 Runner Attestation；见 `security-hardening-round2.md`）** → **RF-014 OpenTelemetry traces/metrics（Span/指标/采集告警，见 `rf-014-opentelemetry.md`）** → 下一步 Phase 4 剩余（RF-015/016/017 + 部署打包）
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
 ## 状态图例
@@ -31,11 +31,12 @@
 | **P2.5 可用性补丁** | 组织与成员入口、审批/详情轮询、结构化审计、描述清空、trace_id 透传 | ✅ | 控制台 `#/setup`；`p25-observability` 2 条集成测试；`test:ci` 全量通过 | — |
 | **M7 End-to-End（核心闭环）** | PatchProposal、独立 VerificationRun（结构化测试报告）、Merge Authorization 快照 + GitHub required commit status + Webhook | ✅ 实施 + 真实 GitHub dogfood 通过 | 领域 `patch.ts` + 14 条单测；`patches.integration.test.ts` 6 条；全量 47 文件/263 条/0 skipped，覆盖率 lines 91.84%；迁移 8 条/41 表/50 权限/103 映射；OpenAPI 132 操作；控制台补丁面板；**真实 dogfood**：`wx4766/relayforge-dogfood` PR #1，审批前 merge HTTP 405 / PR blocked，批准后 commit status success → merge `7060ba9b` → 签名 webhook → `MERGED`（见 `dogfood-notes.md` Round 2） | M8 生产化（真实 S3/部署/可观测/安全） |
 | **安全加固 Phase 0–2（架构师审视 Round 1）** | 证据不可变、GitHub PR 快照绑定、未授权合并分离、测试报告语义、租约令牌围栏、双权限审批、关键命令幂等、Inbox SQL 游标、分布式限流、工程 CLI | ✅ P0 全部 + P1 核心 | **52 文件 / 289 条 / 0 skipped**（+26 条）；覆盖率 lines 91.67% / stmts 90.19% / funcs 97.24% / branches 80.68%；迁移 10 条/42 表/50 权限/5 角色/103 映射；`test:migration` 干净库通过；`build`、`format`、`lint`、`typecheck`、`test:arch`、`check:secrets`、`check:authz`、`check:api-docs` 通过；详见 `security-hardening-implementation-record.md` | Phase 3–4：SQLite outbox、Attestation、OTel、真实 S3/公网 Webhook、备份恢复、独立审查 |
-| **安全加固 Round 2（RF-008/011/012/013）** | Session/Workflow 幂等收尾、`@relayforge/engineering-sdk`、ACK SQLite 持久化 Outbox、Trusted Runner Attestation | ✅ | **54 文件 / 303 条 / 0 skipped**；覆盖率 lines 91.77% / stmts 90.35% / funcs 97.36% / branches 80.77%；迁移 11 条/42 表/50 权限/5 角色/103 映射；`docs/development/security-hardening-round2.md` | Phase 4：OTel、真实 S3/公网 Webhook、备份恢复、Docker 部署、独立审查 |
-| **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | 🟡 已推进（Round 1–2 安全/可靠性核心） | 见上行 | 剩余 Phase 4 |
+| **安全加固 Round 2（RF-008/011/012/013）** | Session/Workflow 幂等收尾、`@relayforge/engineering-sdk`、ACK SQLite 持久化 Outbox、Trusted Runner Attestation | ✅ | **54 文件 / 303 条 / 0 skipped**；覆盖率 lines 91.77% / stmts 90.35% / funcs 97.36% / branches 80.77%；迁移 11 条/42 表/50 权限/5 角色/103 映射；`docs/development/security-hardening-round2.md` | Phase 4：真实 S3/公网 Webhook、备份恢复、Docker 部署、独立审查 |
+| **RF-014 OpenTelemetry traces/metrics** | OTel 最小闭环：HTTP/消息/投递/WorkItem/Execution/Artifact/Verification/Decision/GitHub 的 Span 与核心指标；API↔Worker↔Agent 关联；Collector 与告警规则 | ✅ | **57 文件 / 319 条 / 0 skipped**（+3 文件 / +16 条）；覆盖率 lines 92.34% / stmts 90.97% / funcs 97.58% / branches 81.68%；`docs/development/rf-014-opentelemetry.md`；`deploy/observability/*` | Phase 4 剩余：RF-015 真实 S3/公网 Webhook、RF-016 备份恢复/故障注入、RF-017 独立审查、部署打包 |
+| **M8 Hardening** | 安全/可靠性/规模测试、Agent Eval、RLS、OTel | 🟡 已推进（Round 1–2 安全/可靠性核心 + RF-014 可观测性） | 见上行 | 剩余 Phase 4 |
 | **M9 Extraction** | Domain Pack Manifest、Contract Registry、第二领域验证、发布 | ⬜ | — | — |
 
-**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。**云端 CI 实跑（2026-12-28）**：首次 push 触发 run `52229065773` 暴露 2 个 CI 专属问题（Authorization job 缺 Prisma client；并发测试假设时序）并修复；PR #1 CI run `52231496769` 4/4 job 通过（Quality gates、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan）。 **P2.5 + M7 本地门禁（2026-12-28）**：`pnpm test:ci` **47 文件 / 263 条 / 0 skipped**，覆盖率 lines 91.84% / statements 90.16% / functions 96.79% / branches 80.45%；`pnpm test:migration` PASSED（41 表 / 50 权限 / 5 角色 / 103 映射 / 8 迁移，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm check:authz`（132 路由）、`pnpm check:api-docs`（132 操作）通过。 **安全加固 Round 1（2026-12-29）**：`pnpm test:ci` **52 文件 / 289 条 / 0 skipped**，覆盖率 lines 91.67% / statements 90.19% / functions 97.24% / branches 80.68%；`pnpm test:migration` 在全新库 PASSED（10 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`、`pnpm check:api-docs` 全部通过；PR #4 云端 CI run `52339204373` 4/4 通过（Quality gates / Migration test / Authorization & cross-tenant security / Audit）。 **安全加固 Round 2（2026-12-29）**：`pnpm test:ci` **54 文件 / 303 条 / 0 skipped**，覆盖率 lines 91.77% / statements 90.35% / functions 97.36% / branches 80.77%；`pnpm test:migration` 全新库 PASSED（11 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射）；`build`/`format:check`/`lint`/`typecheck`/`test:arch`/`check:secrets`/`check:authz`/`check:api-docs` 通过；PR #5 云端 CI run `52447278577` 4/4 通过。
+**全局门禁基线（2026-12-27 Phase 2 实跑）**：`pnpm check` 通过（无 DB：110 passed / 128 skipped；22 文件通过 / 22 跳过）；全量 `pnpm test:ci` 通过（`44 files / 238 tests passed`，0 skipped；覆盖率 lines 92.62%、statements 91.33%、functions 97.06%、branches 81.52%，阈值与 `scripts/check-test-results.mjs` 均通过）；`pnpm test:migration` PASSED（38 表、43/5/87 种子、7 条迁移记录、幂等重跑）；`pnpm build`、`pnpm check:audit`、`pnpm check:authz`（124 路由）、`pnpm check:api-docs`（124 操作）通过；`pnpm demo:up` + `scripts/console-smoke.mjs` 浏览器黄金路径通过（0 控制台错误，12 张截图）。**云端 CI 实跑（2026-12-28）**：首次 push 触发 run `52229065773` 暴露 2 个 CI 专属问题（Authorization job 缺 Prisma client；并发测试假设时序）并修复；PR #1 CI run `52231496769` 4/4 job 通过（Quality gates、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan）。 **P2.5 + M7 本地门禁（2026-12-28）**：`pnpm test:ci` **47 文件 / 263 条 / 0 skipped**，覆盖率 lines 91.84% / statements 90.16% / functions 96.79% / branches 80.45%；`pnpm test:migration` PASSED（41 表 / 50 权限 / 5 角色 / 103 映射 / 8 迁移，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm check:authz`（132 路由）、`pnpm check:api-docs`（132 操作）通过。 **安全加固 Round 1（2026-12-29）**：`pnpm test:ci` **52 文件 / 289 条 / 0 skipped**，覆盖率 lines 91.67% / statements 90.19% / functions 97.24% / branches 80.68%；`pnpm test:migration` 在全新库 PASSED（10 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射，幂等重跑）；`pnpm build`、`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`、`pnpm check:api-docs` 全部通过；PR #4 云端 CI run `52339204373` 4/4 通过（Quality gates / Migration test / Authorization & cross-tenant security / Audit）。 **安全加固 Round 2（2026-12-29）**：`pnpm test:ci` **54 文件 / 303 条 / 0 skipped**，覆盖率 lines 91.77% / statements 90.35% / functions 97.36% / branches 80.77%；`pnpm test:migration` 全新库 PASSED（11 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射）；`build`/`format:check`/`lint`/`typecheck`/`test:arch`/`check:secrets`/`check:authz`/`check:api-docs` 通过；PR #5 云端 CI run `52447278577` 4/4 通过。 **RF-014（2026-12-29）**：`pnpm test:ci` **57 文件 / 319 条 / 0 skipped**，覆盖率 lines 92.34% / statements 90.97% / functions 97.58% / branches 81.68%；`build`/`format:check`/`lint`/`typecheck`/`test:arch`/`check:secrets`/`check:authz`/`check:api-docs` 通过；无 schema 变更（11 迁移不变）；PR #6 云端 CI run `52554844166` **4/4 通过**。
 
 ## 2. 现在盯这一屏（当前迭代清单）
 
@@ -138,8 +139,8 @@
 
 | 编号 | 事项 | 归属 | 状态 |
 |---|---|---|---|
-| OBS-01 | OTel 语义与关联：`requestId` → `trace_id` 透传（HTTP、Outbox、Delivery、消息、Execution、Decision），结构化日志字段，采样与敏感字段约束（ADR-0013） | M8 前置 | 🟡 `traceId` 上下文、响应头、审计 metadata、Outbox 载荷透传已完成（OBS-01a）；OTel SDK/Span/Metrics 未接（RF-014） |
-| OBS-02 | 指标：在线 Agent、投递成功率、处理速率、重试/死信、WorkItem 完成率、Execution 失败率、Lease 过期、审批延迟、Artifact 失败、越权拒绝（低基数、不含敏感载荷） | M8 | ⬜ |
+| OBS-01 | OTel 语义与关联：`requestId` → `trace_id` 透传（HTTP、Outbox、Delivery、消息、Execution、Decision），结构化日志字段，采样与敏感字段约束（ADR-0013） | M8 前置 | ✅ OBS-01a（traceId 上下文/响应头/审计/Outbox）+ RF-014：OTel SDK、Span 父子链路、W3C traceparent、Worker 异步关联、Agent SDK/CLI 传播、`otelTraceId` 双写审计 |
+| OBS-02 | 指标：在线 Agent、投递成功率、处理速率、重试/死信、WorkItem 完成率、Execution 失败率、Lease 过期、审批延迟、Artifact 失败、越权拒绝（低基数、不含敏感载荷） | M8 | 🟡 RF-014 已覆盖路线图核心集（outbox backlog、delivery success/failure/retry/DLQ、inbox age、lease expiry/stale completion、heartbeat age、artifact finalize、verification、approval latency、GitHub API/限流、unauthorized merge、policy deny）；Agent 在线数、WorkItem 完成率、Execution 失败率尚未单列计数器（可由 span/审计还原） |
 | Q-01 | E2E 套件（`tests/e2e`）：首条为 M6 DefectCase 黄金路径（testing-strategy 原定 M2+，补课） | M6 | ✅ 首条黄金路径落地（`defect-case-flow.e2e.test.ts`）；更多场景随 M7 补充 |
 | Q-02 | 可靠性测试（`tests/reliability`）：Backend/Worker 崩溃、DB 断连、Agent 断线、DLQ 恢复、Artifact 上传中断 | M8 | ⬜ |
 | Q-03 | 公告发布速率限制（M3-04 范围） | M8 前 | ✅ PostgreSQL 共享限流（actor+channel）；同时覆盖登录（账号+IP）与 Agent 认证（凭证+IP），`rate-limit.integration.test.ts` 6 条 |
@@ -195,7 +196,7 @@
 | RF-009 Inbox SQL 游标分页 | ✅ | ACL 全下推 SQL，`nextCursor/hasMore`，deprecated `offset` 兼容 |
 | RF-010 分布式限流 | ✅ | `rate_limit_buckets` 原子计数；登录（账号+IP）、Agent 认证（凭证+IP）、公告（actor+channel）；`TRUST_PROXY` 默认关闭 |
 | RF-011 Engineering CLI | 🟡 | CLI `patch/verification/merge/work` 命令 + 两独立 Agent 子进程真实 HTTP 闭环；独立 `packages/engineering-sdk` 未拆 |
-| RF-012–RF-017 | ⬜ | SQLite outbox、Attestation、OTel、真实 S3/公网 Webhook、备份恢复、独立审查（见实施记录 §5） |
+| RF-012–RF-017 | 🟡 | SQLite outbox（✅ RF-012）、Attestation（✅ RF-013）、OTel（✅ RF-014）；真实 S3/公网 Webhook、备份恢复、独立审查待办（见实施记录 §5 与 §4.9） |
 
 ## 4.8 安全加固 Round 2（2026-12-29）
 
@@ -207,6 +208,20 @@
 | RF-011 Engineering SDK | ✅ | 新包 `packages/engineering-sdk`（`EngineeringClient` + `createTestReport` + `EngineeringApiError`），6 条单测；与 ack-sdk 分包保持 R3 边界；CLI `--attestation` |
 | RF-012 SQLite Connector Outbox | ✅ | `SqliteOutboundQueue`（`node:sqlite`）+ `AckConnector.outbox/outboxPath/close()`；重启后按原 Idempotency-Key 重放；4 条单测 |
 | RF-013 Trusted Runner Attestation | ✅ | `runner-attestation@1.0` 闭合 Schema + 新鲜度；Ed25519 验签（`VERIFICATION_TRUSTED_RUNNERS`）与强制策略（`VERIFICATION_REQUIRE_ATTESTATION`）；迁移 `20261229110000_p1_runner_attestation`；验证/合并/Webhook 一致校验；拒绝审计 `verification.attestation_rejected`；领域 2 条 + 集成 1 条 |
+
+## 4.9 RF-014 OpenTelemetry traces/metrics（Phase 4 · 2026-12-29）
+
+**实施记录**：`docs/development/rf-014-opentelemetry.md`；**采集/告警配置**：`deploy/observability/{otel-collector.yaml,prometheus-alerts.yml}`。
+
+| 工作项 | 状态 | 核心交付与证据 |
+|---|---|---|
+| OTel SDK 最小闭环 | ✅ | `observability/telemetry.ts`（`OTEL_ENABLED` 开关、OTLP/HTTP traces+metrics、可选 Prometheus `/metrics`、优雅 flush/shutdown）；`telemetry-bootstrap.integration.test.ts` 用本地 OTLP 桩 + Prometheus 抓取验证真实 SDK |
+| HTTP 入口与传播 | ✅ | `request-id.middleware.ts`：SERVER span、`traceparent` 解析/回显、32-hex `x-trace-id` 采纳、`http.route` 模板、HTTP 计数/时延；legacy `x-trace-id` 时审计双写 `traceId`+`otelTraceId` |
+| API→Outbox→Worker→Delivery | ✅ | Outbox 载荷 `traceId`+`traceparent`；`message.dispatch`/`delivery.attempt` CONSUMER span 同 trace 关联；Worker 审计带 `traceId`；Outbox/Delivery 计数与重试/死信指标 |
+| 领域与集成 Span | ✅ | `work_item.*`、`execution.*`、`lease.expire`、`artifact.finalize`、`verification.*`、`decision.*`、`merge.authorization.*`、`github.api *`、`github.webhook` |
+| 指标与 Gauge | ✅ | 22 个 OTel 指标（含 outbox backlog、inbox pending/oldest age、agent heartbeat age 三个 DB gauge）；Prometheus 命名与低基数标签规范；告警规则覆盖积压/DLQ/未授权合并/越权尖峰/限流等 |
+| Agent 侧关联 | ✅ | `@relayforge/engineering-sdk`（`traceId`/`lastTraceId`/`EngineeringApiError.traceId`）、`AckConnector`（可选 `traceId`）、参考 CLI（`RELAYFORGE_TRACE_ID`、stderr `{"traceId"}`、失败含 traceId） |
+| 测试与门禁 | ✅ | **57 文件 / 319 条 / 0 skipped**；覆盖率 lines 92.34% / stmts 90.97% / funcs 97.58% / branches 81.68%；`test-db.ts` 清理 `github_webhook_deliveries` 修复测试隔离；静态门禁全通过；无 schema 变更 |
 
 ## 5. 端到端金色路径（所有里程碑的验收主线）
 

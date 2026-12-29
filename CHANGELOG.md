@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Observability — RF-014 OpenTelemetry traces & metrics
+
+- **OTel 最小闭环**：新增 `observability/`（`traceparent` 严格解析、自建 ALS span 链接的 `withSpan`/`startSpan`、指标仪器、NodeSDK 启动/关闭）；`OTEL_ENABLED=true` 时启用 OTLP/HTTP traces+metrics，支持 `OTEL_METRICS_PROMETHEUS_PORT` 额外暴露 Prometheus `/metrics`；`ObservabilityService` 在应用关闭时 flush，Worker 退出同样 flush；默认关闭、API no-op 与旧行为一致
+- **Span 覆盖**：HTTP SERVER span（`traceparent` 接收/`x-trace-id` 兼容/32-hex 采纳/响应头回显/路由模板/状态码）；`message.dispatch` 与 `delivery.attempt`（Outbox 载荷持久化 `traceparent`，Worker 恢复父上下文）；`work_item.create/update`、`execution.start/renew/complete/fail/cancel`、`lease.expire`、`artifact.finalize`、`verification.start/complete`、`decision.create/resolve`、`merge.authorization.create/sync`、`github.api {operation}`、`github.webhook`
+- **关联**：审计 metadata 自动 `traceId`，legacy `x-trace-id` 与 OTel trace 不同时追加 `otelTraceId`；Worker 审计获得 API 的 `traceId`；5xx 异常记入当前 span；`EngineeringClient`/`AckConnector`/参考 CLI 发送 `x-trace-id`+`traceparent`（SDK 暴露 `lastTraceId` 与 `EngineeringApiError.traceId`，CLI stderr 输出 `{"traceId"}`）
+- **指标（22 个 OTel 仪器）**：HTTP 请求/时延、outbox events/backlog、delivery attempts/retries/dead_letters、execution lease_expirations/stale_completions、artifact finalize/耗时、verification runs/耗时、decision resolutions/审批延迟、github requests/rate_limited、merge unauthorized、policy denies；DB gauge：outbox backlog、inbox pending、inbox oldest age、agent heartbeat age；仅低基数标签（无 ID/载荷）
+- **采集与告警**：`deploy/observability/otel-collector.yaml`、`deploy/observability/prometheus-alerts.yml`（积压、卡住、DLQ、未授权合并、inbox 年龄、心跳、Artifact 失败、验证失败、越权拒绝尖峰、GitHub 限流）；`.env.example` 补充 OTEL 变量
+- **测试**：全量 **57 文件 / 319 条 / 0 skipped**（+3 文件 / +16 条）；覆盖率 lines 92.34% / statements 90.97% / functions 97.58% / branches 81.68%；新增 `observability` 单测 7、真实 SDK 启动+OTLP 桩+Prometheus 抓取 1、集成 6，SDK/Connector 各 +1；`test-db.ts` 补充清理 `github_webhook_deliveries` 修复测试隔离；无 schema 变更（11 迁移 / 42 表不变）
+
 ### Security hardening Round 2 — RF-008 closeout, Engineering SDK, SQLite outbox, runner attestation
 
 - **RF-008 收尾**：`Session participant add/remove`、`Session close`、`Workflow signalEvent/cancel` 支持 `Idempotency-Key` 重放（状态校验移入幂等 handler；重放不重复审计）；OpenAPI 13 个写操作补 `x-ack-idempotency: idempotency-key` 与 `IdempotencyKey` 参数

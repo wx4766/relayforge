@@ -136,6 +136,37 @@ describe('AckConnector', () => {
     expect(calls[2]?.headers.authorization).toBe('Bearer access-token-1');
   });
 
+  it('propagates a configured trace id on auth and API calls', async () => {
+    const traceId = 'c'.repeat(32);
+    const { fetchImpl, calls } = scriptedFetch((call) => {
+      if (call.url.endsWith('/agent/auth')) return jsonResponse(200, TOKEN);
+      return jsonResponse(200, { online: true });
+    });
+    const connector = new AckConnector({
+      baseUrl: BASE,
+      credentialId: 'cred-1',
+      secret: 'secret-1',
+      fetchImpl,
+      traceId,
+    });
+    await connector.heartbeat();
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.headers['x-trace-id']).toBe(traceId);
+      expect(call.headers.traceparent).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+    }
+    expect(
+      () =>
+        new AckConnector({
+          baseUrl: BASE,
+          credentialId: 'cred-1',
+          secret: 'secret-1',
+          fetchImpl,
+          traceId: 'not-hex',
+        }),
+    ).toThrow(AckSdkConfigurationError);
+  });
+
   it('re-authenticates once when an access token is rejected with 401', async () => {
     let inboxAttempts = 0;
     const { fetchImpl, calls } = scriptedFetch((call) => {

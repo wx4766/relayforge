@@ -1,0 +1,121 @@
+# Prometheus alert rules for RelayForge (RF-014).
+#
+# Metric names are the Prometheus-normalized forms of the OpenTelemetry
+# instruments declared in
+# applications/relayforge-engineering/backend/src/observability/metrics.ts
+# (dots become underscores; monotonic counters gain the `_total` suffix).
+# Only low-cardinality labels are used: no organization/project/user/agent/
+# artifact/message ids ever appear in metrics (those stay in traces/audit).
+
+groups:
+  - name: relayforge-platform
+    rules:
+      - alert: RelayForgeOutboxBacklogHigh
+        expr: sum by (job) (relayforge_outbox_backlog{status=~"PENDING|RETRY"}) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge outbox backlog is growing
+          description: >-
+            {{ $value }} outbox events are waiting (PENDING/RETRY). Check worker
+            health, database connectivity and claim/lease failures.
+
+      - alert: RelayForgeOutboxProcessingStuck
+        expr: max(relayforge_outbox_backlog{status="PROCESSING"}) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge outbox events stuck in PROCESSING
+          description: >-
+            Outbox events have remained in PROCESSING without completing; lease
+            reclaim or worker crashes may be blocking the dispatcher.
+
+      - alert: RelayForgeDeliveryDeadLetters
+        expr: increase(relayforge_delivery_dead_letters_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: RelayForge deliveries moved to dead-letter
+          description: >-
+            {{ $value }} delivery attempts exhausted retries and were dead-lettered
+            in the last 5 minutes. Inspect outbox/delivery audit events.
+
+      - alert: RelayForgeUnauthorizedMerge
+        expr: increase(relayforge_merge_unauthorized_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: Unauthorized external merge detected
+          description: >-
+            A pull request was merged without a valid, fresh merge authorization
+            (status MERGED_UNAUTHORIZED). Review security audit events immediately.
+
+      - alert: RelayForgeInboxPendingAgeHigh
+        expr: relayforge_inbox_oldest_pending_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge inbox entries are ageing
+          description: >-
+            The oldest pending inbox entry is {{ $value }} seconds old. Agents may
+            be offline or delivery dispatch is lagging.
+
+      - alert: RelayForgeAgentHeartbeatStale
+        expr: relayforge_agent_heartbeat_age_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge agent heartbeats are stale
+          description: >-
+            The oldest ACTIVE agent heartbeat is {{ $value }} seconds old; agents
+            may be disconnected.
+
+      - alert: RelayForgeArtifactFinalizeFailures
+        expr: increase(relayforge_artifact_finalize_total{outcome=~"failed|rejected"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge artifact finalize failures
+          description: >-
+            {{ $value }} artifact finalize attempts were rejected or failed in the
+            last 5 minutes. Check object storage availability and upload integrity.
+
+      - alert: RelayForgeVerificationFailures
+        expr: increase(relayforge_verification_runs_total{status=~"FAILED|ERROR"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: RelayForge verification runs failing
+          description: >-
+            {{ $value }} verification runs finished as FAILED/ERROR in the last
+            10 minutes.
+
+      - alert: RelayForgePolicyDeniesSpike
+        expr: sum(increase(relayforge_policy_denies_total[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge authorization denials spike
+          description: >-
+            {{ $value }} authorization denials in the last 5 minutes. Check the
+            `reason` and `permission` labels for misconfiguration or abuse.
+
+      - alert: RelayForgeGitHubRateLimited
+        expr: increase(relayforge_github_rate_limited_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge hit GitHub API rate limiting
+          description: >-
+            GitHub API calls returned 429 or exhausted the quota in the last
+            5 minutes; merge-status sync may be delayed (fail-closed).

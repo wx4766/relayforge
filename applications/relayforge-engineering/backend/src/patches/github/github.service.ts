@@ -1,7 +1,11 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { ERROR_CODES } from '@relayforge/ack-api';
 import { apiError } from '../../common/api-error';
+import { recordGitHubRateLimited, recordGitHubRequest } from '../../observability/metrics';
+import { withSpan } from '../../observability/tracing';
 import {
   GITHUB_CONFIG,
   isGitHubEnabled,
@@ -92,25 +96,63 @@ export class GitHubService {
     }
   }
 
-  private async request(path: string, init: RequestInit): Promise<Response> {
-    const { token } = this.requireConfigured();
-    let response: Response;
-    try {
-      response = await fetch(`${this.config.apiBaseUrl}${path}`, {
-        ...init,
-        headers: {
-          accept: 'application/vnd.github+json',
-          authorization: `Bearer ${token}`,
-          'x-github-api-version': '2022-11-28',
-          'user-agent': 'relayforge-merge-gate/0.1',
-          ...(init.headers ?? {}),
+  private async request(operation: string, path: string, init: RequestInit): Promise<Response> {
+    const startedAt = performance.now();
+    return withSpan(
+      `github.api ${operation}`,
+      {
+        kind: SpanKind.CLIENT,
+        attributes: {
+          'http.request.method': init.method ?? 'GET',
+          'relayforge.github_operation': operation,
+          'relayforge.github_path': path,
         },
-        signal: AbortSignal.timeout(this.config.timeoutMs),
-      });
-    } catch {
-      statusError('GitHub API request failed');
-    }
-    return response;
+      },
+      async (span) => {
+        const { token } = this.requireConfigured();
+        let response: Response;
+        try {
+          response = await fetch(`${this.config.apiBaseUrl}${path}`, {
+            ...init,
+            headers: {
+              accept: 'application/vnd.github+json',
+              authorization: `Bearer ${token}`,
+              'x-github-api-version': '2022-11-28',
+              'user-agent': 'relayforge-merge-gate/0.1',
+              ...(init.headers ?? {}),
+            },
+            signal: AbortSignal.timeout(this.config.timeoutMs),
+          });
+        } catch {
+          recordGitHubRequest(operation, 'error', 'network');
+          span.setAttribute('relayforge.outcome', 'error');
+          span.setStatus({ code: SpanStatusCode.ERROR, message: 'GitHub API request failed' });
+          return statusError('GitHub API request failed');
+        }
+        const statusClass = `${Math.floor(response.status / 100)}xx`;
+        const outcome = response.ok ? 'success' : 'error';
+        const rateLimited =
+          response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0';
+        span.setAttribute('http.response.status_code', response.status);
+        span.setAttribute('relayforge.outcome', outcome);
+        span.setAttribute(
+          'relayforge.github_duration_seconds',
+          (performance.now() - startedAt) / 1000,
+        );
+        if (rateLimited) {
+          span.setAttribute('relayforge.github_rate_limited', true);
+          recordGitHubRateLimited(operation);
+        }
+        recordGitHubRequest(operation, outcome, statusClass);
+        if (!response.ok) {
+          span.setStatus({
+            code: SpanStatusCode.ERROR,
+            message: `GitHub API responded with HTTP ${response.status}`,
+          });
+        }
+        return response;
+      },
+    );
   }
 
   async getPullRequest(repository: string, number: number): Promise<GitHubPullRequest | null> {
@@ -118,7 +160,13 @@ export class GitHubService {
     if (!Number.isInteger(number) || number < 1) {
       throw apiError(HttpStatus.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid PR number');
     }
-    const response = await this.request(`/repos/${repository}/pulls/${number}`, { method: 'GET' });
+    const response = await this.request(
+      'pull_request.get',
+      `/repos/${repository}/pulls/${number}`,
+      {
+        method: 'GET',
+      },
+    );
     if (response.status === 404) return null;
     if (!response.ok) statusError(`GitHub pull request lookup failed (HTTP ${response.status})`);
     const body = (await response.json()) as {
@@ -168,16 +216,20 @@ export class GitHubService {
     this.assertTarget(repository, sha);
     const description = input.description.trim().slice(0, 140) || input.state;
     const targetUrl = null;
-    const response = await this.request(`/repos/${repository}/statuses/${sha}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        state: input.state,
-        context: this.config.statusContext,
-        description,
-        ...(this.config.consoleBaseUrl ? { target_url: this.config.consoleBaseUrl } : {}),
-      }),
-    });
+    const response = await this.request(
+      'commit_status.create',
+      `/repos/${repository}/statuses/${sha}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          state: input.state,
+          context: this.config.statusContext,
+          description,
+          ...(this.config.consoleBaseUrl ? { target_url: this.config.consoleBaseUrl } : {}),
+        }),
+      },
+    );
     if (!response.ok) statusError(`GitHub commit status update failed (HTTP ${response.status})`);
     return { state: input.state, context: this.config.statusContext, targetUrl };
   }

@@ -1,0 +1,55 @@
+# Minimal OpenTelemetry Collector pipeline for RelayForge (RF-014).
+#
+# API and worker processes export OTLP/HTTP traces + metrics here when
+# OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT points at this collector
+# (default: http://localhost:4318). Prometheus scrapes the collector's
+# Prometheus exporter on :8889/metrics; alert rules live in
+# prometheus-alerts.yml.
+#
+# Start with:
+#   TRACE_BACKEND_ENDPOINT=https://tempo.example/api/otlp \
+#   TRACE_BACKEND_AUTH_HEADER="Bearer <token>" \
+#   otelcol-contrib --config deploy/observability/otel-collector.yaml
+#
+# For a local-only check without a trace backend, replace the traces exporter
+# with `debug` and drop `otlphttp/traces`.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+exporters:
+  # Prometheus scrape endpoint for metrics: http://<collector>:8889/metrics
+  prometheus:
+    endpoint: 0.0.0.0:8889
+  # Any OTLP/HTTP-compatible trace backend (Tempo, Jaeger, vendor endpoint).
+  otlphttp/traces:
+    endpoint: ${env:TRACE_BACKEND_ENDPOINT}
+    headers:
+      authorization: ${env:TRACE_BACKEND_AUTH_HEADER}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/traces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888

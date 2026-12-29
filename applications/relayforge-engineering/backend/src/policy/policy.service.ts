@@ -33,6 +33,7 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { apiError } from '../common/api-error';
 import { PrismaService } from '../prisma/prisma.service';
+import { recordPolicyDeny } from '../observability/metrics';
 import { evaluateAcl } from './acl';
 
 export interface OrganizationScope {
@@ -116,6 +117,7 @@ export class PolicyService {
 
   /** Records an authorization denial and throws the corresponding HTTP error. */
   async deny(actor: AuthenticatedPrincipal, input: DenyInput): Promise<never> {
+    recordPolicyDeny(input.permission, input.reason);
     await this.audit.record({
       organizationId: input.organizationId ?? null,
       projectId: input.projectId ?? null,
@@ -143,6 +145,7 @@ export class PolicyService {
 
   /** Records an out-of-scope resource reference without throwing. */
   async recordOutOfScope(actor: AuthenticatedPrincipal, input: OutOfScopeInput): Promise<void> {
+    recordPolicyDeny(input.permission, 'RESOURCE_OUT_OF_SCOPE');
     await this.audit.record({
       organizationId: input.organizationId ?? null,
       projectId: input.projectId ?? null,

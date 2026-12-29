@@ -8,6 +8,8 @@ allowBuilds:
   '@swc/core': true
   esbuild: true
   prisma: true
+  # postinstall only prints a support banner; not needed and intentionally skipped.
+  protobufjs: false
 
 overrides:
   effect: '3.22.1'

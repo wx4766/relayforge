@@ -25,6 +25,8 @@ export interface EngineeringClientOptions {
   getAccessToken?: () => string | Promise<string>;
   fetchImpl?: EngineeringFetch;
   requestTimeoutMs?: number;
+  /** Optional fixed 32-hex trace id; every request is linked into this trace (RF-014). */
+  traceId?: string;
 }
 
 export interface EngineeringArtifact {
