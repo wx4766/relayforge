@@ -142,7 +142,7 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 | 真实 SDK 烟测 | `telemetry-bootstrap.integration.test.ts` | 本地 OTLP/HTTP 桩收到 `/v1/traces` 与 `/v1/metrics` 且 body 非空；Prometheus 抓取返回 `relayforge_selftest_events_total{kind="unit"} 2` 与 `service_name="relayforge-telemetry-selftest"`；`shutdownTelemetry()` 完成 flush 且状态归零 |
 | 静态门禁 | `pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm build`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`、`pnpm check:api-docs` | 全部通过（架构扫描 186 文件 / 7 规则；密钥扫描 367 文件；132 路由 = 5 公开 + 127 受保护；132 操作，OpenAPI 无破坏性变更） |
 | 迁移基线 | 无 schema/迁移变更 | 11 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射（不变）；CI 的 Migration job 覆盖干净库迁移 |
-| 云端 CI | GitHub Actions（PR #6） | 待推送后回写（本地全部门禁已通过） |
+| 云端 CI | GitHub Actions（PR #6，run `52554844166`） | **4/4 通过**：Quality gates（format/lint/typecheck/arch/secrets/authz/api-docs/build/全量测试+覆盖率+防跳过）、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan；质量门槛 job 内全量测试同样 57 文件 / 319 条 / 0 skipped |
 
 ---
 
