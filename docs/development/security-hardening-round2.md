@@ -64,7 +64,7 @@
 | 全量测试 + 覆盖率 + 防跳过 | `pnpm test:ci`（嵌入式 PostgreSQL 16，11 条迁移） | **54 文件 / 303 条 / 0 skipped**；覆盖率 lines 91.77% / stmts 90.35% / funcs 97.36% / branches 80.77% |
 | 迁移测试（全新库 + 幂等重跑） | `TEST_DATABASE_URL=<fresh db> pnpm test:migration` | PASSED（11 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射） |
 | 静态门禁 | `format:check`、`lint`、`typecheck`、`build`、`test:arch`、`check:secrets`、`check:authz`、`check:api-docs` | 见交付汇报 |
-| 云端 CI | GitHub Actions（PR） | 见 PR checks |
+| 云端 CI | GitHub Actions（PR #5） | run `52447278577` **4/4 通过**：Quality gates / Migration test / Authorization & cross-tenant security / Dependency vulnerability scan |
 
 ---
 
