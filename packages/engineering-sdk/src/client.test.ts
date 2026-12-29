@@ -223,14 +223,94 @@ describe('EngineeringClient requests', () => {
       contentType: 'text/x-diff',
       sizeBytes: 4,
     });
-    // Presigned PUT carries only the ticket headers, never the bearer token.
+    // Presigned PUT carries only the ticket headers, never the bearer token or trace context.
     expect(calls[1]?.url).toBe('https://storage.test/bucket/staging-key?sig=1');
     expect(calls[1]?.headers.authorization).toBeUndefined();
+    expect(calls[1]?.headers['x-trace-id']).toBeUndefined();
+    expect(calls[1]?.headers.traceparent).toBeUndefined();
+    expect(calls[0]?.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
+    expect(calls[0]?.headers.traceparent).toMatch(
+      new RegExp(`^00-${calls[0]?.headers['x-trace-id']}-[0-9a-f]{16}-01$`),
+    );
     expect(calls[1]?.headers['Content-Type']).toBe('text/x-diff');
     expect(calls[1]?.body).toBe(bytes);
     expect(calls[2]?.url).toBe(
       'https://relayforge.test/api/v1/projects/p1/artifacts/art-1/finalize',
     );
+  });
+
+  it('propagates trace context and surfaces echoed trace ids on results and errors', async () => {
+    const fixedTrace = 'a'.repeat(32);
+    const okCalls: Call[] = [];
+    const okFetch: EngineeringFetch = async (url, init) => {
+      const call: Call = { method: init.method, url, headers: { ...init.headers } };
+      okCalls.push(call);
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => {
+            const lower = name.toLowerCase();
+            if (lower === 'x-request-id') return 'req-ok';
+            if (lower === 'x-trace-id') return call.headers['x-trace-id'] ?? null;
+            return null;
+          },
+        },
+        json: async () => [],
+        text: async () => '[]',
+      };
+    };
+    const client = new EngineeringClient({
+      baseUrl: 'https://relayforge.test/api/v1',
+      accessToken: 't',
+      fetchImpl: okFetch,
+      traceId: fixedTrace,
+    });
+    await expect(client.listPatchProposals('p1')).resolves.toEqual([]);
+    expect(okCalls[0]?.headers['x-trace-id']).toBe(fixedTrace);
+    expect(okCalls[0]?.headers.traceparent).toMatch(
+      new RegExp(`^00-${fixedTrace}-[0-9a-f]{16}-01$`),
+    );
+    expect(client.lastTraceId).toBe(fixedTrace);
+
+    const errorFetch: EngineeringFetch = async () => ({
+      ok: false,
+      status: 409,
+      headers: { get: (name) => (name.toLowerCase() === 'x-trace-id' ? 'b'.repeat(32) : null) },
+      json: async () => ({ error: { code: 'CONFLICT', message: 'Stale' } }),
+      text: async () => JSON.stringify({ error: { code: 'CONFLICT', message: 'Stale' } }),
+    });
+    const failing = new EngineeringClient({
+      baseUrl: 'https://relayforge.test/api/v1',
+      accessToken: 't',
+      fetchImpl: errorFetch,
+    });
+    await expect(failing.getPatchProposal('p1', 'patch-1')).rejects.toMatchObject({
+      status: 409,
+      traceId: 'b'.repeat(32),
+    });
+
+    const network = new EngineeringClient({
+      baseUrl: 'https://relayforge.test/api/v1',
+      accessToken: 't',
+      fetchImpl: async () => {
+        throw new Error('ECONNRESET');
+      },
+    });
+    await expect(network.listPatchProposals('p1')).rejects.toMatchObject({
+      status: 0,
+      traceId: network.lastTraceId,
+    });
+    expect(network.lastTraceId).toMatch(/^[0-9a-f]{32}$/);
+
+    expect(
+      () =>
+        new EngineeringClient({
+          baseUrl: 'https://relayforge.test/api/v1',
+          accessToken: 't',
+          traceId: 'not-hex',
+        }),
+    ).toThrow('traceId must be 32 lowercase hex characters');
   });
 
   it('maps API error envelopes to EngineeringApiError and network failures to status 0', async () => {

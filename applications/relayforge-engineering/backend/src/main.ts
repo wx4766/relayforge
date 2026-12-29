@@ -6,11 +6,16 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { loadLocalEnv } from './env';
+import { startTelemetry } from './observability/telemetry';
 
 async function bootstrap(): Promise<void> {
   loadLocalEnv();
+  const telemetry = startTelemetry({ defaultServiceName: 'relayforge-engineering-backend' });
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   configureApp(app);
+  if (telemetry) {
+    console.log('OpenTelemetry traces/metrics export enabled (OTEL_ENABLED=true)');
+  }
   // Optional single-origin hosting of the built console (Phase 2, D-03). The
   // console uses hash routing, so no SPA rewrite middleware is required.
   const frontendDist = process.env.FRONTEND_DIST_DIR;

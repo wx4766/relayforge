@@ -12,6 +12,7 @@ import { DeliveryModule } from './delivery/delivery.module';
 import { DefectsModule } from './defects/defects.module';
 import { HealthModule } from './health/health.module';
 import { MessagingModule } from './messaging/messaging.module';
+import { ObservabilityModule } from './observability/observability.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PatchesModule } from './patches/patches.module';
 import { PolicyModule } from './policy/policy.module';
@@ -24,6 +25,7 @@ import { WorkModule } from './work/work.module';
 @Module({
   imports: [
     PrismaModule,
+    ObservabilityModule,
     DecisionPolicyModule,
     RateLimitModule,
     AuditModule,

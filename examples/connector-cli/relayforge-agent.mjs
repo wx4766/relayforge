@@ -31,8 +31,13 @@
  *   node examples/connector-cli/relayforge-agent.mjs work complete --project <id> --execution <id> --token <n> [--result json]
  *   node examples/connector-cli/relayforge-agent.mjs work fail --project <id> --execution <id> --token <n> --error <text>
  *   node examples/connector-cli/relayforge-agent.mjs serve [--interval <ms>] [--once]
+ *
+ * Trace correlation (RF-014): set RELAYFORGE_TRACE_ID to a 32-hex trace id to
+ * link several invocations into one trace; otherwise a fresh trace id is
+ * generated per run. Every API call sends `x-trace-id` + W3C `traceparent`, and
+ * the chosen trace id is printed as a JSON line on stderr.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 
@@ -42,6 +47,11 @@ const baseUrl = (process.env.RELAYFORGE_BASE_URL ?? 'http://localhost:3000/api/v
 );
 const credentialId = process.env.RELAYFORGE_CREDENTIAL_ID;
 const secret = process.env.RELAYFORGE_AGENT_SECRET;
+const configuredTraceId = process.env.RELAYFORGE_TRACE_ID;
+const traceId =
+  configuredTraceId && /^[0-9a-f]{32}$/.test(configuredTraceId)
+    ? configuredTraceId
+    : randomBytes(16).toString('hex');
 
 const EVIDENCE_REQUEST_SCHEMA = 'relayforge.engineering.defect.evidence.request';
 const EVIDENCE_SUBMITTED_SCHEMA = 'relayforge.engineering.defect.evidence.submitted';
@@ -69,9 +79,14 @@ if (!credentialId || !secret) {
     'Missing RELAYFORGE_CREDENTIAL_ID or RELAYFORGE_AGENT_SECRET. See examples/connector-cli/README.md.',
   );
 }
+console.error(JSON.stringify({ traceId }));
 
 async function call(method, path, { body, token, idempotencyKey, soft } = {}) {
-  const headers = { accept: 'application/json' };
+  const headers = {
+    accept: 'application/json',
+    'x-trace-id': traceId,
+    traceparent: `00-${traceId}-${randomBytes(8).toString('hex')}-01`,
+  };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
   if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
@@ -88,7 +103,8 @@ async function call(method, path, { body, token, idempotencyKey, soft } = {}) {
     payload = text;
   }
   if (!response.ok) {
-    const message = `${method} ${path} failed with HTTP ${response.status}: ${
+    const responseTraceId = response.headers.get('x-trace-id') ?? traceId;
+    const message = `${method} ${path} failed with HTTP ${response.status} (traceId=${responseTraceId}): ${
       typeof payload === 'string' ? payload : JSON.stringify(payload)
     }`;
     if (soft) throw new Error(message);

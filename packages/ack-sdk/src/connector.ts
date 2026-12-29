@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AckSdkConfigurationError, normalizeBaseUrl, type AckClientConfig } from './config';
 import {
   InMemoryOutboundQueue,
@@ -46,6 +46,11 @@ export interface AckConnectorOptions {
   outbox?: AckOutboundQueue;
   /** Convenience: open a SQLite-backed outbox at this file path. */
   outboxPath?: string;
+  /**
+   * Optional fixed 32-hex trace id. When set, every connector API call carries
+   * `x-trace-id` and a W3C `traceparent` sharing this trace (RF-014).
+   */
+  traceId?: string;
 }
 
 export interface AckConnectorTarget {
@@ -218,6 +223,7 @@ export class AckConnector {
   private token: string | null = null;
   private tokenExpiresAt = 0;
   private readonly outbox: AckOutboundQueue;
+  private readonly traceId?: string;
 
   constructor(options: AckConnectorOptions) {
     const config: AckClientConfig = { baseUrl: options.baseUrl };
@@ -225,6 +231,10 @@ export class AckConnector {
     if (!options.credentialId || !options.secret) {
       throw new AckSdkConfigurationError('credentialId and secret are required');
     }
+    if (options.traceId !== undefined && !/^[0-9a-f]{32}$/.test(options.traceId)) {
+      throw new AckSdkConfigurationError('traceId must be 32 lowercase hex characters');
+    }
+    this.traceId = options.traceId;
     this.credentialId = options.credentialId;
     this.secret = options.secret;
     const globalFetch = (globalThis as { fetch?: FetchLike }).fetch;
@@ -264,6 +274,10 @@ export class AckConnector {
     } = {},
   ): Promise<FetchResponseLike> {
     const headers: Record<string, string> = { accept: 'application/json' };
+    if (this.traceId) {
+      headers['x-trace-id'] = this.traceId;
+      headers.traceparent = `00-${this.traceId}-${randomBytes(8).toString('hex')}-01`;
+    }
     if (options.body !== undefined) headers['content-type'] = 'application/json';
     if (options.token) headers.authorization = `Bearer ${options.token}`;
     if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;

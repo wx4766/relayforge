@@ -7,6 +7,7 @@ import { DeliveryService } from './delivery/delivery.service';
 import { DecisionsService } from './work/decisions.service';
 import { ExecutionsService } from './work/executions.service';
 import { RateLimitService } from './common/rate-limit.service';
+import { shutdownTelemetry, startTelemetry } from './observability/telemetry';
 
 /**
  * Outbox Dispatcher / delivery worker (M3-01 / M3-02 / M3-04, ADR-0004/0005).
@@ -16,6 +17,7 @@ import { RateLimitService } from './common/rate-limit.service';
 async function bootstrap(): Promise<void> {
   loadLocalEnv();
   const logger = new Logger('Worker');
+  startTelemetry({ defaultServiceName: 'relayforge-engineering-worker' });
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn', 'log'],
   });
@@ -59,6 +61,7 @@ async function bootstrap(): Promise<void> {
     }
   } finally {
     await app.close();
+    await shutdownTelemetry();
     logger.log('Delivery worker stopped');
   }
 }

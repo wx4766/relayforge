@@ -15,6 +15,8 @@ import { IdempotencyService } from '../common/idempotency.service';
 import { DecisionPolicyRegistry } from '../common/decision-policy';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toDecision } from '../common/serializers';
+import { recordDecisionResolution } from '../observability/metrics';
+import { withSpan } from '../observability/tracing';
 import { PolicyService } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
@@ -93,52 +95,69 @@ export class DecisionsService {
     const expiresAt = dto.expiresInSeconds
       ? new Date(now.getTime() + dto.expiresInSeconds * 1000)
       : null;
-    return this.idempotency.execute<DecisionView>({
-      actor,
-      scope: 'POST /projects/:projectId/decisions',
-      key: this.idempotency.normalizeKey(rawKey),
-      requestHash: this.idempotency.hashRequest({ projectId, dto }),
-      responseStatus: 201,
-      handler: async (tx) => {
-        const created = await tx.decision.create({
-          data: {
-            projectId,
-            workItemId: dto.workItemId ?? null,
-            decisionType,
-            title: dto.title ?? null,
-            resourceType,
-            resourceId,
-            action,
-            requestedByPrincipalId: actor.principalId,
-            reason: dto.reason ?? null,
-            ...(dto.payload ? { payload: dto.payload as Prisma.InputJsonValue } : {}),
-            expiresAt,
-          },
-        });
-        await this.audit.record({
-          client: tx,
-          organizationId: scope.organization.id,
-          projectId,
-          actorPrincipalId: actor.principalId,
-          actorKind: actor.kind,
-          action: AUDIT_ACTIONS.DECISION_REQUESTED,
-          resourceType: 'decision',
-          resourceId: created.id,
-          outcome: 'SUCCESS',
-          requestId: ctx.requestId,
-          metadata: {
-            decisionType,
-            resourceType,
-            resourceId,
-            action,
-            workItemId: dto.workItemId ?? null,
-            expiresAt: expiresAt?.toISOString() ?? null,
-          },
-        });
-        const view = toDecision(created);
-        return { result: view, response: view };
+    return withSpan(
+      'decision.create',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.decision_type': decisionType,
+          'relayforge.resource_type': resourceType,
+          'relayforge.resource_id': resourceId,
+          ...(dto.workItemId ? { 'relayforge.work_item_id': dto.workItemId } : {}),
+        },
       },
-    });
+      async (span) => {
+        const view = await this.idempotency.execute<DecisionView>({
+          actor,
+          scope: 'POST /projects/:projectId/decisions',
+          key: this.idempotency.normalizeKey(rawKey),
+          requestHash: this.idempotency.hashRequest({ projectId, dto }),
+          responseStatus: 201,
+          handler: async (tx) => {
+            const created = await tx.decision.create({
+              data: {
+                projectId,
+                workItemId: dto.workItemId ?? null,
+                decisionType,
+                title: dto.title ?? null,
+                resourceType,
+                resourceId,
+                action,
+                requestedByPrincipalId: actor.principalId,
+                reason: dto.reason ?? null,
+                ...(dto.payload ? { payload: dto.payload as Prisma.InputJsonValue } : {}),
+                expiresAt,
+              },
+            });
+            await this.audit.record({
+              client: tx,
+              organizationId: scope.organization.id,
+              projectId,
+              actorPrincipalId: actor.principalId,
+              actorKind: actor.kind,
+              action: AUDIT_ACTIONS.DECISION_REQUESTED,
+              resourceType: 'decision',
+              resourceId: created.id,
+              outcome: 'SUCCESS',
+              requestId: ctx.requestId,
+              metadata: {
+                decisionType,
+                resourceType,
+                resourceId,
+                action,
+                workItemId: dto.workItemId ?? null,
+                expiresAt: expiresAt?.toISOString() ?? null,
+              },
+            });
+            const view = toDecision(created);
+            return { result: view, response: view };
+          },
+        });
+        span.setAttribute('relayforge.decision_id', view.id);
+        span.setAttribute('relayforge.outcome', view.status);
+        return view;
+      },
+    );
   }
 
   async list(
@@ -204,128 +223,148 @@ export class DecisionsService {
       PERMISSIONS.DECISION_DECIDE,
       ctx,
     );
-    return this.idempotency.execute<DecisionView>({
-      actor,
-      scope: `POST /projects/:projectId/decisions/:decisionId/${outcome === 'APPROVED' ? 'approve' : 'reject'}`,
-      key: this.idempotency.normalizeKey(rawKey),
-      requestHash: this.idempotency.hashRequest({ projectId, decisionId, outcome, dto }),
-      responseStatus: 200,
-      handler: async (tx) => {
-        if (decision.status !== 'PENDING') {
-          throw apiError(
-            HttpStatus.CONFLICT,
-            ERROR_CODES.CONFLICT,
-            'Decision has already been resolved',
-          );
-        }
-        if (decision.expiresAt && decision.expiresAt.getTime() <= Date.now()) {
-          await this.expireDecisionById(decision.id);
-          throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Decision has expired');
-        }
-        if (decision.requestedByPrincipalId === actor.principalId) {
-          return await this.policy.deny(actor, {
-            permission: PERMISSIONS.DECISION_DECIDE,
-            reason: 'SELF_APPROVAL_FORBIDDEN',
-            organizationId: scope.organization.id,
-            projectId,
-            resourceType: 'decision',
-            resourceId: decision.id,
-            requestId: ctx.requestId,
-          });
-        }
-        // Domain-owned resolution policy (e.g. merge authorizations additionally
-        // require the domain approve permission, exclude the patch author and
-        // require the approved snapshot to still match the current resources).
-        const policy = this.decisionPolicies.find(decision.decisionType);
-        if (policy) {
-          await policy.assertAllowed({ actor, scope, decision, ctx });
-        }
-        const now = new Date();
-        const changed = await tx.decision.updateMany({
-          where: { id: decision.id, status: 'PENDING' },
-          data: {
-            status: outcome,
-            resolutionNote: dto.note ?? null,
-            resolvedByPrincipalId: actor.principalId,
-            resolvedAt: now,
-          },
-        });
-        if (changed.count !== 1) {
-          throw apiError(
-            HttpStatus.CONFLICT,
-            ERROR_CODES.CONFLICT,
-            'Decision was resolved concurrently',
-          );
-        }
-        let workflowTransitioned = false;
-        if (decision.workflowInstanceId) {
-          const workflow = await tx.workflowInstance.findUnique({
-            where: { id: decision.workflowInstanceId },
-          });
-          if (
-            workflow &&
-            workflow.status === 'WAITING_DECISION' &&
-            workflow.waitingDecisionId === decision.id
-          ) {
-            const targetStatus = outcome === 'APPROVED' ? 'COMPLETED' : 'FAILED';
-            const transitioned = await tx.workflowInstance.updateMany({
-              where: {
-                id: workflow.id,
-                status: 'WAITING_DECISION',
-                waitingDecisionId: decision.id,
-              },
-              data: { status: targetStatus, completedAt: now, version: { increment: 1 } },
-            });
-            if (transitioned.count === 1) {
-              workflowTransitioned = true;
-              await this.audit.record({
-                client: tx,
+    return withSpan(
+      'decision.resolve',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.decision_id': decisionId,
+          'relayforge.decision_type': decision.decisionType,
+          'relayforge.decision_outcome': outcome,
+          'relayforge.resource_type': decision.resourceType,
+          'relayforge.resource_id': decision.resourceId,
+        },
+      },
+      async (span) => {
+        const view = await this.idempotency.execute<DecisionView>({
+          actor,
+          scope: `POST /projects/:projectId/decisions/:decisionId/${outcome === 'APPROVED' ? 'approve' : 'reject'}`,
+          key: this.idempotency.normalizeKey(rawKey),
+          requestHash: this.idempotency.hashRequest({ projectId, decisionId, outcome, dto }),
+          responseStatus: 200,
+          handler: async (tx) => {
+            if (decision.status !== 'PENDING') {
+              throw apiError(
+                HttpStatus.CONFLICT,
+                ERROR_CODES.CONFLICT,
+                'Decision has already been resolved',
+              );
+            }
+            if (decision.expiresAt && decision.expiresAt.getTime() <= Date.now()) {
+              await this.expireDecisionById(decision.id);
+              throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Decision has expired');
+            }
+            if (decision.requestedByPrincipalId === actor.principalId) {
+              return await this.policy.deny(actor, {
+                permission: PERMISSIONS.DECISION_DECIDE,
+                reason: 'SELF_APPROVAL_FORBIDDEN',
                 organizationId: scope.organization.id,
                 projectId,
-                actorPrincipalId: actor.principalId,
-                actorKind: actor.kind,
-                action:
-                  targetStatus === 'COMPLETED'
-                    ? AUDIT_ACTIONS.WORKFLOW_COMPLETED
-                    : AUDIT_ACTIONS.WORKFLOW_FAILED,
-                resourceType: 'workflow_instance',
-                resourceId: workflow.id,
-                outcome: 'SUCCESS',
+                resourceType: 'decision',
+                resourceId: decision.id,
                 requestId: ctx.requestId,
-                metadata: { decisionId: decision.id, decisionOutcome: outcome },
               });
             }
-          }
-        }
-        await this.audit.record({
-          client: tx,
-          organizationId: scope.organization.id,
-          projectId,
-          actorPrincipalId: actor.principalId,
-          actorKind: actor.kind,
-          action:
-            outcome === 'APPROVED'
-              ? AUDIT_ACTIONS.DECISION_APPROVED
-              : AUDIT_ACTIONS.DECISION_REJECTED,
-          resourceType: 'decision',
-          resourceId: decision.id,
-          outcome: 'SUCCESS',
-          requestId: ctx.requestId,
-          metadata: {
-            decisionType: decision.decisionType,
-            resourceType: decision.resourceType,
-            resourceId: decision.resourceId,
-            action: decision.action,
-            workflowInstanceId: decision.workflowInstanceId,
-            workflowTransitioned,
+            // Domain-owned resolution policy (e.g. merge authorizations additionally
+            // require the domain approve permission, exclude the patch author and
+            // require the approved snapshot to still match the current resources).
+            const policy = this.decisionPolicies.find(decision.decisionType);
+            if (policy) {
+              await policy.assertAllowed({ actor, scope, decision, ctx });
+            }
+            const now = new Date();
+            const changed = await tx.decision.updateMany({
+              where: { id: decision.id, status: 'PENDING' },
+              data: {
+                status: outcome,
+                resolutionNote: dto.note ?? null,
+                resolvedByPrincipalId: actor.principalId,
+                resolvedAt: now,
+              },
+            });
+            if (changed.count !== 1) {
+              throw apiError(
+                HttpStatus.CONFLICT,
+                ERROR_CODES.CONFLICT,
+                'Decision was resolved concurrently',
+              );
+            }
+            let workflowTransitioned = false;
+            if (decision.workflowInstanceId) {
+              const workflow = await tx.workflowInstance.findUnique({
+                where: { id: decision.workflowInstanceId },
+              });
+              if (
+                workflow &&
+                workflow.status === 'WAITING_DECISION' &&
+                workflow.waitingDecisionId === decision.id
+              ) {
+                const targetStatus = outcome === 'APPROVED' ? 'COMPLETED' : 'FAILED';
+                const transitioned = await tx.workflowInstance.updateMany({
+                  where: {
+                    id: workflow.id,
+                    status: 'WAITING_DECISION',
+                    waitingDecisionId: decision.id,
+                  },
+                  data: { status: targetStatus, completedAt: now, version: { increment: 1 } },
+                });
+                if (transitioned.count === 1) {
+                  workflowTransitioned = true;
+                  await this.audit.record({
+                    client: tx,
+                    organizationId: scope.organization.id,
+                    projectId,
+                    actorPrincipalId: actor.principalId,
+                    actorKind: actor.kind,
+                    action:
+                      targetStatus === 'COMPLETED'
+                        ? AUDIT_ACTIONS.WORKFLOW_COMPLETED
+                        : AUDIT_ACTIONS.WORKFLOW_FAILED,
+                    resourceType: 'workflow_instance',
+                    resourceId: workflow.id,
+                    outcome: 'SUCCESS',
+                    requestId: ctx.requestId,
+                    metadata: { decisionId: decision.id, decisionOutcome: outcome },
+                  });
+                }
+              }
+            }
+            await this.audit.record({
+              client: tx,
+              organizationId: scope.organization.id,
+              projectId,
+              actorPrincipalId: actor.principalId,
+              actorKind: actor.kind,
+              action:
+                outcome === 'APPROVED'
+                  ? AUDIT_ACTIONS.DECISION_APPROVED
+                  : AUDIT_ACTIONS.DECISION_REJECTED,
+              resourceType: 'decision',
+              resourceId: decision.id,
+              outcome: 'SUCCESS',
+              requestId: ctx.requestId,
+              metadata: {
+                decisionType: decision.decisionType,
+                resourceType: decision.resourceType,
+                resourceId: decision.resourceId,
+                action: decision.action,
+                workflowInstanceId: decision.workflowInstanceId,
+                workflowTransitioned,
+              },
+            });
+            const view = toDecision(
+              await tx.decision.findUniqueOrThrow({ where: { id: decision.id } }),
+            );
+            return { result: view, response: view };
           },
         });
-        const view = toDecision(
-          await tx.decision.findUniqueOrThrow({ where: { id: decision.id } }),
-        );
-        return { result: view, response: view };
+        const latencySeconds = Math.max(0, (Date.now() - decision.createdAt.getTime()) / 1000);
+        span.setAttribute('relayforge.resolution_latency_seconds', latencySeconds);
+        span.setAttribute('relayforge.outcome', view.status);
+        recordDecisionResolution(outcome, latencySeconds);
+        return view;
       },
-    });
+    );
   }
 
   async approve(

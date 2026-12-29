@@ -12,7 +12,11 @@
 export RELAYFORGE_BASE_URL=http://localhost:3000/api/v1
 export RELAYFORGE_CREDENTIAL_ID=<credentialId>
 export RELAYFORGE_AGENT_SECRET=<secret>
+# Optional (RF-014): pin a 32-hex trace id shared by several CLI invocations.
+# export RELAYFORGE_TRACE_ID=<32 hex>
 ```
+
+每次调用都会携带 `x-trace-id` 与 W3C `traceparent`（`x-trace-id` 为 32 位十六进制 trace id；未设置 `RELAYFORGE_TRACE_ID` 时每次运行自动生成），并把 `{"traceId":"..."}` 打印到 stderr，便于在审计、Span 与日志中检索同一链路；失败信息也会附带 `traceId`。
 
 ## 命令
 

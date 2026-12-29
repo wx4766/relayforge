@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type {
   CompleteVerificationInput,
   CreateMergeAuthorizationInput,
@@ -30,6 +30,8 @@ export class EngineeringApiError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly details: unknown;
+  /** Trace id echoed by the platform (or the one sent with the request), for log/audit lookup. */
+  readonly traceId: string | null;
 
   constructor(
     status: number,
@@ -37,6 +39,7 @@ export class EngineeringApiError extends Error {
     message: string,
     requestId: string | null,
     details: unknown,
+    traceId: string | null = null,
   ) {
     super(message);
     this.name = 'EngineeringApiError';
@@ -44,6 +47,7 @@ export class EngineeringApiError extends Error {
     this.code = code;
     this.requestId = requestId;
     this.details = details;
+    this.traceId = traceId;
   }
 }
 
@@ -83,12 +87,18 @@ export class EngineeringClient {
   private readonly getAccessToken?: () => string | Promise<string>;
   private readonly fetchImpl: EngineeringFetch;
   private readonly timeoutMs: number;
+  private readonly traceId?: string;
+  private lastTraceIdValue: string | null = null;
 
   constructor(options: EngineeringClientOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     if (!options.accessToken && !options.getAccessToken) {
       throw new EngineeringClientConfigurationError('accessToken or getAccessToken is required');
     }
+    if (options.traceId !== undefined && !/^[0-9a-f]{32}$/.test(options.traceId)) {
+      throw new EngineeringClientConfigurationError('traceId must be 32 lowercase hex characters');
+    }
+    this.traceId = options.traceId;
     this.accessToken = options.accessToken;
     this.getAccessToken = options.getAccessToken;
     const globalFetch = (globalThis as { fetch?: EngineeringFetch }).fetch;
@@ -104,6 +114,21 @@ export class EngineeringClient {
     return this.accessToken as string;
   }
 
+  /** Trace id sent/echoed for the most recent API call (RF-014). */
+  get lastTraceId(): string | null {
+    return this.lastTraceIdValue;
+  }
+
+  private nextTraceHeaders(): { traceId: string; headers: Record<string, string> } {
+    const traceId = this.traceId ?? randomBytes(16).toString('hex');
+    const spanId = randomBytes(8).toString('hex');
+    this.lastTraceIdValue = traceId;
+    return {
+      traceId,
+      headers: { 'x-trace-id': traceId, traceparent: `00-${traceId}-${spanId}-01` },
+    };
+  }
+
   private async request<T>(
     method: 'GET' | 'POST',
     path: string,
@@ -114,9 +139,11 @@ export class EngineeringClient {
     } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
+    const trace = options.anonymous ? null : this.nextTraceHeaders();
     if (!options.anonymous) headers.authorization = `Bearer ${await this.token()}`;
     if (options.body !== undefined) headers['content-type'] = 'application/json';
     if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;
+    if (trace) Object.assign(headers, trace.headers);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: EngineeringFetchResponse;
@@ -135,9 +162,12 @@ export class EngineeringClient {
         error instanceof Error ? error.message : 'Network request failed',
         null,
         null,
+        trace?.traceId ?? null,
       );
     }
     clearTimeout(timer);
+    const echoedTraceId = response.headers.get('x-trace-id');
+    if (echoedTraceId) this.lastTraceIdValue = echoedTraceId;
     const text = await response.text();
     let parsed: unknown = null;
     if (text) {
@@ -162,6 +192,7 @@ export class EngineeringClient {
           ? envelope.requestId
           : response.headers.get('x-request-id'),
         envelope?.details ?? null,
+        response.headers.get('x-trace-id') ?? trace?.traceId ?? null,
       );
     }
     return parsed as T;
@@ -297,6 +328,7 @@ export class EngineeringClient {
         `Artifact object upload failed with status ${response.status}`,
         response.headers.get('x-request-id'),
         null,
+        this.lastTraceIdValue,
       );
     }
     return this.request<EngineeringArtifact>(

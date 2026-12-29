@@ -16,6 +16,7 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { IdempotencyService } from '../common/idempotency.service';
 import { toDecision } from '../common/serializers';
+import { withSpan } from '../observability/tracing';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { GitHubService, type GitHubPullRequest } from './github/github.service';
@@ -94,6 +95,32 @@ export class MergeAuthorizationService {
   ) {}
 
   async create(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    patchId: string,
+    dto: CreateMergeAuthorizationDto,
+    ctx: RequestContext,
+    rawKey?: string,
+  ): Promise<MergeAuthorizationView> {
+    return withSpan(
+      'merge.authorization.create',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.patch_proposal_id': patchId,
+        },
+      },
+      async (span) => {
+        const view = await this.createAuthorization(actor, projectId, patchId, dto, ctx, rawKey);
+        span.setAttribute('relayforge.decision_id', view.decision.id);
+        span.setAttribute('relayforge.snapshot_hash', view.snapshotHash);
+        span.setAttribute('relayforge.outcome', 'requested');
+        return view;
+      },
+    );
+  }
+
+  private async createAuthorization(
     actor: AuthenticatedPrincipal,
     projectId: string,
     patchId: string,
@@ -280,6 +307,32 @@ export class MergeAuthorizationService {
   }
 
   async sync(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    patchId: string,
+    decisionId: string,
+    ctx: RequestContext,
+  ): Promise<MergeSyncView> {
+    return withSpan(
+      'merge.authorization.sync',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.patch_proposal_id': patchId,
+          'relayforge.decision_id': decisionId,
+        },
+      },
+      async (span) => {
+        const view = await this.syncAuthorization(actor, projectId, patchId, decisionId, ctx);
+        span.setAttribute('relayforge.outcome', view.applied);
+        span.setAttribute('relayforge.github_status', view.github.status);
+        span.setAttribute('relayforge.decision_status', view.decisionStatus);
+        return view;
+      },
+    );
+  }
+
+  private async syncAuthorization(
     actor: AuthenticatedPrincipal,
     projectId: string,
     patchId: string,

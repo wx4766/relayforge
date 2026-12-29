@@ -9,6 +9,8 @@ import {
   type MergeSnapshot,
 } from '@relayforge/engineering-domain';
 import { AuditService } from '../audit/audit.service';
+import { recordUnauthorizedMerge } from '../observability/metrics';
+import { withSpan } from '../observability/tracing';
 import { PrismaService } from '../prisma/prisma.service';
 import { extractStoredPayload } from './merge-authorization.service';
 import { attestationRequired } from './attestation';
@@ -126,6 +128,34 @@ export class GithubWebhookService {
     payload: unknown,
     requestId: string,
   ): Promise<WebhookProcessResult> {
+    return withSpan(
+      'github.webhook',
+      {
+        attributes: {
+          'relayforge.github_event': eventName,
+          'relayforge.github_delivery_id': deliveryId,
+          ...(isRecord(payload) && typeof payload.action === 'string'
+            ? { 'relayforge.github_action': payload.action.slice(0, 64) }
+            : {}),
+        },
+      },
+      async (span) => {
+        const result = await this.processEvent(eventName, deliveryId, payload, requestId);
+        span.setAttribute('relayforge.webhook_result', result.status);
+        if (typeof result.patches === 'number') {
+          span.setAttribute('relayforge.patches_touched', result.patches);
+        }
+        return result;
+      },
+    );
+  }
+
+  private async processEvent(
+    eventName: string,
+    deliveryId: string,
+    payload: unknown,
+    requestId: string,
+  ): Promise<WebhookProcessResult> {
     if (eventName === 'ping') {
       return { status: 'pong', message: 'pong' };
     }
@@ -147,6 +177,7 @@ export class GithubWebhookService {
       await this.recordDelivery(deliveryId, eventName, action);
       return { status: 'ignored', message: 'Malformed pull_request payload' };
     }
+    let unauthorizedMergeDetected = false;
     try {
       const patchesTouched = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "github_webhook_deliveries" WHERE "delivery_id" = ${deliveryId} FOR UPDATE`;
@@ -323,6 +354,7 @@ export class GithubWebhookService {
                 });
                 if (changed.count !== 1) continue;
                 touched += 1;
+                unauthorizedMergeDetected = true;
                 await this.audit.record({
                   client: tx,
                   organizationId,
@@ -413,6 +445,7 @@ export class GithubWebhookService {
       if (patchesTouched === -1) {
         return { status: 'duplicate', message: 'Webhook delivery already processed' };
       }
+      if (unauthorizedMergeDetected) recordUnauthorizedMerge();
       return {
         status: 'processed',
         message: `Processed pull_request.${event.action}`,

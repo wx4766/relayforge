@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES, type ErrorCode } from '@relayforge/ack-api';
 import type { Response } from 'express';
 import type { RequestWithId } from './auth-principal';
+import { currentSpan } from './trace-context';
 
 interface NormalizedError {
   status: number;
@@ -146,8 +147,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const error = normalize(exception);
 
     if (error.status >= 500) {
+      const span = currentSpan();
+      if (span?.isRecording()) {
+        span.recordException(exception instanceof Error ? exception : String(exception));
+      }
       this.logger.error(
-        `${req?.method ?? '?'} ${req?.originalUrl ?? '?'} failed with ${error.status} (${requestId})`,
+        `${req?.method ?? '?'} ${req?.originalUrl ?? '?'} failed with ${error.status} (${requestId})${
+          typeof req?.traceId === 'string' && req.traceId.length > 0 ? ` trace=${req.traceId}` : ''
+        }`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }

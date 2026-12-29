@@ -20,6 +20,7 @@ const MUTABLE_TABLES = [
   'outbox_events',
   'idempotency_records',
   'rate_limit_buckets',
+  'github_webhook_deliveries',
   'audience_snapshot_members',
   'audience_snapshots',
   'artifacts',

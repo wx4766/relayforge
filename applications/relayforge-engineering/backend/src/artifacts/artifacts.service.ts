@@ -1,5 +1,6 @@
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { ARTIFACT_DEFAULTS, AUDIT_ACTIONS, PERMISSIONS, SYSTEM_ROLES } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
 import type { Artifact, Prisma } from '@prisma/client';
@@ -9,6 +10,8 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { IdempotencyService } from '../common/idempotency.service';
 import { toArtifact } from '../common/serializers';
+import { recordArtifactFinalize } from '../observability/metrics';
+import { withSpan } from '../observability/tracing';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateArtifactDto, ListArtifactsQueryDto } from './dto/artifact.dto';
@@ -221,7 +224,56 @@ export class ArtifactsService {
     });
   }
 
+  /**
+   * Finalize span + metrics wrapper (RF-014). Outcome is `available` for an
+   * immutable artifact, `rejected` for size/hash mismatch, `failed` otherwise.
+   */
   async finalize(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    artifactId: string,
+    ctx: RequestContext,
+  ): Promise<ArtifactView> {
+    const startedAt = performance.now();
+    return withSpan(
+      'artifact.finalize',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.artifact_id': artifactId,
+        },
+      },
+      async (span) => {
+        try {
+          const result = await this.finalizeArtifact(actor, projectId, artifactId, ctx);
+          const outcome = result.status === 'REJECTED' ? 'rejected' : 'available';
+          span.setAttribute('relayforge.artifact_status', result.status);
+          span.setAttribute('relayforge.outcome', outcome);
+          if (result.workItemId) span.setAttribute('relayforge.work_item_id', result.workItemId);
+          if (result.executionId) {
+            span.setAttribute('relayforge.execution_id', result.executionId);
+          }
+          recordArtifactFinalize(outcome, (performance.now() - startedAt) / 1000);
+          return result;
+        } catch (error) {
+          const response =
+            error instanceof HttpException && typeof error.getResponse() === 'object'
+              ? (error.getResponse() as { details?: { reason?: unknown } })
+              : undefined;
+          const reason =
+            typeof response?.details?.reason === 'string' ? response.details.reason : undefined;
+          const outcome =
+            reason === 'HASH_MISMATCH' || reason === 'SIZE_MISMATCH' ? 'rejected' : 'failed';
+          span.setAttribute('relayforge.outcome', outcome);
+          if (reason) span.setAttribute('relayforge.finalize_reason', reason);
+          recordArtifactFinalize(outcome, (performance.now() - startedAt) / 1000);
+          throw error;
+        }
+      },
+    );
+  }
+
+  private async finalizeArtifact(
     actor: AuthenticatedPrincipal,
     projectId: string,
     artifactId: string,

@@ -1,11 +1,21 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { AUDIT_ACTIONS, OUTBOX_DEFAULTS, PERMISSIONS } from '@relayforge/ack-core';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import { filterAuthorizedRecipients } from '../common/collaborators';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toDelivery } from '../common/serializers';
+import { runWithTraceContext, type SpanLinkContext } from '../common/trace-context';
+import {
+  recordDeliveryAttempt,
+  recordDeliveryDeadLetter,
+  recordDeliveryRetry,
+  recordOutboxEvent,
+} from '../observability/metrics';
+import { withSpan } from '../observability/tracing';
+import { parseTraceparent } from '../observability/traceparent';
 import { PolicyService } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { deliveryRetryDelaySeconds, truncateError } from './backoff';
@@ -35,10 +45,48 @@ interface MessageDispatchPayload {
   messageId: string;
   recipientPrincipalIds: string[];
   traceId?: string;
+  traceparent?: string;
 }
+
+interface ClaimedOutboxItem extends ClaimedItem {
+  eventType: string;
+  projectId: string;
+  payload: unknown;
+}
+
+interface DispatchTrace {
+  traceId?: string;
+  parent?: SpanLinkContext;
+  messageId?: string;
+}
+
+type FailureOutcome = 'retry' | 'dead_letter' | 'ignored';
 
 const DEFAULT_MAX_ROUNDS = 50;
 const FANOUT_CHUNK_SIZE = 100;
+
+/** Extracts tracing correlation from an outbox payload without trusting its shape. */
+function dispatchTraceFromPayload(payload: unknown): DispatchTrace {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return {};
+  const record = payload as Record<string, unknown>;
+  const traceId =
+    typeof record.traceId === 'string' && record.traceId.length > 0 ? record.traceId : undefined;
+  const parent =
+    typeof record.traceparent === 'string' ? parseTraceparent(record.traceparent) : undefined;
+  const messageId =
+    typeof record.messageId === 'string' && record.messageId.length > 0
+      ? record.messageId
+      : undefined;
+  return {
+    ...(traceId ? { traceId } : {}),
+    ...(parent ? { parent } : {}),
+    ...(messageId ? { messageId } : {}),
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function parseDispatchPayload(payload: unknown): MessageDispatchPayload {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
@@ -59,6 +107,9 @@ function parseDispatchPayload(payload: unknown): MessageDispatchPayload {
     recipientPrincipalIds: record.recipientPrincipalIds as string[],
     ...(typeof record.traceId === 'string' && record.traceId.length > 0
       ? { traceId: record.traceId }
+      : {}),
+    ...(typeof record.traceparent === 'string' && record.traceparent.length > 0
+      ? { traceparent: record.traceparent }
       : {}),
   };
 }
@@ -109,13 +160,49 @@ export class DeliveryService {
     const claimedEvents = await this.claimOutboxEvents(eventBatchSize, workerId);
     summary.eventsClaimed = claimedEvents.length;
     for (const claimed of claimedEvents) {
-      try {
-        await this.processOutboxEvent(claimed.id, claimed.leaseToken, workerId);
-        summary.eventsProcessed += 1;
-      } catch (error) {
-        summary.eventsFailed += 1;
-        await this.failOutboxEvent(claimed.id, error, claimed.leaseToken, workerId);
-      }
+      const dispatch = dispatchTraceFromPayload(claimed.payload);
+      await runWithTraceContext({ traceId: dispatch.traceId ?? '', requestId: workerId }, () =>
+        withSpan(
+          'message.dispatch',
+          {
+            kind: SpanKind.CONSUMER,
+            ...(dispatch.parent ? { parent: dispatch.parent } : {}),
+            attributes: {
+              'messaging.system': 'relayforge',
+              'messaging.operation.type': 'process',
+              'messaging.message.id': dispatch.messageId ?? claimed.id,
+              'relayforge.outbox_event_id': claimed.id,
+              'relayforge.event_type': claimed.eventType,
+              'relayforge.project_id': claimed.projectId,
+            },
+          },
+          async (span) => {
+            try {
+              await this.processOutboxEvent(claimed.id, claimed.leaseToken, workerId);
+              summary.eventsProcessed += 1;
+              recordOutboxEvent(claimed.eventType, 'processed');
+              span.setAttribute('relayforge.outcome', 'processed');
+            } catch (error) {
+              summary.eventsFailed += 1;
+              if (span.isRecording()) {
+                span.recordException(error instanceof Error ? error : String(error));
+                span.setStatus({ code: SpanStatusCode.ERROR, message: errorMessage(error) });
+              }
+              const outcome = await this.failOutboxEvent(
+                claimed.id,
+                error,
+                claimed.leaseToken,
+                workerId,
+              );
+              recordOutboxEvent(
+                claimed.eventType,
+                outcome === 'dead_letter' ? 'dead_letter' : 'failed',
+              );
+              span.setAttribute('relayforge.outcome', outcome);
+            }
+          },
+        ),
+      );
     }
 
     const maxRounds = options.maxRounds ?? DEFAULT_MAX_ROUNDS;
@@ -128,6 +215,7 @@ export class DeliveryService {
           summary.deliveriesProcessed += 1;
         } catch (error) {
           summary.deliveriesFailed += 1;
+          recordDeliveryAttempt('failure');
           await this.failDelivery(claimed.id, error, claimed.leaseToken, workerId);
         }
       }
@@ -140,12 +228,18 @@ export class DeliveryService {
     return new Date(Date.now() - OUTBOX_DEFAULTS.leaseSeconds * 1000);
   }
 
-  private async claimOutboxEvents(batchSize: number, workerId: string): Promise<ClaimedItem[]> {
+  private async claimOutboxEvents(
+    batchSize: number,
+    workerId: string,
+  ): Promise<ClaimedOutboxItem[]> {
     const staleBefore = this.leaseCutoff();
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id"::text AS id
+      const rows = await tx.$queryRaw<
+        { id: string; eventType: string; projectId: string; payload: unknown }[]
+      >`
+        SELECT "id"::text AS id, "event_type" AS "eventType", "project_id"::text AS "projectId",
+               "payload"
         FROM "outbox_events"
         WHERE (
           ("status"::text IN ('PENDING', 'RETRY') AND "available_at" <= NOW())
@@ -158,7 +252,7 @@ export class DeliveryService {
         LIMIT ${batchSize}
         FOR UPDATE SKIP LOCKED
       `;
-      const claimed: ClaimedItem[] = [];
+      const claimed: ClaimedOutboxItem[] = [];
       for (const row of rows) {
         // Every claim gets a fresh random lease token. Even if the same
         // workerId value is reused by another process, an old claim can never
@@ -168,7 +262,13 @@ export class DeliveryService {
           where: { id: row.id },
           data: { status: 'PROCESSING', lockedAt: now, lockedBy: workerId, leaseToken },
         });
-        claimed.push({ id: row.id, leaseToken });
+        claimed.push({
+          id: row.id,
+          leaseToken,
+          eventType: row.eventType,
+          projectId: row.projectId,
+          payload: row.payload,
+        });
       }
       return claimed;
     });
@@ -247,12 +347,12 @@ export class DeliveryService {
     error: unknown,
     leaseToken: string,
     workerId: string,
-  ): Promise<void> {
+  ): Promise<FailureOutcome> {
     const message = truncateError(error);
     try {
-      await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx): Promise<FailureOutcome> => {
         const event = await tx.outboxEvent.findUnique({ where: { id: eventId } });
-        if (!event) return;
+        if (!event) return 'ignored';
         // A slow worker that lost its lease (token mismatch, expired lease or
         // different status) must never overwrite the state of a newer claim.
         if (
@@ -261,7 +361,7 @@ export class DeliveryService {
           !event.lockedAt ||
           event.lockedAt.getTime() < this.leaseCutoff().getTime()
         ) {
-          return;
+          return 'ignored';
         }
         const guard = {
           id: eventId,
@@ -282,7 +382,7 @@ export class DeliveryService {
               leaseToken: null,
             },
           });
-          if (updated.count !== 1) return;
+          if (updated.count !== 1) return 'ignored';
           const project = await tx.project.findUnique({
             where: { id: event.projectId },
             select: { organizationId: true },
@@ -302,27 +402,29 @@ export class DeliveryService {
               workerId,
             },
           });
-        } else {
-          const delay = deliveryRetryDelaySeconds(attempts);
-          await tx.outboxEvent.updateMany({
-            where: guard,
-            data: {
-              attempts,
-              status: 'RETRY',
-              availableAt: new Date(Date.now() + delay * 1000),
-              lastError: message,
-              lockedAt: null,
-              lockedBy: null,
-              leaseToken: null,
-            },
-          });
+          return 'dead_letter';
         }
+        const delay = deliveryRetryDelaySeconds(attempts);
+        const updated = await tx.outboxEvent.updateMany({
+          where: guard,
+          data: {
+            attempts,
+            status: 'RETRY',
+            availableAt: new Date(Date.now() + delay * 1000),
+            lastError: message,
+            lockedAt: null,
+            lockedBy: null,
+            leaseToken: null,
+          },
+        });
+        return updated.count === 1 ? 'retry' : 'ignored';
       });
     } catch (failureError) {
       this.logger.error(
         `Failed to record outbox failure for ${eventId}`,
         failureError instanceof Error ? failureError.stack : String(failureError),
       );
+      return 'ignored';
     }
   }
 
@@ -362,8 +464,11 @@ export class DeliveryService {
     leaseToken: string,
     workerId: string,
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
-      const delivery = await tx.delivery.findUnique({ where: { id: deliveryId } });
+    const delivered = await this.prisma.$transaction(async (tx): Promise<boolean> => {
+      const delivery = await tx.delivery.findUnique({
+        where: { id: deliveryId },
+        include: { outboxEvent: { select: { payload: true } } },
+      });
       if (
         !delivery ||
         delivery.status !== 'DISPATCHING' ||
@@ -371,33 +476,58 @@ export class DeliveryService {
         !delivery.lockedAt ||
         delivery.lockedAt.getTime() < this.leaseCutoff().getTime()
       ) {
-        return;
+        return false;
       }
-      await this.sink.deliver(tx, delivery);
-      const updated = await tx.delivery.updateMany({
-        where: {
-          id: delivery.id,
-          status: 'DISPATCHING',
-          leaseToken,
-          lockedAt: { gte: this.leaseCutoff() },
-        },
-        data: {
-          status: 'DELIVERED',
-          attemptCount: { increment: 1 },
-          deliveredAt: new Date(),
-          lockedAt: null,
-          lockedBy: null,
-          leaseToken: null,
-          lastError: null,
-        },
-      });
-      if (updated.count !== 1) {
-        // Lease was reclaimed while the transport was running: roll back the
-        // inbox write so the new lease owner performs the delivery cleanly.
-        throw new Error('Delivery lease lost before completion');
-      }
-      void workerId;
+      const dispatch = dispatchTraceFromPayload(delivery.outboxEvent?.payload);
+      return runWithTraceContext(
+        { traceId: dispatch.traceId ?? dispatch.parent?.traceId ?? '', requestId: workerId },
+        () =>
+          withSpan(
+            'delivery.attempt',
+            {
+              kind: SpanKind.CONSUMER,
+              ...(dispatch.parent ? { parent: dispatch.parent } : {}),
+              attributes: {
+                'messaging.system': 'relayforge',
+                'messaging.operation.type': 'deliver',
+                'messaging.message.id': delivery.messageId,
+                'relayforge.delivery_id': delivery.id,
+                'relayforge.project_id': delivery.projectId,
+                'relayforge.recipient_principal_id': delivery.recipientPrincipalId,
+                'relayforge.attempt_number': delivery.attemptCount + 1,
+              },
+            },
+            async (span) => {
+              await this.sink.deliver(tx, delivery);
+              const updated = await tx.delivery.updateMany({
+                where: {
+                  id: delivery.id,
+                  status: 'DISPATCHING',
+                  leaseToken,
+                  lockedAt: { gte: this.leaseCutoff() },
+                },
+                data: {
+                  status: 'DELIVERED',
+                  attemptCount: { increment: 1 },
+                  deliveredAt: new Date(),
+                  lockedAt: null,
+                  lockedBy: null,
+                  leaseToken: null,
+                  lastError: null,
+                },
+              });
+              if (updated.count !== 1) {
+                // Lease was reclaimed while the transport was running: roll back the
+                // inbox write so the new lease owner performs the delivery cleanly.
+                throw new Error('Delivery lease lost before completion');
+              }
+              span.setAttribute('relayforge.outcome', 'success');
+              return true;
+            },
+          ),
+      );
     });
+    if (delivered) recordDeliveryAttempt('success');
   }
 
   private async failDelivery(
@@ -405,15 +535,15 @@ export class DeliveryService {
     error: unknown,
     leaseToken: string,
     workerId: string,
-  ): Promise<void> {
+  ): Promise<FailureOutcome> {
     const message = truncateError(error);
     try {
-      await this.prisma.$transaction(async (tx) => {
+      const outcome = await this.prisma.$transaction(async (tx): Promise<FailureOutcome> => {
         const delivery = await tx.delivery.findUnique({
           where: { id: deliveryId },
           include: { project: { select: { organizationId: true } } },
         });
-        if (!delivery) return;
+        if (!delivery) return 'ignored';
         // Fencing: ignore late failures from any claim that no longer owns the
         // unexpired lease token (even if it reuses the same workerId).
         if (
@@ -422,7 +552,7 @@ export class DeliveryService {
           !delivery.lockedAt ||
           delivery.lockedAt.getTime() < this.leaseCutoff().getTime()
         ) {
-          return;
+          return 'ignored';
         }
         const guard = {
           id: delivery.id,
@@ -444,7 +574,7 @@ export class DeliveryService {
               deadLetteredAt: new Date(),
             },
           });
-          if (updated.count !== 1) return;
+          if (updated.count !== 1) return 'ignored';
           await this.audit.record({
             client: tx,
             organizationId: delivery.project.organizationId,
@@ -461,45 +591,50 @@ export class DeliveryService {
               workerId,
             },
           });
-        } else {
-          const delay = deliveryRetryDelaySeconds(attempts);
-          const updated = await tx.delivery.updateMany({
-            where: guard,
-            data: {
-              attemptCount: attempts,
-              status: 'RETRY',
-              availableAt: new Date(Date.now() + delay * 1000),
-              lastError: message,
-              lockedAt: null,
-              lockedBy: null,
-              leaseToken: null,
-            },
-          });
-          if (updated.count !== 1) return;
-          await this.audit.record({
-            client: tx,
-            organizationId: delivery.project.organizationId,
-            projectId: delivery.projectId,
-            action: AUDIT_ACTIONS.DELIVERY_RETRY_SCHEDULED,
-            resourceType: 'delivery',
-            resourceId: delivery.id,
-            outcome: 'FAILURE',
-            metadata: {
-              messageId: delivery.messageId,
-              recipientPrincipalId: delivery.recipientPrincipalId,
-              attemptCount: attempts,
-              retryDelaySeconds: delay,
-              error: message,
-              workerId,
-            },
-          });
+          return 'dead_letter';
         }
+        const delay = deliveryRetryDelaySeconds(attempts);
+        const updated = await tx.delivery.updateMany({
+          where: guard,
+          data: {
+            attemptCount: attempts,
+            status: 'RETRY',
+            availableAt: new Date(Date.now() + delay * 1000),
+            lastError: message,
+            lockedAt: null,
+            lockedBy: null,
+            leaseToken: null,
+          },
+        });
+        if (updated.count !== 1) return 'ignored';
+        await this.audit.record({
+          client: tx,
+          organizationId: delivery.project.organizationId,
+          projectId: delivery.projectId,
+          action: AUDIT_ACTIONS.DELIVERY_RETRY_SCHEDULED,
+          resourceType: 'delivery',
+          resourceId: delivery.id,
+          outcome: 'FAILURE',
+          metadata: {
+            messageId: delivery.messageId,
+            recipientPrincipalId: delivery.recipientPrincipalId,
+            attemptCount: attempts,
+            retryDelaySeconds: delay,
+            error: message,
+            workerId,
+          },
+        });
+        return 'retry';
       });
+      if (outcome === 'dead_letter') recordDeliveryDeadLetter();
+      if (outcome === 'retry') recordDeliveryRetry();
+      return outcome;
     } catch (failureError) {
       this.logger.error(
         `Failed to record delivery failure for ${deliveryId}`,
         failureError instanceof Error ? failureError.stack : String(failureError),
       );
+      return 'ignored';
     }
   }
 

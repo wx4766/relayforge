@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type Prisma } from '@prisma/client';
 import { OUTBOX_DEFAULTS } from '@relayforge/ack-core';
 import { currentTraceId } from '../common/trace-context';
+import { currentTraceparent } from '../observability/tracing';
 
 export interface EnqueueMessageDispatchInput {
   projectId: string;
@@ -21,6 +22,9 @@ export class OutboxService {
   ): Promise<void> {
     const recipientPrincipalIds = [...new Set(input.recipientPrincipalIds)].sort();
     const traceId = input.traceId ?? currentTraceId();
+    // W3C context captured at enqueue time lets the worker's dispatch span join
+    // the API request trace (RF-014). Absent when no tracing SDK is running.
+    const traceparent = currentTraceparent();
     await tx.outboxEvent.create({
       data: {
         projectId: input.projectId,
@@ -31,6 +35,7 @@ export class OutboxService {
           messageId: input.messageId,
           recipientPrincipalIds,
           ...(traceId ? { traceId } : {}),
+          ...(traceparent ? { traceparent } : {}),
         } as Prisma.InputJsonValue,
         maxAttempts: OUTBOX_DEFAULTS.maxAttempts,
       },

@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { PERMISSIONS } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
 import type { PatchProposal, Prisma, VerificationRun } from '@prisma/client';
@@ -27,6 +28,8 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { IdempotencyService } from '../common/idempotency.service';
 import { toDecision } from '../common/serializers';
+import { recordVerification } from '../observability/metrics';
+import { withSpan } from '../observability/tracing';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../artifacts/storage/object-storage';
@@ -356,6 +359,30 @@ export class PatchesService {
     dto: CreateVerificationDto,
     ctx: RequestContext,
   ): Promise<VerificationRunView> {
+    return withSpan(
+      'verification.start',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.patch_proposal_id': patchId,
+        },
+      },
+      async (span) => {
+        const view = await this.createVerificationRun(actor, projectId, patchId, dto, ctx);
+        span.setAttribute('relayforge.verification_run_id', view.id);
+        span.setAttribute('relayforge.outcome', view.status);
+        return view;
+      },
+    );
+  }
+
+  private async createVerificationRun(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    patchId: string,
+    dto: CreateVerificationDto,
+    ctx: RequestContext,
+  ): Promise<VerificationRunView> {
     const { scope, patch } = await this.requirePatch(
       actor,
       projectId,
@@ -411,6 +438,53 @@ export class PatchesService {
   }
 
   async completeVerification(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    patchId: string,
+    verificationId: string,
+    dto: CompleteVerificationDto,
+    ctx: RequestContext,
+  ): Promise<VerificationRunView> {
+    const startedAt = performance.now();
+    return withSpan(
+      'verification.complete',
+      {
+        attributes: {
+          'relayforge.project_id': projectId,
+          'relayforge.patch_proposal_id': patchId,
+          'relayforge.verification_run_id': verificationId,
+          'relayforge.verification_status': dto.status,
+        },
+      },
+      async (span) => {
+        try {
+          const view = await this.completeVerificationRun(
+            actor,
+            projectId,
+            patchId,
+            verificationId,
+            dto,
+            ctx,
+          );
+          const durationSeconds = Math.max(
+            0,
+            view.completedAt
+              ? (new Date(view.completedAt).getTime() - new Date(view.startedAt).getTime()) / 1000
+              : (performance.now() - startedAt) / 1000,
+          );
+          span.setAttribute('relayforge.outcome', view.status);
+          span.setAttribute('relayforge.verification_duration_seconds', durationSeconds);
+          recordVerification(view.status, durationSeconds);
+          return view;
+        } catch (error) {
+          span.setAttribute('relayforge.outcome', 'error');
+          throw error;
+        }
+      },
+    );
+  }
+
+  private async completeVerificationRun(
     actor: AuthenticatedPrincipal,
     projectId: string,
     patchId: string,
