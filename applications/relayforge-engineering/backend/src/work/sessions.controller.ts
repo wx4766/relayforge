@@ -81,9 +81,17 @@ export class SessionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('sessionId', UuidPipe) sessionId: string,
     @Body() dto: AddSessionParticipantDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<SessionParticipantView> {
-    return this.sessions.addParticipant(actor, projectId, sessionId, dto, getRequestContext(req));
+    return this.sessions.addParticipant(
+      actor,
+      projectId,
+      sessionId,
+      dto,
+      getRequestContext(req),
+      idempotencyKey,
+    );
   }
 
   @Delete('sessions/:sessionId/participants/:principalId')
@@ -93,6 +101,7 @@ export class SessionsController {
     @Param('projectId', UuidPipe) projectId: string,
     @Param('sessionId', UuidPipe) sessionId: string,
     @Param('principalId', UuidPipe) principalId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<void> {
     return this.sessions.removeParticipant(
@@ -101,6 +110,7 @@ export class SessionsController {
       sessionId,
       principalId,
       getRequestContext(req),
+      idempotencyKey,
     );
   }
 
@@ -110,8 +120,9 @@ export class SessionsController {
     @CurrentPrincipal() actor: AuthenticatedPrincipal,
     @Param('projectId', UuidPipe) projectId: string,
     @Param('sessionId', UuidPipe) sessionId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: Request,
   ): Promise<SessionView> {
-    return this.sessions.close(actor, projectId, sessionId, getRequestContext(req));
+    return this.sessions.close(actor, projectId, sessionId, getRequestContext(req), idempotencyKey);
   }
 }

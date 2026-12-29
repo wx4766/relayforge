@@ -263,6 +263,10 @@ async function main() {
       names.includes('20261229100000_p1_lease_tokens_and_rate_limit'),
       'migration 20261229100000_p1_lease_tokens_and_rate_limit recorded as applied',
     );
+    assert(
+      names.includes('20261229110000_p1_runner_attestation'),
+      'migration 20261229110000_p1_runner_attestation recorded as applied',
+    );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
     assert(

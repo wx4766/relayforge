@@ -1,6 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  generateKeyPairSync,
+  randomUUID,
+  sign,
+  type KeyObject,
+} from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -10,9 +17,12 @@ import {
   MERGE_AUTHORIZATION_DECISION_TYPE,
   MERGE_EXECUTE_ACTION,
   PATCH_ARTIFACT_TYPE,
+  RUNNER_ATTESTATION_SCHEMA,
+  RUNNER_ATTESTATION_VERSION,
   TEST_REPORT_ARTIFACT_TYPE,
   TEST_REPORT_SCHEMA,
   TEST_REPORT_SCHEMA_VERSION,
+  stableCanonicalJson,
 } from '@relayforge/engineering-domain';
 import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
 import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
@@ -1432,6 +1442,190 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     expect(invalidated?.metadata).toMatchObject({
       reason: 'snapshot_changed_before_approval',
     });
+  });
+
+  it('verifies trusted-runner attestations and enforces the attestation policy', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const publicKeyBase64 = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+    const previousRunners = process.env.VERIFICATION_TRUSTED_RUNNERS;
+    const previousRequired = process.env.VERIFICATION_REQUIRE_ATTESTATION;
+    process.env.VERIFICATION_TRUSTED_RUNNERS = JSON.stringify({ 'ci-runner': publicKeyBase64 });
+    delete process.env.VERIFICATION_REQUIRE_ATTESTATION;
+    const attestationFor = (input: {
+      verificationId: string;
+      reportSha256: string;
+      issuer?: string;
+      overrides?: Record<string, unknown>;
+    }) => {
+      const statement = {
+        schema: RUNNER_ATTESTATION_SCHEMA,
+        version: RUNNER_ATTESTATION_VERSION,
+        issuer: input.issuer ?? 'ci-runner',
+        repository: REPO,
+        workflow: '.github/workflows/verify.yml',
+        runId: 'gh-run-42',
+        headSha: HEAD_A,
+        verificationRunId: input.verificationId,
+        reportSha256: input.reportSha256,
+        issuedAt: new Date().toISOString(),
+        ...(input.overrides ?? {}),
+      };
+      const signature = sign(
+        null,
+        Buffer.from(stableCanonicalJson(statement), 'utf8'),
+        privateKey as KeyObject,
+      ).toString('base64');
+      return { ...statement, signature };
+    };
+    try {
+      const defect = await confirmedCase();
+      const patch = await createPatch(defect);
+      const patchId = patch.body.id as string;
+      const verificationId = await startVerification(patchId);
+      const report = await reportArtifact({ verificationId });
+      const good = attestationFor({ verificationId, reportSha256: report.sha256 });
+
+      const badSignature = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Tampered signature',
+        attestation: { ...good, signature: Buffer.alloc(64, 1).toString('base64') },
+      });
+      expect(badSignature.status).toBe(400);
+      expect(badSignature.body.error.details.issues.join('; ')).toContain('signature');
+
+      const untrustedIssuer = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Rogue issuer',
+        attestation: attestationFor({
+          verificationId,
+          reportSha256: report.sha256,
+          issuer: 'rogue-runner',
+        }),
+      });
+      expect(untrustedIssuer.status).toBe(400);
+      expect(untrustedIssuer.body.error.details.issues.join('; ')).toContain(
+        'not a trusted runner',
+      );
+
+      const wrongReport = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Wrong report digest',
+        attestation: attestationFor({ verificationId, reportSha256: 'f'.repeat(64) }),
+      });
+      expect(wrongReport.status).toBe(400);
+      expect(wrongReport.body.error.details.issues.join('; ')).toContain('reportSha256');
+
+      const wrongRun = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Wrong run id',
+        attestation: attestationFor({ verificationId: randomUUID(), reportSha256: report.sha256 }),
+      });
+      expect(wrongRun.status).toBe(400);
+      expect(wrongRun.body.error.details.issues.join('; ')).toContain('verificationRunId');
+
+      const stale = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Stale attestation',
+        attestation: attestationFor({
+          verificationId,
+          reportSha256: report.sha256,
+          overrides: { issuedAt: new Date(Date.now() - 2 * 86400 * 1000).toISOString() },
+        }),
+      });
+      expect(stale.status).toBe(400);
+      expect(stale.body.error.details.issues.join('; ')).toContain('older than');
+      expect(
+        await prisma.auditEvent.count({
+          where: {
+            resourceId: verificationId,
+            action: ENGINEERING_PATCH_AUDIT_ACTIONS.VERIFICATION_ATTESTATION_REJECTED,
+            outcome: 'FAILURE',
+          },
+        }),
+      ).toBe(5);
+
+      const completed = await completeVerification(patchId, verificationId, {
+        status: 'PASSED',
+        reportArtifactId: report.id,
+        summary: 'Attested green',
+        attestation: good,
+      });
+      expect(completed.status).toBe(200);
+      expect(completed.body.attestation).toMatchObject({
+        issuer: 'ci-runner',
+        workflow: '.github/workflows/verify.yml',
+        runId: 'gh-run-42',
+        headSha: HEAD_A,
+        reportSha256: report.sha256,
+      });
+      expect(completed.body.attestation.verifiedAt).toEqual(expect.any(String));
+      const storedRun = await prisma.verificationRun.findUniqueOrThrow({
+        where: { id: verificationId },
+      });
+      expect(storedRun.attestationIssuer).toBe('ci-runner');
+      expect(storedRun.attestationVerifiedAt).not.toBeNull();
+      const completedAudit = await prisma.auditEvent.findFirst({
+        where: {
+          resourceId: verificationId,
+          action: ENGINEERING_PATCH_AUDIT_ACTIONS.VERIFICATION_COMPLETED,
+        },
+      });
+      expect(completedAudit?.metadata).toMatchObject({
+        attestationVerified: true,
+        attestationIssuer: 'ci-runner',
+        attestationRunId: 'gh-run-42',
+      });
+
+      // Policy: require attestation for PASSED/FAILED results.
+      process.env.VERIFICATION_REQUIRE_ATTESTATION = 'true';
+      const defect2 = await confirmedCase();
+      const patch2 = await createPatch(defect2);
+      const patch2Id = patch2.body.id as string;
+      const run2 = await startVerification(patch2Id);
+      const report2 = await reportArtifact({ verificationId: run2 });
+      const missing = await completeVerification(patch2Id, run2, {
+        status: 'PASSED',
+        reportArtifactId: report2.id,
+        summary: 'No attestation under required policy',
+      });
+      expect(missing.status).toBe(400);
+      expect(missing.body.error.message).toContain('attestation is required');
+      const attested2 = await completeVerification(patch2Id, run2, {
+        status: 'PASSED',
+        reportArtifactId: report2.id,
+        summary: 'Attested under required policy',
+        attestation: attestationFor({ verificationId: run2, reportSha256: report2.sha256 }),
+      });
+      expect(attested2.status).toBe(200);
+      const mergeRequest = await api(app)
+        .post(`${patchesPath()}/${patch2Id}/merge-authorizations`)
+        .set(bearer(tenant.member.token))
+        .send({ reason: 'Attested verification' });
+      expect(mergeRequest.status).toBe(201);
+
+      // An unattested PASSED run recorded before the policy cannot authorize a merge.
+      delete process.env.VERIFICATION_REQUIRE_ATTESTATION;
+      const defect3 = await confirmedCase();
+      const patch3 = await createPatch(defect3);
+      const patch3Id = patch3.body.id as string;
+      await passedVerification(patch3Id);
+      process.env.VERIFICATION_REQUIRE_ATTESTATION = 'true';
+      const blocked = await api(app)
+        .post(`${patchesPath()}/${patch3Id}/merge-authorizations`)
+        .set(bearer(tenant.member.token))
+        .send({ reason: 'Unattested run' });
+      expect(blocked.status).toBe(409);
+    } finally {
+      if (previousRunners === undefined) delete process.env.VERIFICATION_TRUSTED_RUNNERS;
+      else process.env.VERIFICATION_TRUSTED_RUNNERS = previousRunners;
+      if (previousRequired === undefined) delete process.env.VERIFICATION_REQUIRE_ATTESTATION;
+      else process.env.VERIFICATION_REQUIRE_ATTESTATION = previousRequired;
+    }
   });
 
   it('exposes the domain permissions used by migrations and role grants', async () => {

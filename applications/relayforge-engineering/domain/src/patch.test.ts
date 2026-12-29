@@ -7,11 +7,14 @@ import {
   MERGE_EXECUTE_ACTION,
   PATCH_ARTIFACT_TYPE,
   TEST_REPORT_ARTIFACT_TYPE,
+  RUNNER_ATTESTATION_SCHEMA,
+  RUNNER_ATTESTATION_VERSION,
   TEST_REPORT_SCHEMA,
   TEST_REPORT_SCHEMA_VERSION,
   buildMergeSnapshot,
   mergeSnapshotHash,
   stableCanonicalJson,
+  validateRunnerAttestationStatement,
   validateTestReport,
   type MergeSnapshot,
 } from './patch';
@@ -339,5 +342,62 @@ describe('stableCanonicalJson edge cases', () => {
     expect(stableCanonicalJson(null)).toBe('null');
     expect(stableCanonicalJson([2, { b: 1, a: 2 }, null])).toBe('[2,{"a":2,"b":1},null]');
     expect(stableCanonicalJson({ a: 1, b: undefined })).toBe('{"a":1}');
+  });
+});
+
+describe('validateRunnerAttestationStatement', () => {
+  const now = new Date('2026-12-29T12:00:00.000Z');
+  const valid = {
+    schema: RUNNER_ATTESTATION_SCHEMA,
+    version: RUNNER_ATTESTATION_VERSION,
+    issuer: 'ci-runner',
+    repository: 'wx4766/relayforge',
+    workflow: '.github/workflows/verify.yml',
+    runId: 'run-42',
+    headSha: HEAD,
+    verificationRunId: '00000000-0000-4000-8000-000000000001',
+    reportSha256: 'f'.repeat(64),
+    issuedAt: '2026-12-29T11:59:00.000Z',
+  };
+
+  it('accepts a closed, fresh statement bound to a run and report', () => {
+    const result = validateRunnerAttestationStatement(valid, { now });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.statement).toEqual(valid);
+    }
+  });
+
+  it('rejects non-objects, unknown fields and malformed bindings', () => {
+    expect(validateRunnerAttestationStatement(null, { now }).ok).toBe(false);
+    expect(validateRunnerAttestationStatement({ ...valid, extra: true }, { now }).ok).toBe(false);
+    const invalidCases: Record<string, unknown>[] = [
+      { ...valid, schema: 'wrong' },
+      { ...valid, version: '2.0' },
+      { ...valid, issuer: ' ' },
+      { ...valid, workflow: '' },
+      { ...valid, runId: '' },
+      { ...valid, repository: 'not-a-repo' },
+      { ...valid, headSha: 'short' },
+      { ...valid, verificationRunId: 'not-uuid' },
+      { ...valid, reportSha256: 'F'.repeat(64) },
+      { ...valid, reportSha256: 'f'.repeat(63) },
+      { ...valid, issuedAt: 'yesterday' },
+      { ...valid, issuedAt: '2026-12-27T12:00:00.000Z' },
+      { ...valid, issuedAt: '2026-12-29T12:06:00.000Z' },
+    ];
+    for (const candidate of invalidCases) {
+      expect(
+        validateRunnerAttestationStatement(candidate, { now }).ok,
+        JSON.stringify(candidate),
+      ).toBe(false);
+    }
+    // maxAgeSeconds override makes an older statement acceptable.
+    expect(
+      validateRunnerAttestationStatement(
+        { ...valid, issuedAt: '2026-12-27T12:00:00.000Z' },
+        { now, maxAgeSeconds: 3 * 86400 },
+      ).ok,
+    ).toBe(true);
   });
 });

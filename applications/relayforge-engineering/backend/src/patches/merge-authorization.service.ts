@@ -19,6 +19,7 @@ import { toDecision } from '../common/serializers';
 import { PolicyService, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { GitHubService, type GitHubPullRequest } from './github/github.service';
+import { attestationRequired } from './attestation';
 import type { CreateMergeAuthorizationDto } from './dto/patch.dto';
 
 export interface MergeAuthorizationView {
@@ -700,6 +701,7 @@ export class MergeAuthorizationService {
     if (!run || run.status !== 'PASSED' || run.verifierPrincipalId === patch.authorPrincipalId) {
       return null;
     }
+    if (attestationRequired() && !run.attestationVerifiedAt) return null;
     if (run.headSha !== patch.headSha) return null;
     if (!run.reportArtifactId || !run.completedAt) return null;
     const artifact: Artifact | null = await this.prisma.artifact.findFirst({

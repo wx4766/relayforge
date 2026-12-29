@@ -318,6 +318,7 @@ export class WorkflowsService {
     workflowInstanceId: string,
     dto: WorkflowEventDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<WorkflowInstanceView> {
     const { scope, workflowInstance } = await this.policy.requireWorkflowInstance(
       actor,
@@ -326,83 +327,93 @@ export class WorkflowsService {
       PERMISSIONS.WORKFLOW_MANAGE,
       ctx,
     );
-    if (workflowInstance.status !== 'WAITING_EVENT') {
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Workflow instance is not waiting for an event',
-      );
-    }
-    if (workflowInstance.waitingEventName !== dto.eventName) {
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Event does not match the awaited event',
-      );
-    }
     assertJsonBudget(dto.payload, MAX_CONTEXT_BYTES, 'payload');
-    const baseState =
-      workflowInstance.state &&
-      typeof workflowInstance.state === 'object' &&
-      !Array.isArray(workflowInstance.state)
-        ? (workflowInstance.state as Record<string, unknown>)
-        : {};
-    const nextState: Record<string, unknown> = {
-      ...baseState,
-      event: { name: dto.eventName, payload: dto.payload ?? null },
-    };
-    assertJsonBudget(nextState, MAX_CONTEXT_BYTES, 'state');
-    const now = new Date();
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const transitioned = await tx.workflowInstance.updateMany({
-        where: {
-          id: workflowInstance.id,
-          status: 'WAITING_EVENT',
-          waitingEventName: dto.eventName,
-        },
-        data: {
-          status: 'COMPLETED',
-          completedAt: now,
-          state: nextState as Prisma.InputJsonValue,
-          version: { increment: 1 },
-        },
-      });
-      if (transitioned.count !== 1) {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ERROR_CODES.CONFLICT,
-          'Workflow instance state changed concurrently',
+    return this.idempotency.execute<WorkflowInstanceView>({
+      actor,
+      scope: 'POST /projects/:projectId/workflow-instances/:workflowInstanceId/events',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, workflowInstanceId, dto }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const current = await tx.workflowInstance.findUniqueOrThrow({
+          where: { id: workflowInstance.id },
+        });
+        if (current.status !== 'WAITING_EVENT') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Workflow instance is not waiting for an event',
+          );
+        }
+        if (current.waitingEventName !== dto.eventName) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Event does not match the awaited event',
+          );
+        }
+        const baseState =
+          current.state && typeof current.state === 'object' && !Array.isArray(current.state)
+            ? (current.state as Record<string, unknown>)
+            : {};
+        const nextState: Record<string, unknown> = {
+          ...baseState,
+          event: { name: dto.eventName, payload: dto.payload ?? null },
+        };
+        assertJsonBudget(nextState, MAX_CONTEXT_BYTES, 'state');
+        const now = new Date();
+        const transitioned = await tx.workflowInstance.updateMany({
+          where: {
+            id: current.id,
+            status: 'WAITING_EVENT',
+            waitingEventName: dto.eventName,
+          },
+          data: {
+            status: 'COMPLETED',
+            completedAt: now,
+            state: nextState as Prisma.InputJsonValue,
+            version: { increment: 1 },
+          },
+        });
+        if (transitioned.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Workflow instance state changed concurrently',
+          );
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.WORKFLOW_EVENT_RECEIVED,
+          resourceType: 'workflow_instance',
+          resourceId: current.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { eventName: dto.eventName },
+        });
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.WORKFLOW_COMPLETED,
+          resourceType: 'workflow_instance',
+          resourceId: current.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { eventName: dto.eventName },
+        });
+        const view = toWorkflowInstance(
+          await tx.workflowInstance.findUniqueOrThrow({ where: { id: current.id } }),
         );
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.WORKFLOW_EVENT_RECEIVED,
-        resourceType: 'workflow_instance',
-        resourceId: workflowInstance.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { eventName: dto.eventName },
-      });
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.WORKFLOW_COMPLETED,
-        resourceType: 'workflow_instance',
-        resourceId: workflowInstance.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { eventName: dto.eventName },
-      });
-      return tx.workflowInstance.findUniqueOrThrow({ where: { id: workflowInstance.id } });
+        return { result: view, response: view };
+      },
     });
-    return toWorkflowInstance(updated);
   }
 
   async cancel(
@@ -411,6 +422,7 @@ export class WorkflowsService {
     workflowInstanceId: string,
     dto: CancelWorkflowDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<WorkflowInstanceView> {
     const { scope, workflowInstance } = await this.policy.requireWorkflowInstance(
       actor,
@@ -419,72 +431,84 @@ export class WorkflowsService {
       PERMISSIONS.WORKFLOW_MANAGE,
       ctx,
     );
-    if (TERMINAL_WORKFLOW_STATUSES.has(workflowInstance.status)) {
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Workflow instance is already finished',
-      );
-    }
-    const now = new Date();
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // Lock order decision -> workflow matches decision resolution to avoid deadlocks.
-      let decisionCancelledCount = 0;
-      if (workflowInstance.waitingDecisionId) {
-        const decisionCancelled = await tx.decision.updateMany({
-          where: { id: workflowInstance.waitingDecisionId, status: 'PENDING' },
-          data: {
-            status: 'CANCELLED',
-            resolutionNote: dto.reason ?? null,
-            resolvedAt: now,
-          },
+    return this.idempotency.execute<WorkflowInstanceView>({
+      actor,
+      scope: 'POST /projects/:projectId/workflow-instances/:workflowInstanceId/cancel',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, workflowInstanceId, dto }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const current = await tx.workflowInstance.findUniqueOrThrow({
+          where: { id: workflowInstance.id },
         });
-        decisionCancelledCount = decisionCancelled.count;
-      }
-      const cancelled = await tx.workflowInstance.updateMany({
-        where: {
-          id: workflowInstance.id,
-          status: { in: ['RUNNING', 'WAITING_EVENT', 'WAITING_DECISION'] },
-        },
-        data: { status: 'CANCELLED', completedAt: now, version: { increment: 1 } },
-      });
-      if (cancelled.count !== 1) {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ERROR_CODES.CONFLICT,
-          'Workflow instance state changed concurrently',
-        );
-      }
-      if (decisionCancelledCount === 1) {
+        if (TERMINAL_WORKFLOW_STATUSES.has(current.status)) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Workflow instance is already finished',
+          );
+        }
+        const now = new Date();
+        // Lock order decision -> workflow matches decision resolution to avoid deadlocks.
+        let decisionCancelledCount = 0;
+        if (current.waitingDecisionId) {
+          const decisionCancelled = await tx.decision.updateMany({
+            where: { id: current.waitingDecisionId, status: 'PENDING' },
+            data: {
+              status: 'CANCELLED',
+              resolutionNote: dto.reason ?? null,
+              resolvedAt: now,
+            },
+          });
+          decisionCancelledCount = decisionCancelled.count;
+        }
+        const cancelled = await tx.workflowInstance.updateMany({
+          where: {
+            id: current.id,
+            status: { in: ['RUNNING', 'WAITING_EVENT', 'WAITING_DECISION'] },
+          },
+          data: { status: 'CANCELLED', completedAt: now, version: { increment: 1 } },
+        });
+        if (cancelled.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Workflow instance state changed concurrently',
+          );
+        }
+        if (decisionCancelledCount === 1) {
+          await this.audit.record({
+            client: tx,
+            organizationId: scope.organization.id,
+            projectId,
+            actorPrincipalId: actor.principalId,
+            actorKind: actor.kind,
+            action: AUDIT_ACTIONS.DECISION_CANCELLED,
+            resourceType: 'decision',
+            resourceId: current.waitingDecisionId as string,
+            outcome: 'SUCCESS',
+            requestId: ctx.requestId,
+            metadata: { workflowInstanceId: current.id },
+          });
+        }
         await this.audit.record({
           client: tx,
           organizationId: scope.organization.id,
           projectId,
           actorPrincipalId: actor.principalId,
           actorKind: actor.kind,
-          action: AUDIT_ACTIONS.DECISION_CANCELLED,
-          resourceType: 'decision',
-          resourceId: workflowInstance.waitingDecisionId as string,
+          action: AUDIT_ACTIONS.WORKFLOW_CANCELLED,
+          resourceType: 'workflow_instance',
+          resourceId: current.id,
           outcome: 'SUCCESS',
           requestId: ctx.requestId,
-          metadata: { workflowInstanceId: workflowInstance.id },
+          metadata: { reason: dto.reason ?? null },
         });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.WORKFLOW_CANCELLED,
-        resourceType: 'workflow_instance',
-        resourceId: workflowInstance.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { reason: dto.reason ?? null },
-      });
-      return tx.workflowInstance.findUniqueOrThrow({ where: { id: workflowInstance.id } });
+        const view = toWorkflowInstance(
+          await tx.workflowInstance.findUniqueOrThrow({ where: { id: current.id } }),
+        );
+        return { result: view, response: view };
+      },
     });
-    return toWorkflowInstance(updated);
   }
 }

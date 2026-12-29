@@ -22,6 +22,7 @@
 | `development/` | `p25-m7-implementation-record.md` | — | P2.5 可用性/trace 补丁与 M7 Patch / Verification / Merge Authorization 实施记录 |
 | `development/` | `security-hardening-baseline.md` | — | 架构师审视整改 Phase 0：基线、威胁模型 v1、不变量、RF-001–RF-020 风险登记 |
 | `development/` | `security-hardening-implementation-record.md` | — | 安全加固 Phase 1 P0 + Phase 2 核心（证据不可变、PR 快照、未授权合并、报告语义、租约围栏、双权限、幂等、Inbox 游标、分布式限流）实施记录 |
+| `development/` | `security-hardening-round2.md` | — | 安全加固 Round 2（RF-008 收尾、Engineering SDK、ACK SQLite Outbox、Trusted Runner Attestation）实施记录 |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |

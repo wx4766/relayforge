@@ -11,6 +11,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { extractStoredPayload } from './merge-authorization.service';
+import { attestationRequired } from './attestation';
 
 export interface WebhookProcessResult {
   status: 'processed' | 'duplicate' | 'ignored' | 'pong';
@@ -552,6 +553,7 @@ export class GithubWebhookService {
         run.verifierPrincipalId === patch.authorPrincipalId ||
         run.verifierPrincipalId !== snapshot.verification.verifierPrincipalId ||
         run.reportArtifactId !== snapshot.verification.reportArtifactId ||
+        (attestationRequired() && !run.attestationVerifiedAt) ||
         !run.completedAt ||
         run.completedAt.toISOString() !== snapshot.verification.completedAt
       ) {

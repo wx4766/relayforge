@@ -233,6 +233,7 @@ export class SessionsService {
     sessionId: string,
     dto: AddSessionParticipantDto,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<SessionParticipantView> {
     const { scope, session } = await this.policy.requireSession(
       actor,
@@ -250,70 +251,83 @@ export class SessionsService {
       'principal',
       ctx,
     );
-    const existing = await this.prisma.sessionParticipant.findUnique({
-      where: { sessionId_principalId: { sessionId: session.id, principalId: principal.id } },
-    });
-    if (existing && existing.status === 'ACTIVE') {
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Principal is already an active session participant',
-      );
-    }
-    const now = new Date();
-    const participant = await this.prisma.$transaction(async (tx) => {
-      const upserted = await tx.sessionParticipant.upsert({
-        where: { sessionId_principalId: { sessionId: session.id, principalId: principal.id } },
-        create: {
-          projectId,
-          sessionId: session.id,
-          principalId: principal.id,
-          role: 'PARTICIPANT',
-          status: 'ACTIVE',
-          joinedAt: now,
-        },
-        update: { role: 'PARTICIPANT', status: 'ACTIVE', joinedAt: now, removedAt: null },
-      });
-      if (session.conversationId) {
-        await tx.conversationMember.upsert({
-          where: {
-            conversationId_principalId: {
-              conversationId: session.conversationId,
-              principalId: principal.id,
-            },
-          },
+    return this.idempotency.execute<SessionParticipantView>({
+      actor,
+      scope: 'POST /projects/:projectId/sessions/:sessionId/participants',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, sessionId, dto }),
+      responseStatus: 201,
+      handler: async (tx) => {
+        const currentSession = await tx.collaborationSession.findUniqueOrThrow({
+          where: { id: session.id },
+        });
+        if (currentSession.status !== 'OPEN') {
+          throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Session is closed');
+        }
+        const existing = await tx.sessionParticipant.findUnique({
+          where: { sessionId_principalId: { sessionId: session.id, principalId: principal.id } },
+        });
+        if (existing && existing.status === 'ACTIVE') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Principal is already an active session participant',
+          );
+        }
+        const now = new Date();
+        const upserted = await tx.sessionParticipant.upsert({
+          where: { sessionId_principalId: { sessionId: session.id, principalId: principal.id } },
           create: {
             projectId,
-            conversationId: session.conversationId,
+            sessionId: session.id,
             principalId: principal.id,
-            role: 'MEMBER',
+            role: 'PARTICIPANT',
             status: 'ACTIVE',
             joinedAt: now,
           },
-          update: {
-            role: 'MEMBER',
-            status: 'ACTIVE',
-            joinedAt: now,
-            removedAt: null,
-          },
+          update: { role: 'PARTICIPANT', status: 'ACTIVE', joinedAt: now, removedAt: null },
         });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.SESSION_PARTICIPANT_ADDED,
-        resourceType: 'collaboration_session',
-        resourceId: session.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { principalId: principal.id, reactivated: Boolean(existing) },
-      });
-      return upserted;
+        if (currentSession.conversationId) {
+          await tx.conversationMember.upsert({
+            where: {
+              conversationId_principalId: {
+                conversationId: currentSession.conversationId,
+                principalId: principal.id,
+              },
+            },
+            create: {
+              projectId,
+              conversationId: currentSession.conversationId,
+              principalId: principal.id,
+              role: 'MEMBER',
+              status: 'ACTIVE',
+              joinedAt: now,
+            },
+            update: {
+              role: 'MEMBER',
+              status: 'ACTIVE',
+              joinedAt: now,
+              removedAt: null,
+            },
+          });
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.SESSION_PARTICIPANT_ADDED,
+          resourceType: 'collaboration_session',
+          resourceId: session.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { principalId: principal.id, reactivated: Boolean(existing) },
+        });
+        const view = toSessionParticipant(upserted, principal);
+        return { result: view, response: view };
+      },
     });
-    return toSessionParticipant(participant, principal);
   }
 
   async removeParticipant(
@@ -322,6 +336,7 @@ export class SessionsService {
     sessionId: string,
     principalId: string,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<void> {
     const { scope, session } = await this.policy.requireSession(
       actor,
@@ -331,49 +346,73 @@ export class SessionsService {
       ctx,
       { requireOpen: true, requireFacilitator: true },
     );
-    const target = await this.prisma.sessionParticipant.findUnique({
-      where: { sessionId_principalId: { sessionId: session.id, principalId } },
-    });
-    if (!target || target.status !== 'ACTIVE') {
-      throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Session participant not found');
-    }
-    if (target.role === 'FACILITATOR') {
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Session facilitator cannot be removed; close the session instead',
-      );
-    }
-    const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.sessionParticipant.updateMany({
-        where: { id: target.id, status: 'ACTIVE' },
-        data: { status: 'REMOVED', removedAt: now },
-      });
-      if (updated.count !== 1) return;
-      if (session.conversationId) {
-        await tx.conversationMember.updateMany({
-          where: {
-            conversationId: session.conversationId,
-            principalId,
-            status: 'ACTIVE',
-          },
+    await this.idempotency.execute<void>({
+      actor,
+      scope: 'DELETE /projects/:projectId/sessions/:sessionId/participants/:principalId',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, sessionId, principalId }),
+      responseStatus: 204,
+      handler: async (tx) => {
+        const currentSession = await tx.collaborationSession.findUniqueOrThrow({
+          where: { id: session.id },
+        });
+        if (currentSession.status !== 'OPEN') {
+          throw apiError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, 'Session is closed');
+        }
+        const target = await tx.sessionParticipant.findUnique({
+          where: { sessionId_principalId: { sessionId: session.id, principalId } },
+        });
+        if (!target || target.status !== 'ACTIVE') {
+          throw apiError(
+            HttpStatus.NOT_FOUND,
+            ERROR_CODES.NOT_FOUND,
+            'Session participant not found',
+          );
+        }
+        if (target.role === 'FACILITATOR') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Session facilitator cannot be removed; close the session instead',
+          );
+        }
+        const now = new Date();
+        const updated = await tx.sessionParticipant.updateMany({
+          where: { id: target.id, status: 'ACTIVE' },
           data: { status: 'REMOVED', removedAt: now },
         });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.SESSION_PARTICIPANT_REMOVED,
-        resourceType: 'collaboration_session',
-        resourceId: session.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { principalId },
-      });
+        if (updated.count !== 1) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Session participant state changed concurrently',
+          );
+        }
+        if (currentSession.conversationId) {
+          await tx.conversationMember.updateMany({
+            where: {
+              conversationId: currentSession.conversationId,
+              principalId,
+              status: 'ACTIVE',
+            },
+            data: { status: 'REMOVED', removedAt: now },
+          });
+        }
+        await this.audit.record({
+          client: tx,
+          organizationId: scope.organization.id,
+          projectId,
+          actorPrincipalId: actor.principalId,
+          actorKind: actor.kind,
+          action: AUDIT_ACTIONS.SESSION_PARTICIPANT_REMOVED,
+          resourceType: 'collaboration_session',
+          resourceId: session.id,
+          outcome: 'SUCCESS',
+          requestId: ctx.requestId,
+          metadata: { principalId },
+        });
+        return { result: undefined, response: {} };
+      },
     });
   }
 
@@ -382,6 +421,7 @@ export class SessionsService {
     projectId: string,
     sessionId: string,
     ctx: RequestContext,
+    rawKey?: string,
   ): Promise<SessionView> {
     const { scope, session } = await this.policy.requireSession(
       actor,
@@ -391,31 +431,45 @@ export class SessionsService {
       ctx,
       { requireFacilitator: true },
     );
-    if (session.status === 'CLOSED') return toSession(session);
-    const now = new Date();
-    const closed = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.collaborationSession.updateMany({
-        where: { id: session.id, status: 'OPEN' },
-        data: { status: 'CLOSED', closedAt: now },
-      });
-      if (updated.count !== 1) {
-        return tx.collaborationSession.findUniqueOrThrow({ where: { id: session.id } });
-      }
-      await this.audit.record({
-        client: tx,
-        organizationId: scope.organization.id,
-        projectId,
-        actorPrincipalId: actor.principalId,
-        actorKind: actor.kind,
-        action: AUDIT_ACTIONS.SESSION_CLOSED,
-        resourceType: 'collaboration_session',
-        resourceId: session.id,
-        outcome: 'SUCCESS',
-        requestId: ctx.requestId,
-        metadata: { workItemId: session.workItemId },
-      });
-      return tx.collaborationSession.findUniqueOrThrow({ where: { id: session.id } });
+    return this.idempotency.execute<SessionView>({
+      actor,
+      scope: 'POST /projects/:projectId/sessions/:sessionId/close',
+      key: this.idempotency.normalizeKey(rawKey),
+      requestHash: this.idempotency.hashRequest({ projectId, sessionId }),
+      responseStatus: 200,
+      handler: async (tx) => {
+        const current = await tx.collaborationSession.findUniqueOrThrow({
+          where: { id: session.id },
+        });
+        if (current.status === 'CLOSED') {
+          const view = toSession(current);
+          return { result: view, response: view };
+        }
+        const now = new Date();
+        const updated = await tx.collaborationSession.updateMany({
+          where: { id: current.id, status: 'OPEN' },
+          data: { status: 'CLOSED', closedAt: now },
+        });
+        if (updated.count === 1) {
+          await this.audit.record({
+            client: tx,
+            organizationId: scope.organization.id,
+            projectId,
+            actorPrincipalId: actor.principalId,
+            actorKind: actor.kind,
+            action: AUDIT_ACTIONS.SESSION_CLOSED,
+            resourceType: 'collaboration_session',
+            resourceId: current.id,
+            outcome: 'SUCCESS',
+            requestId: ctx.requestId,
+            metadata: { workItemId: current.workItemId },
+          });
+        }
+        const view = toSession(
+          await tx.collaborationSession.findUniqueOrThrow({ where: { id: current.id } }),
+        );
+        return { result: view, response: view };
+      },
     });
-    return toSession(closed);
   }
 }

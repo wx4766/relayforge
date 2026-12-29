@@ -236,4 +236,131 @@ describe.skipIf(!testDatabaseUrl)('P1 RF-008 idempotency for side-effect writes'
       }),
     ).toBe(1);
   });
+  it('replays session participant/close and workflow event/cancel commands', async () => {
+    // Session: add participant, replay, then remove and close with keys.
+    const addKey = `session-add-${randomUUID()}`;
+    const add = () =>
+      api(app)
+        .post(`${projectPath()}/sessions/${tenant.sessionId}/participants`)
+        .set(bearer(tenant.admin.token))
+        .set('Idempotency-Key', addKey)
+        .send({ principalId: tenant.viewer.principalId });
+    const added = await add();
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ principalId: tenant.viewer.principalId, status: 'ACTIVE' });
+    const addReplay = await add();
+    expect(addReplay.status).toBe(201);
+    expect(addReplay.body.id).toBe(added.body.id);
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          resourceId: tenant.sessionId,
+          action: AUDIT_ACTIONS.SESSION_PARTICIPANT_ADDED,
+        },
+      }),
+    ).toBe(1);
+    const addConflict = await api(app)
+      .post(`${projectPath()}/sessions/${tenant.sessionId}/participants`)
+      .set(bearer(tenant.admin.token))
+      .set('Idempotency-Key', addKey)
+      .send({ principalId: tenant.member.principalId });
+    expect(addConflict.status).toBe(409);
+
+    const removeKey = `session-remove-${randomUUID()}`;
+    const remove = () =>
+      api(app)
+        .delete(
+          `${projectPath()}/sessions/${tenant.sessionId}/participants/${tenant.viewer.principalId}`,
+        )
+        .set(bearer(tenant.admin.token))
+        .set('Idempotency-Key', removeKey);
+    expect((await remove()).status).toBe(204);
+    expect((await remove()).status).toBe(204);
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          resourceId: tenant.sessionId,
+          action: AUDIT_ACTIONS.SESSION_PARTICIPANT_REMOVED,
+        },
+      }),
+    ).toBe(1);
+
+    const closeKey = `session-close-${randomUUID()}`;
+    const close = () =>
+      api(app)
+        .post(`${projectPath()}/sessions/${tenant.sessionId}/close`)
+        .set(bearer(tenant.admin.token))
+        .set('Idempotency-Key', closeKey)
+        .send({});
+    const closed = await close();
+    expect(closed.status).toBe(200);
+    expect(closed.body.status).toBe('CLOSED');
+    const closeReplay = await close();
+    expect(closeReplay.status).toBe(200);
+    expect(closeReplay.body.closedAt).toBe(closed.body.closedAt);
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: tenant.sessionId, action: AUDIT_ACTIONS.SESSION_CLOSED },
+      }),
+    ).toBe(1);
+
+    // Workflow: fixture event-gate instance completes on a keyed event; replay is idempotent.
+    const eventKey = `workflow-event-${randomUUID()}`;
+    const sendEvent = (withKey: boolean) => {
+      const request = api(app)
+        .post(`${projectPath()}/workflow-instances/${tenant.workflowInstanceId}/events`)
+        .set(bearer(tenant.admin.token))
+        .send({ eventName: 'ack.workflow.resume', payload: { ok: true } });
+      if (withKey) request.set('Idempotency-Key', eventKey);
+      return request;
+    };
+    const signalled = await sendEvent(true);
+    expect(signalled.status).toBe(200);
+    expect(signalled.body.status).toBe('COMPLETED');
+    const eventReplay = await sendEvent(true);
+    expect(eventReplay.status).toBe(200);
+    expect(eventReplay.body.version).toBe(signalled.body.version);
+    expect(
+      await prisma.auditEvent.count({
+        where: {
+          resourceId: tenant.workflowInstanceId,
+          action: AUDIT_ACTIONS.WORKFLOW_EVENT_RECEIVED,
+        },
+      }),
+    ).toBe(1);
+    expect((await sendEvent(false)).status).toBe(409);
+
+    // Workflow cancel replay on a fresh event-gate instance.
+    const created = await api(app)
+      .post(`${projectPath()}/workflow-instances`)
+      .set(bearer(tenant.admin.token))
+      .send({
+        definitionKey: 'ack.workflow.event-gate',
+        workItemId: tenant.workItemId,
+        title: 'Cancel workflow',
+      });
+    expect(created.status).toBe(201);
+    const workflowId = created.body.id as string;
+    const cancelKey = `workflow-cancel-${randomUUID()}`;
+    const cancel = (withKey: boolean) => {
+      const request = api(app)
+        .post(`${projectPath()}/workflow-instances/${workflowId}/cancel`)
+        .set(bearer(tenant.admin.token))
+        .send({ reason: 'No longer needed' });
+      if (withKey) request.set('Idempotency-Key', cancelKey);
+      return request;
+    };
+    const cancelled = await cancel(true);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.status).toBe('CANCELLED');
+    const cancelReplay = await cancel(true);
+    expect(cancelReplay.status).toBe(200);
+    expect(cancelReplay.body.version).toBe(cancelled.body.version);
+    expect(
+      await prisma.auditEvent.count({
+        where: { resourceId: workflowId, action: AUDIT_ACTIONS.WORKFLOW_CANCELLED },
+      }),
+    ).toBe(1);
+    expect((await cancel(false)).status).toBe(409);
+  });
 });
