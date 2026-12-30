@@ -27,7 +27,7 @@
 | 安全加固 Round 1（架构师审视 P0/P1：证据不可变、PR 快照绑定、未授权合并分离、报告语义、租约令牌围栏、双权限审批、关键命令幂等、Inbox SQL 游标、分布式限流、工程 CLI） | ✅ P0 全部 + P1 核心（52 文件 / 289 条测试；10 迁移/42 表；`docs/development/security-hardening-implementation-record.md`） |
 | 安全加固 Round 2（RF-008 收尾：Session/Workflow 幂等；RF-011 `@relayforge/engineering-sdk`；RF-012 ACK SQLite Outbox；RF-013 Trusted Runner Attestation） | ✅（54 文件 / 303 条测试；11 迁移/42 表；`docs/development/security-hardening-round2.md`） |
 | RF-014 OpenTelemetry traces & metrics（Span/指标/API↔Worker↔Agent 关联、Collector 与告警规则） | ✅（57 文件 / 319 条测试；11 迁移/42 表不变；`docs/development/rf-014-opentelemetry.md`） |
-| Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成，**RF-017 独立审查待非实现方签署**（审查包 `docs/development/rf-017-review-pack.md`）；详见 `docs/development/phase4-production-readiness.md` 与 `docs/development/production-deployment.md` |
+| Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成；**RF-017 已由非实现方独立复核并签署（2026-12-31，审查提交 `631c045`，15/15 通过，附 5 条非阻断建议）**；详见 `docs/development/rf-017-review-pack.md`、`phase4-production-readiness.md` 与 `production-deployment.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；Phase 5 Incident Pack / Agent Eval 待推进）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#6 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。
@@ -172,7 +172,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - 可观测性（RF-014）：`docs/development/rf-014-opentelemetry.md`
 - Phase 4 生产就绪实施记录：`docs/development/phase4-production-readiness.md`
 - 生产部署与运维手册：`docs/development/production-deployment.md`
-- RF-017 独立安全审查包：`docs/development/rf-017-review-pack.md`
+- RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
 ## 参与贡献

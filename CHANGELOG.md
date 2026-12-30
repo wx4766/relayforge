@@ -12,7 +12,7 @@
 - **RF-015 真实 S3 + 公网 Webhook**：`scripts/s3-real-smoke.mjs` 对启用 Versioning 的 S3 兼容网关验证 staging PUT / CopyObject versionId / 不可变对象防重放 / 预签名 GET；真实 GitHub dogfood PR #2 全链路（缺陷 `CONFIRMED` → 补丁 → 独立验证 → 合并授权 → `relayforge/merge-authorization=success` → merge `d3283aa` → 公网 Webhook → `MERGED` + 完整审计），详见 `docs/development/dogfood-notes.md` Round 3
 - **RF-016 备份恢复与故障注入**：`deploy/backup/{backup,restore}-postgres.sh`（custom dump + SHA-256 + `pg_restore --list` 校验 + 保留策略；校验和 + 单事务恢复）；`scripts/backup-restore-drill.mjs` 端到端演练（真实 dogfood 库 44 表 / 12 迁移 / 264 行一致，恢复后业务读写 + 真实 S3 工件下载校验通过）；新增 `tests/reliability/` 覆盖 S3/GitHub/DB 故障、崩溃租约回收、SIGKILL 恢复，并纳入 `vitest.config.ts` 与 `pnpm test:ci`
 - **生产部署包**：多阶段 `Dockerfile`（非 root、生产依赖 + Prisma CLI、HEALTHCHECK 调 `/health/ready`）、`docker-compose.prod.yml`（postgres + migrate 一次性任务 + api + worker + nginx + Docker secrets）、`deploy/nginx/relayforge.conf`（TLS 1.2/1.3、安全头、4 MiB 请求体、Webhook 原文透传）、`deploy/s3/lifecycle-policy.json`、`deploy/secrets/README.md`、`deploy/README.md`、`docs/development/production-deployment.md`
-- **RF-017 独立审查准备**：`docs/development/rf-017-review-pack.md`（威胁模型不变量、复现命令、15 条审查问题、签署页）；**独立签署仍需非实现方完成**，状态标为 🟡
+- **RF-017 独立审查**：`docs/development/rf-017-review-pack.md` 完成非实现方复核并签署 §5（2026-12-31，审查提交 `631c045`）：15/15 结论「通过」，无 Critical/High，附 5 条非阻断改进建议（审批策略事务内评估、Finalize 补偿前复核、restore 侧车缺失 fail-closed、sync 使用实时 PR 值、S3 历史版本保留策略）；复核重跑 `test:ci` 66 文件 / 346 条 / 0 skipped + 迁移门禁 + 全部静态门禁通过
 - **测试**：全量 **66 文件 / 346 条 / 0 skipped**（+9 文件 / +27 条；`tests/reliability/` 7 条纳入 `test:ci`）；覆盖率 lines 92.99% / statements 91.57% / functions 97.70% / branches 82.21%；`pnpm test:migration` 独立空库 PASSED（12 迁移）
 
 ### Observability — RF-014 OpenTelemetry traces & metrics
