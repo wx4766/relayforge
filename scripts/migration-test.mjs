@@ -267,6 +267,20 @@ async function main() {
       names.includes('20261229110000_p1_runner_attestation'),
       'migration 20261229110000_p1_runner_attestation recorded as applied',
     );
+    assert(
+      names.includes('20261230120000_phase4_health_indexes'),
+      'migration 20261230120000_phase4_health_indexes recorded as applied',
+    );
+    const healthIndexes = await query(
+      client,
+      `select indexname from pg_indexes
+        where schemaname = 'public'
+          and indexname in ('inbox_entries_status_created_at_idx', 'artifacts_status_created_at_idx')`,
+    );
+    assert(
+      healthIndexes.length === 2,
+      'Phase 4 health/lifecycle indexes exist on inbox_entries and artifacts',
+    );
 
     const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
     assert(

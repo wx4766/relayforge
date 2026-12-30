@@ -7,6 +7,8 @@ import { DeliveryService } from './delivery/delivery.service';
 import { DecisionsService } from './work/decisions.service';
 import { ExecutionsService } from './work/executions.service';
 import { RateLimitService } from './common/rate-limit.service';
+import { ArtifactsService } from './artifacts/artifacts.service';
+import { createJsonLogger } from './observability/logger';
 import { shutdownTelemetry, startTelemetry } from './observability/telemetry';
 
 /**
@@ -16,15 +18,18 @@ import { shutdownTelemetry, startTelemetry } from './observability/telemetry';
  */
 async function bootstrap(): Promise<void> {
   loadLocalEnv();
+  const loggerService = createJsonLogger({ service: 'relayforge-engineering-worker' });
+  Logger.overrideLogger(loggerService);
   const logger = new Logger('Worker');
   startTelemetry({ defaultServiceName: 'relayforge-engineering-worker' });
   const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn', 'log'],
+    logger: loggerService,
   });
   const delivery = app.get(DeliveryService);
   const executions = app.get(ExecutionsService);
   const decisions = app.get(DecisionsService);
   const rateLimit = app.get(RateLimitService);
+  const artifacts = app.get(ArtifactsService);
   const pollIntervalMs = Math.max(100, Number(process.env.WORKER_POLL_INTERVAL_MS ?? 1000) || 1000);
   const workerId = process.env.WORKER_ID ?? `worker-${process.pid}`;
   let stopping = false;
@@ -41,16 +46,18 @@ async function bootstrap(): Promise<void> {
         const leasesExpired = await executions.expireDueLeases();
         const decisionsExpired = await decisions.expireDueDecisions();
         await rateLimit.sweepExpired();
+        const uploadsExpired = await artifacts.sweepStalePendingUploads();
         if (
           summary.eventsProcessed > 0 ||
           summary.eventsFailed > 0 ||
           summary.deliveriesProcessed > 0 ||
           summary.deliveriesFailed > 0 ||
           leasesExpired > 0 ||
-          decisionsExpired > 0
+          decisionsExpired > 0 ||
+          uploadsExpired > 0
         ) {
           logger.log(
-            `dispatch events=${summary.eventsProcessed}/${summary.eventsClaimed} deliveries=${summary.deliveriesProcessed} failed=${summary.eventsFailed}/${summary.deliveriesFailed} leasesExpired=${leasesExpired} decisionsExpired=${decisionsExpired}`,
+            `dispatch events=${summary.eventsProcessed}/${summary.eventsClaimed} deliveries=${summary.deliveriesProcessed} failed=${summary.eventsFailed}/${summary.deliveriesFailed} leasesExpired=${leasesExpired} decisionsExpired=${decisionsExpired} uploadsExpired=${uploadsExpired}`,
           );
         }
       } catch (error) {

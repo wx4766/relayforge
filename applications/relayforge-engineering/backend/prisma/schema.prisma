@@ -818,6 +818,8 @@ model Artifact {
   @@index([projectId, status])
   @@index([projectId, workItemId])
   @@index([projectId, executionId])
+  /// Lifecycle sweep: stale PENDING_UPLOAD artifacts and health aggregates.
+  @@index([status, createdAt])
   @@map("artifacts")
 }
 
@@ -956,6 +958,8 @@ model InboxEntry {
   @@unique([messageId, recipientPrincipalId])
   @@index([recipientPrincipalId, status, createdAt])
   @@index([projectId, createdAt])
+  /// Worker health: pending inbox count and oldest pending age across tenants.
+  @@index([status, createdAt])
   @@map("inbox_entries")
 }
 

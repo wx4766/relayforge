@@ -116,10 +116,12 @@ describe.skipIf(!testDatabaseUrl)('Worker processes (outbox dispatcher)', () => 
   beforeAll(async () => {
     // Boot the real compiled entrypoint (docs/decisions/ADR-0001: Nest DI needs
     // tsc's emitDecoratorMetadata; tsx/esbuild cannot resolve provider tokens).
+    // tsc + Nest bootstrap can exceed the default 10s hook timeout under heavy
+    // parallel test load, so allow a generous startup window here.
     execFileSync(tscBin, ['-p', 'tsconfig.json'], { cwd: backendRoot, stdio: 'pipe' });
     app = await createTestApp();
     prisma = createTestPrisma();
-  });
+  }, 60_000);
 
   beforeEach(async () => {
     await resetDatabase(prisma);

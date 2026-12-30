@@ -34,6 +34,7 @@ export default defineConfig({
       'tests/contract/**/*.test.ts',
       'tests/integration/**/*.test.ts',
       'tests/security/**/*.test.ts',
+      'tests/reliability/**/*.test.ts',
       'tests/e2e/**/*.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**'],

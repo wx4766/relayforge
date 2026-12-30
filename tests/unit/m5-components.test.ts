@@ -317,6 +317,61 @@ describe('S3ObjectStorage', () => {
     expect(await storage.headObject('missing')).toBeNull();
     expect(await storage.digestObject('missing')).toBeNull();
   });
+
+  it('probes bucket health and reports versioning status without throwing', async () => {
+    const commands: string[] = [];
+    const healthy = {
+      send: async (command: { constructor: { name: string } }) => {
+        commands.push(command.constructor.name);
+        if (command.constructor.name === 'GetBucketVersioningCommand') {
+          return { Status: 'Enabled' };
+        }
+        return {};
+      },
+    } as unknown as S3Client;
+    const storage = new S3ObjectStorage(S3_CONFIG, healthy);
+    expect(await storage.checkHealth()).toEqual({ ok: true, versioning: 'Enabled' });
+    expect(commands).toEqual(['HeadBucketCommand', 'GetBucketVersioningCommand']);
+
+    const unversioned = {
+      send: async (command: { constructor: { name: string } }) => {
+        if (command.constructor.name === 'GetBucketVersioningCommand') return {};
+        return {};
+      },
+    } as unknown as S3Client;
+    expect(await new S3ObjectStorage(S3_CONFIG, unversioned).checkHealth()).toEqual({
+      ok: true,
+      versioning: 'Disabled',
+    });
+
+    const versioningDenied = {
+      send: async (command: { constructor: { name: string } }) => {
+        if (command.constructor.name === 'GetBucketVersioningCommand') {
+          throw new Error('AccessDenied');
+        }
+        return {};
+      },
+    } as unknown as S3Client;
+    expect(await new S3ObjectStorage(S3_CONFIG, versioningDenied).checkHealth()).toEqual({
+      ok: true,
+      versioning: null,
+    });
+
+    const unreachable = {
+      send: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    } as unknown as S3Client;
+    expect(await new S3ObjectStorage(S3_CONFIG, unreachable).checkHealth()).toEqual({
+      ok: false,
+      detail: 'connect ECONNREFUSED',
+    });
+
+    expect(await new InMemoryObjectStorage().checkHealth()).toEqual({
+      ok: true,
+      versioning: 'in-memory',
+    });
+  });
 });
 
 describe('bounded object buffer reads (M7 structured reports)', () => {

@@ -1,0 +1,188 @@
+# Production deployment for RelayForge (Phase 4).
+#
+#   cp deploy/secrets/README.md          # create the secret files described there
+#   cp deploy/nginx/relayforge.conf ...
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Components: PostgreSQL (persistent volume), one-shot migration job, API
+# (serves the built console), outbox/delivery worker, nginx TLS reverse proxy.
+# Secrets are injected as files via Docker secrets and read through the
+# `<NAME>_FILE` convention by the backend (see src/env.ts); no secret values
+# are baked into images or committed to the repository.
+
+name: relayforge-prod
+
+x-app-image: &app-image
+  image: ${RELAYFORGE_IMAGE:-relayforge:latest}
+  build:
+    context: .
+    target: runtime
+
+# Shared application environment. DATABASE_URL and other secrets are provided
+# as files instead of inline values (mapped in each service's `secrets`).
+x-app-env: &app-env
+  NODE_ENV: production
+  DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+  DATABASE_URL_FILE: /run/secrets/database_url
+  AUTH_JWT_SECRET_FILE: /run/secrets/auth_jwt_secret
+  AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
+  AUTH_REFRESH_TOKEN_TTL_SECONDS: ${AUTH_REFRESH_TOKEN_TTL_SECONDS:-2592000}
+  AUTH_LOGIN_MAX_FAILURES: ${AUTH_LOGIN_MAX_FAILURES:-5}
+  AUTH_LOGIN_LOCK_SECONDS: ${AUTH_LOGIN_LOCK_SECONDS:-900}
+  TRUST_PROXY: '1'
+  S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT to your S3-compatible endpoint}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-relayforge-artifacts}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  S3_AUTO_CREATE_BUCKET: 'false'
+  S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+  S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+  GITHUB_TOKEN_FILE: /run/secrets/github_token
+  GITHUB_WEBHOOK_SECRET_FILE: /run/secrets/github_webhook_secret
+  GITHUB_ALLOWED_REPOSITORIES: ${GITHUB_ALLOWED_REPOSITORIES:-}
+  CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
+  VERIFICATION_REQUIRE_ATTESTATION: ${VERIFICATION_REQUIRE_ATTESTATION:-false}
+  VERIFICATION_MAX_SKIPPED_RATIO: ${VERIFICATION_MAX_SKIPPED_RATIO:-0}
+  ARTIFACT_PENDING_UPLOAD_TTL_SECONDS: ${ARTIFACT_PENDING_UPLOAD_TTL_SECONDS:-86400}
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-60000}
+  OTEL_LOGS_ENABLED: ${OTEL_LOGS_ENABLED:-true}
+
+x-app-secrets: &app-secrets
+  - database_url
+  - auth_jwt_secret
+  - s3_access_key
+  - s3_secret_key
+  - github_token
+  - github_webhook_secret
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: relayforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-relayforge}
+      POSTGRES_DB: ${POSTGRES_DB:-relayforge}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - relayforge_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-relayforge} -d ${POSTGRES_DB:-relayforge}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - backend
+
+  migrate:
+    <<: *app-image
+    container_name: relayforge-migrate
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        export DATABASE_URL="$$(cat /run/secrets/database_url)" &&
+        node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
+    secrets:
+      - database_url
+    networks:
+      - backend
+
+  api:
+    <<: *app-image
+    container_name: relayforge-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *app-env
+      PORT: '3000'
+      FRONTEND_DIST_DIR: /app/frontend-dist
+      WORKER_HEALTH_MAX_BACKLOG: ${WORKER_HEALTH_MAX_BACKLOG:-100}
+      WORKER_HEALTH_MAX_INBOX_AGE_SECONDS: ${WORKER_HEALTH_MAX_INBOX_AGE_SECONDS:-300}
+      HEALTH_CHECK_TIMEOUT_MS: ${HEALTH_CHECK_TIMEOUT_MS:-2000}
+    secrets: *app-secrets
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - backend
+
+  worker:
+    <<: *app-image
+    container_name: relayforge-worker
+    restart: unless-stopped
+    command: ['node', 'dist/worker.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *app-env
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      WORKER_ID: ${WORKER_ID:-relayforge-worker}
+    secrets: *app-secrets
+    networks:
+      - backend
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: relayforge-nginx
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/nginx/relayforge.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs/fullchain.pem:/etc/nginx/certs/fullchain.pem:ro
+      - ./deploy/certs/privkey.pem:/etc/nginx/certs/privkey.pem:ro
+    networks:
+      - backend
+
+secrets:
+  postgres_password:
+    file: ./deploy/secrets/postgres_password
+  database_url:
+    file: ./deploy/secrets/database_url
+  auth_jwt_secret:
+    file: ./deploy/secrets/auth_jwt_secret
+  s3_access_key:
+    file: ./deploy/secrets/s3_access_key
+  s3_secret_key:
+    file: ./deploy/secrets/s3_secret_key
+  github_token:
+    file: ./deploy/secrets/github_token
+  github_webhook_secret:
+    file: ./deploy/secrets/github_webhook_secret
+
+volumes:
+  relayforge_pgdata:
+
+networks:
+  backend:
+    driver: bridge

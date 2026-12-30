@@ -3,6 +3,7 @@ import type {
   ObjectDigest,
   ObjectHead,
   ObjectStorage,
+  ObjectStorageHealth,
   PresignedDownload,
   PresignedUpload,
 } from './object-storage';
@@ -101,5 +102,9 @@ export class InMemoryObjectStorage implements ObjectStorage {
 
   async deleteObject(key: string): Promise<void> {
     this.objects.delete(key);
+  }
+
+  async checkHealth(): Promise<ObjectStorageHealth> {
+    return { ok: true, versioning: 'in-memory' };
   }
 }

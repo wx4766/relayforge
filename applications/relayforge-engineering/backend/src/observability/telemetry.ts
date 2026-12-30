@@ -1,9 +1,11 @@
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { PeriodicExportingMetricReader, type IMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 
 const DEFAULT_SERVICE_NAME = 'relayforge-engineering-backend';
 const DEFAULT_METRIC_EXPORT_INTERVAL_MS = 60_000;
@@ -14,6 +16,7 @@ export interface TelemetryConfig {
   environment: string;
   metricExportIntervalMs: number;
   prometheus: { port: number; host: string; endpoint: string } | null;
+  logs: boolean;
 }
 
 /** Whether telemetry export is switched on via environment (`OTEL_ENABLED`). */
@@ -50,6 +53,7 @@ export function resolveTelemetryConfig(
     environment: env.DEPLOYMENT_ENVIRONMENT || env.NODE_ENV || 'development',
     metricExportIntervalMs,
     prometheus,
+    logs: env.OTEL_LOGS_ENABLED !== 'false' && env.OTEL_LOGS_ENABLED !== '0',
   };
 }
 
@@ -92,6 +96,9 @@ export function startTelemetry(
     autoDetectResources: false,
     traceExporter: new OTLPTraceExporter(),
     metricReaders,
+    ...(config.logs
+      ? { logRecordProcessors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })] }
+      : {}),
     instrumentations: [],
   });
   sdk.start();

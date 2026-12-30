@@ -46,3 +46,25 @@
 | 7 | 真实 merge 事实经 HMAC 签名 webhook 投递 | ✅ 补丁置 `MERGED` + `mergedAt`，审计含 `mergeCommitSha` / `approvedDecisionId` |
 
 **摩擦点 / 限制**：① GitHub 免费账号的私有仓库不能启用分支保护（403 要求 Pro 或 public），dogfood 沙箱改为 public；② 对象存储本轮使用内存驱动（真实 S3 预签名上传待 M8 生产部署验证）；③ 公网 Webhook 回调未穿透本地环境，使用 `sync` 拉取真实 PR + 对真实 merge 事实手工签名投递验证处理器。
+
+## Round 3 — 2026-12-30（Phase 4：真实 S3 + 真实 GitHub PR + 公网 Webhook 全链路）
+
+环境：`wx4766/relayforge-dogfood` 新分支 `fix/quantity-floor` → PR #2（base `7060ba9`，head `82fda07`，`main` 保护仍要求 `relayforge/merge-authorization`）；RelayForge 后端以 `NODE_ENV=production` 运行（真实 Nest 应用 + PostgreSQL 16 + 真实 S3 兼容网关 VersityGW v1.12.0 且桶 Versioning=Enabled + 真实 GitHub API + 公网 Webhook）。演示数据由 `scripts/demo-seed.mjs` 通过 HTTP API 创建。
+
+| # | 场景 | 结果 |
+|---|---|---|
+| 1 | 健康与依赖自检 | `/health/ready` 200（database/migrations ok）；`/health/dependencies` 200 且 `objectStorage.versioning=Enabled`、`github.status=ok` |
+| 2 | 证据与工件真实 S3 写入 | `demo-checkout-error.log`、`fix.patch`、`test-report.json` 均经预签名 PUT → `finalize` 服务端 Copy 到正式 key；DB `storage_version_id` 全部非空 |
+| 3 | 缺陷定性 `CONFIRMED` | 真实 S3 证据通过；审计/权限通过 |
+| 4 | 补丁提案（PR #2，head `82fda07`） | `PROPOSED`；补丁 Artifact 为真实 S3 对象 |
+| 5 | 独立验证（管理员提交 Schema 1.1 报告，3/3 passed，绑定 run id 与 head SHA） | `PASSED`；报告 Artifact 真实 S3 版本化 |
+| 6 | 合并授权申请（Agent）→ 人类管理员批准 | 决策 `APPROVED`；自批/作者审批策略未被绕过 |
+| 7 | `merge sync` 发布 GitHub commit status | `relayforge/merge-authorization = success`（`Merge authorized by decision b8224ee5`）；同步前 PR `mergeable_state=blocked` |
+| 8 | GitHub merge API 合并 PR #2 | HTTP 200，merge commit `d3283aab90c35b03b229d871adf106f88b09cfff` |
+| 9 | 真实 GitHub `pull_request.closed` Webhook 经公网中继到达 | delivery `36e044dc-040c-11f2-9b82-2e9970097322`，HMAC 验签通过，delivery 去重入库 `github_webhook_deliveries` |
+| 10 | 补丁状态与审计 | `status=MERGED`；审计 `relayforge.engineering.patch.merged`（`source=github_webhook`、`mergeCommitSha`、`approvedDecisionId`、`verificationId`、`snapshotHash`、`deliveryId`、`traceId`） |
+| 11 | 真实 S3 语义专项（`scripts/s3-real-smoke.mjs`） | 版本控制 `Enabled`；CopyObject 返回 `versionId`；staging 重放 PUT 不改变正式不可变对象；预签名 GET 字节与摘要一致 |
+
+**公网 Webhook 路径说明**：沙箱出站免费隧道均不可用或超 10s（Cloudflare quick tunnel 429；localhost.run 免费层限速导致 GitHub ping 500/504；pinggy 无可用地址）。本轮改用 `smee.io` 公共 Webhook 中继：GitHub 投递到 `https://smee.io/<channel>`，本地中继进程通过 SSE 接收原始事件对象并携带 GitHub 原始头（`X-GitHub-Event`、`X-GitHub-Delivery`、`X-Hub-Signature-256`）转发到 `http://127.0.0.1:3101/api/v1/integrations/github/webhook`。验签在原始 payload 上完成（ping 与 pull_request 均通过）；生产部署由 `deploy/nginx/relayforge.conf` 直接以 HTTPS 暴露该端点，无需中继。
+
+**摩擦点 / 限制**：① 沙箱无法提供稳定公网 HTTPS 入口，公网 Webhook 需中继（生产 nginx 方案已交付并做配置语法校验）；② S3 语义用 VersityGW 验证（MinIO/LocalStack 镜像在此环境不可用），真实云厂商 S3 仍建议在部署环境复跑 `scripts/s3-real-smoke.mjs`；③ 其余见 Round 2。

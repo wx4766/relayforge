@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Phase 4 — production readiness (RF-015 / RF-016 / RF-017 + deployment package)
+
+- **健康探针与运维接口**：新增 `/health/live`、`/health/ready`（数据库 + 迁移状态，失败 503 摘流量）、`/health/dependencies`（database/objectStorage/github 分开报告，含 bucket versioning；非关键失败降级 200）、`/health/worker`（outbox/delivery 积压、DLQ、inbox 年龄、租约健康、阈值可配），保留 `/health`；OpenAPI 与授权清单同步至 **137 操作 / 102 path / 113 Schema**，**137 路由 = 9 公开 + 128 受保护（117 跨租户）**
+- **工件上传恢复与生命周期**：新增 `POST /projects/{projectId}/artifacts/{artifactId}/upload-url`（仅上传者或管理员刷新 staging 预签名 URL，正式对象永不签发客户端写 URL）；Worker 清扫过期 `PENDING_UPLOAD`（`ARTIFACT_PENDING_UPLOAD_TTL_SECONDS`）：元数据 `DELETED` + best-effort 删除 staging + 审计 `artifact.upload_expired`；迁移 `20261230120000_phase4_health_indexes`（累计 12 迁移 / 50 权限 / 5 角色 / 103 映射）
+- **受控密文注入与日志**：`loadFileSecrets()` 按允许名单解析 `<NAME>_FILE`（显式 env 优先、不可读失败、空文件跳过、值不落日志）；结构化单行 JSON 日志服务 + 可选 OTel Logs `/v1/logs` 导出（`OTEL_LOGS_ENABLED`）
+- **RF-015 真实 S3 + 公网 Webhook**：`scripts/s3-real-smoke.mjs` 对启用 Versioning 的 S3 兼容网关验证 staging PUT / CopyObject versionId / 不可变对象防重放 / 预签名 GET；真实 GitHub dogfood PR #2 全链路（缺陷 `CONFIRMED` → 补丁 → 独立验证 → 合并授权 → `relayforge/merge-authorization=success` → merge `d3283aa` → 公网 Webhook → `MERGED` + 完整审计），详见 `docs/development/dogfood-notes.md` Round 3
+- **RF-016 备份恢复与故障注入**：`deploy/backup/{backup,restore}-postgres.sh`（custom dump + SHA-256 + `pg_restore --list` 校验 + 保留策略；校验和 + 单事务恢复）；`scripts/backup-restore-drill.mjs` 端到端演练（真实 dogfood 库 44 表 / 12 迁移 / 264 行一致，恢复后业务读写 + 真实 S3 工件下载校验通过）；新增 `tests/reliability/` 覆盖 S3/GitHub/DB 故障、崩溃租约回收、SIGKILL 恢复，并纳入 `vitest.config.ts` 与 `pnpm test:ci`
+- **生产部署包**：多阶段 `Dockerfile`（非 root、生产依赖 + Prisma CLI、HEALTHCHECK 调 `/health/ready`）、`docker-compose.prod.yml`（postgres + migrate 一次性任务 + api + worker + nginx + Docker secrets）、`deploy/nginx/relayforge.conf`（TLS 1.2/1.3、安全头、4 MiB 请求体、Webhook 原文透传）、`deploy/s3/lifecycle-policy.json`、`deploy/secrets/README.md`、`deploy/README.md`、`docs/development/production-deployment.md`
+- **RF-017 独立审查准备**：`docs/development/rf-017-review-pack.md`（威胁模型不变量、复现命令、15 条审查问题、签署页）；**独立签署仍需非实现方完成**，状态标为 🟡
+- **测试**：全量 **66 文件 / 346 条 / 0 skipped**（+9 文件 / +27 条；`tests/reliability/` 7 条纳入 `test:ci`）；覆盖率 lines 92.99% / statements 91.57% / functions 97.70% / branches 82.21%；`pnpm test:migration` 独立空库 PASSED（12 迁移）
+
 ### Observability — RF-014 OpenTelemetry traces & metrics
 
 - **OTel 最小闭环**：新增 `observability/`（`traceparent` 严格解析、自建 ALS span 链接的 `withSpan`/`startSpan`、指标仪器、NodeSDK 启动/关闭）；`OTEL_ENABLED=true` 时启用 OTLP/HTTP traces+metrics，支持 `OTEL_METRICS_PROMETHEUS_PORT` 额外暴露 Prometheus `/metrics`；`ObservabilityService` 在应用关闭时 flush，Worker 退出同样 flush；默认关闭、API no-op 与旧行为一致

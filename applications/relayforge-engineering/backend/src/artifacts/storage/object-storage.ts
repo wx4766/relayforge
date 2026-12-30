@@ -28,6 +28,13 @@ export interface ObjectDigest {
   sizeBytes: number;
 }
 
+export interface ObjectStorageHealth {
+  ok: boolean;
+  detail?: string;
+  /** Bucket versioning status (`Enabled`, `Suspended`, `Disabled`) when known. */
+  versioning?: string | null;
+}
+
 export interface ObjectStorage {
   createUploadUrl(input: {
     key: string;
@@ -57,6 +64,8 @@ export interface ObjectStorage {
    */
   getObjectBuffer(key: string, maxBytes: number): Promise<Buffer | null>;
   deleteObject(key: string): Promise<void>;
+  /** Lightweight dependency health probe (never throws); used by `/health/dependencies`. */
+  checkHealth(): Promise<ObjectStorageHealth>;
 }
 
 /**

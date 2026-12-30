@@ -440,6 +440,8 @@ export const AUDIT_ACTIONS = {
   DECISION_EXPIRED: 'decision.expired',
   DECISION_CANCELLED: 'decision.cancelled',
   ARTIFACT_UPLOAD_REQUESTED: 'artifact.upload_requested',
+  ARTIFACT_UPLOAD_URL_REFRESHED: 'artifact.upload_url_refreshed',
+  ARTIFACT_UPLOAD_EXPIRED: 'artifact.upload_expired',
   ARTIFACT_AVAILABLE: 'artifact.available',
   ARTIFACT_FINALIZE_REJECTED: 'artifact.finalize_rejected',
   ARTIFACT_DOWNLOAD_URL_ISSUED: 'artifact.download_url_issued',
