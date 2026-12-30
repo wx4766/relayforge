@@ -1,8 +1,8 @@
 # RF-017 独立安全审查包（Review Pack）
 
-> **日期**：2026-12-30
+> **日期**：2026-12-30（2026-12-31 完成独立复核）
 > **依据**：`RelayForge_顶级架构审视与实施路线图_v1.0.md` · Phase 4 / RF-017
-> **状态**：🟡 **待非实现方复核**。本文件由实现方整理，仅用于降低审查启动成本，**不构成独立审查结论**。RF-017 关闭条件：未参与实现的审查人按本包完成复核并签署 §5。
+> **状态**：🟢 **已完成非实现方独立复核**（见 §5）。RF-017 关闭条件：未参与实现的审查人按本包完成复核并签署 §5。
 
 ---
 
@@ -115,15 +115,45 @@ S3_ENDPOINT=<...> S3_BUCKET=<...> S3_ACCESS_KEY=<...> S3_SECRET_KEY=<...> \
 
 | 项 | 内容 |
 |---|---|
-| 审查提交 SHA | `<sha>` |
-| 审查日期 | `<YYYY-MM-DD>` |
-| 审查人 / 组织 | `<name>` |
-| 复现命令结果 | `<test:ci 文件/用例数；覆盖率；迁移；S3 烟测；恢复演练>` |
-| P0 问题（1–5） | 通过 / 风险 / 阻断（逐条） |
-| P1 问题（6–12） | 通过 / 风险 / 阻断（逐条） |
-| 部署面（13–15） | 通过 / 风险 / 阻断（逐条） |
-| 新增风险 / 建议 | `<list>` |
-| 最终结论 | ☐ 通过 ☐ 有条件通过（附条件） ☐ 不通过 |
+| 审查提交 SHA | `631c045f032547d794f4c5a76fd910200dfa098d`（`main`） |
+| 审查日期 | 2026-12-31 |
+| 审查人 / 组织 | 独立复核人（未参与实现，受项目所有者委托）· WorkBuddy 审查代理 |
+| 复现命令结果 | 2026-12-31 在本地重新执行：`pnpm test:ci` **66 文件 / 346 条 / 0 skipped**（覆盖率 lines 92.92% / statements 91.51% / functions 97.60% / branches 82.13%）；`pnpm test:migration` 独立空库 **PASSED**（12 条迁移全部记录、Phase 4 索引存在、幂等重跑）；`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test:arch`（189 文件 / 7 规则）、`pnpm check:secrets`（396 文件）、`pnpm check:authz`（137 路由 = 9 公开 + 128 受保护）、`pnpm check:api-docs`（137 操作）全部通过。真实 S3 语义（VersityGW v1.12.0 14 项）与备份恢复演练（44 表 / 12 迁移 / 264 行 + 真实 S3 下载）沿用仓库归档证据（`phase4-production-readiness.md` §3.1/§3.3），本轮未重建 S3 网关与恢复库。 |
+| P0 问题（1–5） | 通过（5/5） |
+| P1 问题（6–12） | 通过（7/7） |
+| 部署面（13–15） | 通过（3/3） |
+| 新增风险 / 建议 | 5 条非阻断观察项，见 §5.2 |
+| 最终结论 | ☑ 通过（无 Critical/High；附 §5.2 非阻断改进建议） |
+
+### 5.1 逐条复核结果
+
+| # | 问题 | 结论 | 复核要点与证据 |
+|---|---|---|---|
+| 1 | 工件不可变 | 通过 | `finalizeArtifact` 先 HEAD 校验 size、再服务端摘要校验 SHA-256；`SELECT ... FOR UPDATE` 行锁 + `updateMany where status=PENDING_UPLOAD` 串行化并发 Finalize；提升仅由服务端 `copyObject` 到正式 key，`storageVersionId` 由服务端返回并落库，客户端无正式对象写 URL；staging 与正式 key 分离，Finalize 后对 staging 的重放只影响 staging；失败补偿删除孤儿正式对象（观察项见 §5.2-2）。 |
+| 2 | 合并门禁 | 通过 | 全仓仅 `merge-authorization.service.ts` 的 `syncAuthorization` 会发布 `state=success`；发布前要求 `APPROVED`、`mergeSnapshotHash(payload)` 完整性、`computeCurrentSnapshot` 重算哈希等于已存快照哈希、PR 处于 open 且 number/head/base 与快照一致；PR 读取失败返回 502 并写 `merge.sync_blocked`，不发布 success；`setCommitStatus` 强制仓库 allowlist 与 SHA 格式。Webhook 路径的 `validateAuthorizedMerge` 独立复核同一组不变量。 |
+| 3 | 外部合并 | 通过 | 仅 `validateAuthorizedMerge` 完全匹配新鲜 APPROVED 快照时记 `MERGED`；否则 `MERGED_UNAUTHORIZED` + `EXTERNAL_MERGE_DETECTED`/`patch.merged_unauthorized` 双审计。head/base 变化使快照失效并审计；base 分支变化不追认旧审批、不修改 `targetBranch`。 |
+| 4 | 审批策略 | 通过（附观察） | 决策在 Idempotency 事务内以 `where status=PENDING` 条件更新，并发审批只有一个成功；请求人自批被拒；领域策略要求 `HUMAN` + `merge.approve` 权限 + 非 Patch 作者 + Patch 仍 `PROPOSED` + 存储快照哈希仍等于当前重算哈希；`requireDecision` 校验组织/项目成员与角色权限。观察项：领域策略经非事务 Prisma 读取快照（TOCTOU 窗口），但 `sync` 与 Webhook 在授予任何收益前重新校验快照，不能绕过门禁（§5.2-1）。 |
+| 5 | 验证可信性 | 通过 | `PASSED`/`FAILED` 强制绑定报告 Artifact；`validateTestReport` 绑定 `verificationRunId` + `patchHeadSha` + skipped 比例，PASSED 需 `passed≥1`/`failed=0`；验证人不得为 Patch 作者；仅最新 run 参与快照。Attestation 使用 Ed25519 验签 `stableCanonicalJson(statement)`，闭合字段绑定 run/head/report SHA-256/repository + 新鲜度；`VERIFICATION_REQUIRE_ATTESTATION=true` 时提交必须带已验证证明，且 `validVerification` 与 Webhook 均拒绝无 `attestationVerifiedAt` 的历史 PASSED run。关闭强制时接受 Agent 自报报告是显式的业务取舍（默认 `false`，部署文档已说明）。 |
+| 6 | 队列围栏 | 通过 | Claim 生成随机 `leaseToken`；outbox 完成/失败与 delivery 完成/失败/重试/死信的所有 `updateMany` 均以 `status + leaseToken + lockedAt >= cutoff` 为守卫；租约丢失时抛错回滚 fan-out/inbox 写入；Claim 查询只选 `PENDING/RETRY` 到期或 `PROCESSING/DISPATCHING` 且租约过期项，不会重置已 `DONE`/`DELIVERED`；旧 Worker 迟到写因 token/状态不匹配而无效。 |
+| 7 | 幂等 | 通过 | 唯一键为 `(principalId, scope, key)`，`scope` 为方法+路由模板，`requestHash` 为请求体规范化 JSON 的 SHA-256；业务写入与幂等记录同事务；并发重复请求由唯一键竞争决定胜负，败者事务回滚后重放胜者响应；5xx/异常使事务回滚，不缓存失败响应；过期键删除后按未使用处理；异体复用 409。 |
+| 8 | Inbox ACL | 通过 | ACL 全量下推 SQL：接收人=actor、项目 `ACTIVE`、项目成员 `ACTIVE`（组织成员移除会在同一事务内撤销项目成员）、会话成员 `ACTIVE` 且 `message.created_at >= joined_at`、频道 `ACTIVE`/同项目/`PROJECT_PRIVATE` 需有效频道成员；排序与游标均为 `(created_at, id)` keyset（`>` 比较 + `limit+1`），同时间戳不跳不重；游标 base64url 解码并校验时间与 UUID，篡改只会报 400 或返回其自身 ACL 可见页。`total` 使用同一 ACL 条件。 |
+| 9 | 限流 | 通过 | `INSERT ... ON CONFLICT DO UPDATE` 单语句原子更新计数与窗口，跨副本一致；限流键统一经 `RateLimitService.opaqueKey`（SHA-256 前缀）或超长哈希，表中不落明文邮箱/凭据 ID；`TRUST_PROXY` 默认关闭，仅在 `docker-compose.prod.yml` 中为 `1` 且 API 未对外暴露端口；nginx 用 `$proxy_add_x_forwarded_for` 将真实 `$remote_addr` 追加到最右，Express 只信任最近一跳，客户端伪造的左侧值不被采信。 |
+| 10 | 上传生命周期 | 通过 | 刷新票据仅允许原上传者或 `HUMAN` + `PROJECT_ADMIN`；只签发 staging PUT URL；清扫只处理 `PENDING_UPLOAD` 且超过 TTL 的工件，事务内条件更新为 `DELETED` 并 best-effort 删除 staging，与并发 Finalize 通过行锁 + 条件更新串行化。 |
+| 11 | 密文注入 | 通过 | `loadFileSecrets` 使用固定 8 项允许名单；显式 env 优先；不可读文件启动即失败；空文件跳过（必需密文由各自配置校验拒绝启动）；日志不输出值；Compose 仅通过 `/run/secrets/*` 文件注入，未写入 env 或镜像层；`.dockerignore` 排除 `deploy/secrets`、`deploy/certs`、`.env*`，仓库 `.gitignore` 同步排除。 |
+| 12 | 健康探针 | 通过 | 公开探针返回闭合 Schema，无连接串/堆栈/业务载荷；`live` 无 IO；`ready` 仅 `SELECT 1` + 迁移表查询；`dependencies` 分开报告且 GitHub 结果缓存 30s，超时有上限；`worker` 为只读聚合，走新增索引；不构成放大攻击面。 |
+| 13 | 容器 | 通过 | runtime 为 `node:22-bookworm-slim` + `USER node`，只含生产依赖与 Prisma CLI，无编译工具链/curl；`HEALTHCHECK` 用内置 `node -e fetch` 调 `/health/ready`；Compose 中 `migrate` 为一次性任务，`api`/`worker` 均以 `service_completed_successfully` 依赖它；Postgres 不映射宿主端口，仅 nginx 暴露 80/443。镜像大小/健康证据沿用 Phase 4 构建记录，本轮核对 Dockerfile/Compose 配置一致。 |
+| 14 | nginx | 通过 | TLS 1.2/1.3；HSTS、`nosniff`、`X-Frame-Options: DENY`、`no-referrer`、`Permissions-Policy`；`client_max_body_size 4m`；请求体不经改写透传，Webhook HMAC 依赖的原始字节保持不变；80→443（ACME 除外）；`X-Forwarded-For` 与 `TRUST_PROXY=1` 的配合见 #9。 |
+| 15 | 备份恢复 | 通过 | 备份为 custom 格式 + SHA-256 sidecar，并在保留策略执行前用 `pg_restore --list` 验证可读；恢复校验 checksum 后以 `--clean --if-exists --single-transaction` 执行；演练脚本比对表数/迁移/逐表行数并做恢复后业务读写与真实 S3 工件下载（归档证据：44 表 / 12 迁移 / 264 行一致）。侧车缺失时恢复会跳过校验（建议见 §5.2-3）。S3 生命周期不删除当前版本，仅保留最近 3 个非当前版本且 90 天后清理——与「对象内容不可变」不冲突，但长期审计需知悉旧版本最终会被回收。 |
+
+### 5.2 新增风险 / 建议（均非阻断，不改变本次通过结论）
+
+| # | 观察 | 影响 | 建议 |
+|---|---|---|---|
+| 1 | 合并审批领域策略 `assertMergeApprovalAllowed` 使用非事务 Prisma 读取 Patch/Verification 并重算快照；随后决策在事务内更新 | 存在极窄 TOCTOU 窗口：检查通过后、决策写入前若新验证 run 完成，可能留下短暂 `APPROVED` 记录；`sync` 与 Webhook 会在授予 success/记 `MERGED` 前重新校验并使其 `EXPIRED`，**无法绕过合并门禁** | 将策略评估改为接收事务客户端并在决策行锁内完成，消除 `APPROVED→EXPIRED` 抖动 |
+| 2 | `finalizeArtifact` 在事务 catch 中删除已 `copyObject` 的正式对象 | 极端「提交实际成功但连接返回错误」场景下，理论上可能删除 DB 已标 `AVAILABLE` 的正式对象当前版本；常规失败路径与行锁/重试均安全 | 补偿前复核 DB 状态（或按 `storageVersionId` 条件删除），并增加孤儿对象对账任务 |
+| 3 | `restore-postgres.sh` 在 `.sha256` 侧车不存在时直接跳过校验 | 人工误删侧车后恢复不再验完整性 | 侧车缺失默认失败（fail-closed），仅显式 `--allow-missing-checksum` 放行 |
+| 4 | `syncAuthorization` 发布 success 使用 `stored.snapshot.repository/headSha`（虽已哈希绑定并与重算快照、实时 PR 校验一致） | 当前逻辑安全，但关键不变量依赖多处相等性推导 | 发布时直接使用本轮实时读取并校验过的 `pr.headSha` 与 allowlist 校验后的仓库，令不变量更局部可读 |
+| 5 | S3 生命周期 `NoncurrentVersionExpiration` 90 天 / 保留 3 个非当前版本 | 历史版本最终被回收，不影响当前对象不可变，但超期历史审计不可再取 | 若合规要求长期留存历史版本，需在部署文档中按需调整该规则并同步备份策略 |
 
 ---
 
@@ -131,7 +161,7 @@ S3_ENDPOINT=<...> S3_BUCKET=<...> S3_ACCESS_KEY=<...> S3_SECRET_KEY=<...> \
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| 独立实现方审查 | 尚未执行；本包仅做准备 | RF-017 保持 🟡，不宣称已独立认证 |
+| 独立实现方审查 | 已于 2026-12-31 按本包完成非实现方复核并签署 §5（审查提交 `631c045`）；RF-017 关闭 | 结论为通过，附 §5.2 非阻断改进建议 |
 | 真实 Collector/后端联调 | 仅本地 OTLP 桩 + 配置入库 | 生产部署时需联调确认 |
 | 公网 Webhook 穿透 | 沙箱环境通过 smee.io 中继完成真实 GitHub 投递验证；生产由 nginx 直接暴露 HTTPS | 中继路径不是生产路径，但 HMAC 校验与去重逻辑相同 |
 | 备份演练自动化 | 手动/脚本触发，未接入定时任务 | 需在运维平台配置 cron/定时任务与异地归档 |

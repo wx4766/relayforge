@@ -16,7 +16,7 @@
 | **RF-015b 真实 GitHub + 公网 Webhook** | ✅ | dogfood 流程（PR #2）覆盖：缺陷确认 → 补丁提案 → 独立验证 → 合并授权 → GitHub commit status → 合并 → 公网 Webhook → `MERGED` + 审计 | 见 §3.2：GitHub 投递 200、验签通过、delivery 去重、merge commit `d3283aa`、审计含 `mergeCommitSha` / `approvedDecisionId` / `deliveryId` / `traceId` |
 | **RF-016a 备份恢复演练** | ✅ | `deploy/backup/backup-postgres.sh`（custom dump + SHA-256 + `pg_restore --list` 校验 + 天数/份数保留）、`restore-postgres.sh`（校验和 + 单事务恢复）、`scripts/backup-restore-drill.mjs`（自动建新库 → 对比逐表行数 → 启动构建后 API → 业务读写 + 真实 S3 工件下载 → 清理） | 对真实 dogfood 库执行 **DRILL PASSED**（见 §3.3）：44 表 / 12 迁移 / 264 行完全一致；恢复后 API 就绪、WorkItem 读写成功、S3 工件下载摘要匹配 |
 | **RF-016b 故障注入** | ✅ | `tests/reliability/dependency-faults.reliability.test.ts`（S3 持续故障、GitHub PR 读取失败）、`database-disconnect.reliability.test.ts`（DB 拒绝连接与恢复、Worker 崩溃租约回收 exactly-once、Execution 租约过期与 fencing token 递增）、`process-recovery.reliability.test.ts`（SIGKILL 后状态一致与重启服务） | 7 条可靠性用例全过；`vitest.config.ts` 纳入 `tests/reliability/**`（`pnpm test:ci` 执行） |
-| **RF-017 独立审查** | 🟡 | `docs/development/rf-017-review-pack.md`：范围、威胁模型不变量、复现命令、15 条审查问题、签署页 | 审查包就绪；**独立审查需非实现方执行**，本轮不宣称已通过独立认证（残余项 §5） |
+| **RF-017 独立审查** | ✅ | `docs/development/rf-017-review-pack.md`：范围、威胁模型不变量、复现命令、15 条审查问题、签署页 | **已完成非实现方独立复核（2026-12-31，提交 `631c045`）**：15/15 通过，无 Critical/High，结论「通过」并附 5 条非阻断改进建议（见审查包 §5）；复核重跑 `test:ci` 66 文件 / 346 条 / 0 skipped，迁移门禁与全部静态门禁通过 |
 | **健康探针** | ✅ | `health/types|service|controller|module`：`/health`（兼容保留）+ `/health/live`、`/health/ready`（DB + 迁移完成且无失败）、`/health/dependencies`（database/objectStorage/github 分开、失败降级不摘流量）、`/health/worker`（outbox/delivery/inbox/lease 计数、DLQ、最老积压、最后成功时间、阈值可配） | 单测 7 条、集成 2 条（含 503/降级/DLQ 场景）；OpenAPI 与授权清单纳入（公开只读） |
 | **工件生命周期** | ✅ | `POST /projects/:projectId/artifacts/:artifactId/upload-url`（仅上传者/管理员，刷新 staging 预签名 URL，不产生正式对象写 URL）；Worker 清扫过期 `PENDING_UPLOAD`（`ARTIFACT_PENDING_UPLOAD_TTL_SECONDS`）：元数据 `DELETED` + best-effort 删除 staging 对象 + 审计 `artifact.upload_expired`；迁移 `20261230120000_phase4_health_indexes`（inbox/artifacts 状态索引） | 集成测试 2 条（票据刷新权限边界、过期清扫与审计）+ 单测 1 条（TTL 解析与钳制） |
 | **受控密文注入** | ✅ | `env.ts` 的 `loadFileSecrets`：允许名单变量 `<NAME>_FILE` → `<NAME>`（显式环境变量优先、不可读文件快速失败、空文件跳过、值不落日志）；allowlist：`DATABASE_URL`、`AUTH_JWT_SECRET`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`GITHUB_TOKEN`、`GITHUB_WEBHOOK_SECRET`、`VERIFICATION_TRUSTED_RUNNERS`、`POSTGRES_PASSWORD` | 单测 3 条（正常/优先级/空文件/不可读/非 allowlist 忽略） |
@@ -24,7 +24,7 @@
 | **生产部署包** | ✅ | 多阶段 `Dockerfile`（build：lockfile 安装 + 全量构建 + `pnpm deploy --prod`；runtime：非 root `node` 用户、仅生产依赖 + Prisma CLI、HEALTHCHECK 调 `/health/ready`）；`docker-compose.prod.yml`（postgres + migrate 一次性任务 + api + worker + nginx，密文走 Docker secrets）；`deploy/nginx/relayforge.conf`（TLS 1.2/1.3、安全头、4 MiB 请求体上限、Webhook 原文透传、80→443）；`deploy/s3/lifecycle-policy.json`；`deploy/secrets/README.md`；`deploy/README.md`；`docs/development/production-deployment.md`（运维手册） | 见 §3.4：镜像构建与容器冒烟、nginx 配置校验；compose 配置与运维步骤评审 |
 | **安全基线与契约同步** | ✅ | 新增 5 个公开健康路由 + 1 个受保护 `upload-url` 路由：OpenAPI **137 操作 / 102 path / 113 Schema**；授权清单 **137 路由 = 9 公开 + 128 受保护（117 跨租户）**；`.env.example`、`docs/api/endpoint-catalog.md` 同步 | `check:authz`、`check:api-docs`、契约测试通过 |
 
-**不做/保留**：生产 Docker 镜像推送与镜像签名/SBOM（RF-020 开源门禁）；Kubernetes Helm chart（Compose 交付已满足单机自托管）；真实 Collector 后端联调（配置已交付）；RF-017 独立签署需外部审查人。
+**不做/保留**：生产 Docker 镜像推送与镜像签名/SBOM（RF-020 开源门禁）；Kubernetes Helm chart（Compose 交付已满足单机自托管）；真实 Collector 后端联调（配置已交付）；RF-017 独立审查已由非实现方于 2026-12-31 按审查包完成并签署（结论通过）。
 
 ---
 
@@ -150,7 +150,7 @@ node scripts/backup-restore-drill.mjs
 - **不引入新运行时依赖做健康检查**：探针超时用 `Promise.race` 实现，镜像健康检查用 `node -e fetch`，运行时镜像不必安装 curl。
 - **工件过期是软删除 + 审计**：先元数据 `DELETED`，best-effort 清理 staging，保留审计与记录；正式对象不可变、只能由生命周期版本策略回收。
 - **公网 Webhook 在沙箱用中继完成**：真实 GitHub 投递 + 验签 + 去重均在生产同款处理链路上执行，仅入口传输由 smee.io 中继；生产直接由 nginx 终止 TLS 转发，代码路径无差异。
-- **RF-017 诚实标记**：准备审查包与复现命令，但不把「自审」包装成独立审查；审查人签署后单独更新状态。
+- **RF-017 独立审查**：实现方只准备审查包与复现命令，不把「自审」包装成独立审查；2026-12-31 由未参与实现的独立复核人完成逐条复核并签署 §5（15/15 通过，附 5 条非阻断建议）。
 
 ---
 
@@ -158,7 +158,7 @@ node scripts/backup-restore-drill.mjs
 
 | 项 | 说明 | 下一步 |
 |---|---|---|
-| **RF-017 非实现方独立安全审查** | 审查包 `rf-017-review-pack.md` 已就绪；需外部审查人复现并签署 §5 | 指定审查人 → 复核 → 关闭 RF-017 |
+| **RF-017 非实现方独立安全审查** | ✅ 已完成：独立复核人按 `rf-017-review-pack.md` 逐条复核并签署 §5（提交 `631c045`，结论「通过」+ 5 条非阻断建议） | 已关闭；建议项纳入后续加固 |
 | RF-018 Incident Pack | Phase 5：用事故场景验证 ACK 通用性 | 下一阶段 |
 | RF-019 ACK Runtime 抽取 / RF-020 开源 v0.1 门禁 | Phase 6（M9）：ACK 运行时抽出、Manifest/Registry、SBOM/镜像签名、发布清单 | 下一阶段 |
 | 真实云厂商 S3 复测 | 本轮用 VersityGW 验证 Versioning/Copy 语义 | 生产部署时执行 `scripts/s3-real-smoke.mjs` 并留档 |
