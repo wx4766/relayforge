@@ -89,6 +89,102 @@ paths:
             application/json:
               schema: &id001
                 $ref: '#/components/schemas/ErrorResponse'
+  /health/live:
+    get:
+      operationId: getLiveness
+      x-ack-actor: public
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Process liveness probe (no dependency checks)
+      tags:
+        - system
+      description: Returns immediately while the process is alive. Never requires authentication.
+      security: []
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivenessResponse'
+  /health/ready:
+    get:
+      operationId: getReadiness
+      x-ack-actor: public
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Readiness probe (database and migration state)
+      tags:
+        - system
+      description: Returns 200 only when the database is reachable and no migration is unfinished; 503 otherwise. Never requires authentication.
+      security: []
+      responses:
+        '200':
+          description: Service is ready to receive traffic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Service is not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+  /health/dependencies:
+    get:
+      operationId: getDependencyHealth
+      x-ack-actor: public
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Dependency health diagnostics (database, object storage, GitHub)
+      tags:
+        - system
+      description: Reports each external dependency separately so non-critical outages are visible without removing the API from rotation. Never requires authentication.
+      security: []
+      responses:
+        '200':
+          description: Dependency status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthDependenciesResponse'
+  /health/worker:
+    get:
+      operationId: getWorkerHealth
+      x-ack-actor: public
+      x-ack-permission: null
+      x-ack-scope: public
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: true
+      x-ack-audit: []
+      summary: Worker queue health (backlog, DLQ, last success, lease health)
+      tags:
+        - system
+      description: Reports outbox/delivery backlog, dead-letter counts, inbox age, lease health and the last successful processing time. Returns 503 when the database is unavailable. Never requires authentication.
+      security: []
+      responses:
+        '200':
+          description: Worker health snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHealthResponse'
+        '503':
+          description: Worker health is unavailable (database error)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHealthResponse'
   /auth/login:
     post:
       operationId: login
@@ -5868,6 +5964,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/artifacts/{artifactId}/upload-url:
+    post:
+      operationId: refreshArtifactUploadUrl
+      x-ack-actor: any
+      x-ack-permission: ack.artifact.create
+      x-ack-scope: project
+      x-ack-idempotency: none
+      x-ack-agent-callable: true
+      x-ack-audit:
+        - artifact.upload_url_refreshed
+      summary: Re-issue a presigned upload URL for a pending artifact (upload recovery)
+      description: Issues a fresh short-lived PUT URL bound to the artifact's one-time staging key after an interrupted or expired upload. Only the original uploader or a human project admin may refresh a PENDING_UPLOAD artifact; the final storage key never receives a client write URL.
+      tags:
+        - artifacts
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ArtifactId'
+      responses:
+        '200':
+          description: Fresh upload ticket for the staging key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactUploadTicket'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (RBAC, membership, ACL or uploader boundary)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Artifact is not awaiting upload or has no staging key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /projects/{projectId}/artifacts/{artifactId}/download-url:
     post:
       operationId: createArtifactDownloadUrl
@@ -7029,6 +7179,266 @@ components:
           format: date-time
         requestId:
           type: string
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - requestId
+    LivenessResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+          example: relayforge-engineering-backend
+        version:
+          type: string
+          example: 0.1.0
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        uptimeSeconds:
+          type: integer
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - requestId
+        - uptimeSeconds
+    HealthCheckResult:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+        latencyMs:
+          type: number
+        detail:
+          type: string
+      required:
+        - status
+        - latencyMs
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - unavailable
+        service:
+          type: string
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        checks:
+          type: object
+          additionalProperties: false
+          properties:
+            database:
+              $ref: '#/components/schemas/HealthCheckResult'
+            migrations:
+              $ref: '#/components/schemas/HealthCheckResult'
+          required:
+            - database
+            - migrations
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - requestId
+        - checks
+    HealthDependency:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+            - disabled
+        latencyMs:
+          type: number
+        detail:
+          type: string
+        versioning:
+          type: string
+      required:
+        - status
+    HealthDependenciesResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+        service:
+          type: string
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        dependencies:
+          type: object
+          additionalProperties: false
+          properties:
+            database:
+              $ref: '#/components/schemas/HealthDependency'
+            objectStorage:
+              $ref: '#/components/schemas/HealthDependency'
+            github:
+              $ref: '#/components/schemas/HealthDependency'
+          required:
+            - database
+            - objectStorage
+            - github
+      required:
+        - status
+        - service
+        - version
+        - timestamp
+        - requestId
+        - dependencies
+    WorkerHealthResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+            - unavailable
+        service:
+          type: string
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        requestId:
+          type: string
+        detail:
+          type: string
+        worker:
+          type: object
+          additionalProperties: false
+          properties:
+            outbox:
+              type: object
+              additionalProperties: false
+              properties:
+                pending:
+                  type: integer
+                retry:
+                  type: integer
+                processing:
+                  type: integer
+                deadLetter:
+                  type: integer
+                oldestOpenAgeSeconds:
+                  type: integer
+                  nullable: true
+                lastProcessedAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+              required:
+                - pending
+                - retry
+                - processing
+                - deadLetter
+                - oldestOpenAgeSeconds
+                - lastProcessedAt
+            delivery:
+              type: object
+              additionalProperties: false
+              properties:
+                pending:
+                  type: integer
+                retry:
+                  type: integer
+                dispatching:
+                  type: integer
+                deadLetter:
+                  type: integer
+                lastDeliveredAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+              required:
+                - pending
+                - retry
+                - dispatching
+                - deadLetter
+                - lastDeliveredAt
+            inbox:
+              type: object
+              additionalProperties: false
+              properties:
+                pending:
+                  type: integer
+                oldestPendingAgeSeconds:
+                  type: integer
+                  nullable: true
+              required:
+                - pending
+                - oldestPendingAgeSeconds
+            leases:
+              type: object
+              additionalProperties: false
+              properties:
+                active:
+                  type: integer
+                overdue:
+                  type: integer
+              required:
+                - active
+                - overdue
+            lastSuccessAt:
+              type: string
+              format: date-time
+              nullable: true
+          required:
+            - outbox
+            - delivery
+            - inbox
+            - leases
+            - lastSuccessAt
+        thresholds:
+          type: object
+          additionalProperties: false
+          properties:
+            maxOutboxBacklog:
+              type: integer
+            maxInboxAgeSeconds:
+              type: integer
+          required:
+            - maxOutboxBacklog
+            - maxInboxAgeSeconds
       required:
         - status
         - service

@@ -51,6 +51,10 @@
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
 |---|---|---|---|---|---|---|---|---|
 | GET | `/api/v1/health` | `getHealth` | public | yes | — | public | read-only | — |
+| GET | `/api/v1/health/dependencies` | `getDependencyHealth` | public | yes | — | public | read-only | — |
+| GET | `/api/v1/health/live` | `getLiveness` | public | yes | — | public | read-only | — |
+| GET | `/api/v1/health/ready` | `getReadiness` | public | yes | — | public | read-only | — |
+| GET | `/api/v1/health/worker` | `getWorkerHealth` | public | yes | — | public | read-only | — |
 
 ### integrations
 
@@ -129,6 +133,7 @@
 | GET | `/api/v1/projects/{projectId}/artifacts/{artifactId}` | `getArtifact` | any | yes | `ack.artifact.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/download-url` | `createArtifactDownloadUrl` | any | yes | `ack.artifact.read` | project | idempotency-key | `artifact.download_url_issued` |
 | POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/finalize` | `finalizeArtifact` | any | yes | `ack.artifact.create` | project | none | `artifact.available`, `artifact.finalize_rejected` |
+| POST | `/api/v1/projects/{projectId}/artifacts/{artifactId}/upload-url` | `refreshArtifactUploadUrl` | any | yes | `ack.artifact.create` | project | none | `artifact.upload_url_refreshed` |
 
 ### 频道与订阅
 
@@ -257,4 +262,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.event_received`, `workflow.completed` |
 
-> 共 132 个操作。
+> 共 137 个操作。

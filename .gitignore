@@ -34,3 +34,8 @@ Thumbs.db
 
 # Prisma generated client
 **/generated/
+
+# Deployment secrets and TLS material
+deploy/secrets/*
+!deploy/secrets/README.md
+deploy/certs/

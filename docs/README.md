@@ -24,6 +24,9 @@
 | `development/` | `security-hardening-implementation-record.md` | — | 安全加固 Phase 1 P0 + Phase 2 核心（证据不可变、PR 快照、未授权合并、报告语义、租约围栏、双权限、幂等、Inbox 游标、分布式限流）实施记录 |
 | `development/` | `security-hardening-round2.md` | — | 安全加固 Round 2（RF-008 收尾、Engineering SDK、ACK SQLite Outbox、Trusted Runner Attestation）实施记录 |
 | `development/` | `rf-014-opentelemetry.md` | — | RF-014 OpenTelemetry traces/metrics 实施记录（Span/指标目录、采集配置、告警规则、测试证据） |
+| `development/` | `production-deployment.md` | — | 生产部署与运维手册（镜像、Compose、TLS、密文、健康探针、备份、监控、升级与故障处置） |
+| `development/` | `phase4-production-readiness.md` | — | Phase 4 生产就绪实施与验证记录（RF-015/016/017、真实 S3/公网 Webhook、备份恢复演练、故障注入、部署包） |
+| `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |
 | `roadmap/` | `06-implementation-plan-and-engineering-backlog.md` | V0.2 | M0–M9 里程碑与工程任务 |

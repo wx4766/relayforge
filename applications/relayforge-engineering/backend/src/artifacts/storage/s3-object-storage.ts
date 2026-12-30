@@ -2,6 +2,7 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
+  GetBucketVersioningCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -15,6 +16,7 @@ import {
   type ObjectDigest,
   type ObjectHead,
   type ObjectStorage,
+  type ObjectStorageHealth,
   type PresignedDownload,
   type PresignedUpload,
 } from './object-storage';
@@ -228,5 +230,24 @@ export class S3ObjectStorage implements ObjectStorage {
 
   async deleteObject(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
+  }
+
+  async checkHealth(): Promise<ObjectStorageHealth> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }));
+    } catch (error) {
+      return {
+        ok: false,
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
+    try {
+      const versioning = await this.client.send(
+        new GetBucketVersioningCommand({ Bucket: this.config.bucket }),
+      );
+      return { ok: true, versioning: versioning.Status ?? 'Disabled' };
+    } catch {
+      return { ok: true, versioning: null };
+    }
   }
 }

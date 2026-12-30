@@ -69,6 +69,22 @@ export class GitHubService {
     return `${this.config.consoleBaseUrl}/#/defects?patch=${encodeURIComponent(patchProposalId)}`;
   }
 
+  /** Dependency health probe (does not throw); cached by the health service. */
+  async checkHealth(): Promise<{ ok: boolean; detail?: string }> {
+    if (!this.enabled()) return { ok: true, detail: 'disabled' };
+    try {
+      const response = await this.request('rate_limit.get', '/rate_limit', { method: 'GET' });
+      return response.ok
+        ? { ok: true }
+        : { ok: false, detail: `GitHub API responded with HTTP ${response.status}` };
+    } catch (error) {
+      return {
+        ok: false,
+        detail: error instanceof Error ? error.message : 'GitHub API request failed',
+      };
+    }
+  }
+
   private requireConfigured(): { token: string } {
     if (!this.config.token) {
       throw apiError(

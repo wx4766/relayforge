@@ -73,6 +73,17 @@ export class ArtifactsController {
     return this.artifacts.finalize(actor, projectId, artifactId, getRequestContext(req));
   }
 
+  @Post(':artifactId/upload-url')
+  @HttpCode(HttpStatus.OK)
+  refreshUploadUrl(
+    @CurrentPrincipal() actor: AuthenticatedPrincipal,
+    @Param('projectId', UuidPipe) projectId: string,
+    @Param('artifactId', UuidPipe) artifactId: string,
+    @Req() req: Request,
+  ): Promise<ArtifactUploadTicket> {
+    return this.artifacts.refreshUploadTicket(actor, projectId, artifactId, getRequestContext(req));
+  }
+
   @Post(':artifactId/download-url')
   @HttpCode(HttpStatus.OK)
   createDownloadUrl(

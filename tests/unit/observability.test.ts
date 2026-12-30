@@ -97,6 +97,7 @@ describe('telemetry configuration', () => {
       environment: 'development',
       metricExportIntervalMs: 60000,
       prometheus: null,
+      logs: true,
     });
 
     const custom = resolveTelemetryConfig(
@@ -117,6 +118,7 @@ describe('telemetry configuration', () => {
       environment: 'staging',
       metricExportIntervalMs: 15000,
       prometheus: { port: 9464, host: '127.0.0.1', endpoint: '/internal/metrics' },
+      logs: true,
     });
 
     const fallback = resolveTelemetryConfig(
@@ -133,7 +135,15 @@ describe('telemetry configuration', () => {
       environment: 'test',
       metricExportIntervalMs: 60000,
       prometheus: null,
+      logs: true,
     });
+
+    expect(resolveTelemetryConfig({ OTEL_ENABLED: 'true', OTEL_LOGS_ENABLED: 'false' })?.logs).toBe(
+      false,
+    );
+    expect(resolveTelemetryConfig({ OTEL_ENABLED: 'true', OTEL_LOGS_ENABLED: '0' })?.logs).toBe(
+      false,
+    );
 
     expect(
       resolveTelemetryConfig({

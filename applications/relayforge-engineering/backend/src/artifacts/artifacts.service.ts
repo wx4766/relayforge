@@ -37,6 +37,18 @@ export interface ArtifactDownloadTicket {
 
 type FinalizeFailureReason = 'OBJECT_NOT_FOUND' | 'SIZE_MISMATCH' | 'HASH_MISMATCH';
 
+/** Default TTL (seconds) after which an unfinished PENDING_UPLOAD artifact is swept. */
+export const DEFAULT_PENDING_UPLOAD_TTL_SECONDS = 86_400;
+
+export function pendingUploadTtlSeconds(env: NodeJS.ProcessEnv = process.env): number {
+  const parsed = Number(
+    env.ARTIFACT_PENDING_UPLOAD_TTL_SECONDS ?? DEFAULT_PENDING_UPLOAD_TTL_SECONDS,
+  );
+  return Number.isFinite(parsed) && parsed >= 60
+    ? Math.floor(parsed)
+    : DEFAULT_PENDING_UPLOAD_TTL_SECONDS;
+}
+
 /**
  * Artifact metadata and evidence storage (M5-01 / M5-02, ADR-0009).
  *
@@ -638,6 +650,151 @@ export class ArtifactsService {
         );
       }
     }
+  }
+
+  /**
+   * Re-issues a short-lived presigned PUT URL for the artifact's one-time
+   * staging key (upload interruption / URL expiry recovery, Phase 4). Only the
+   * original uploader (provenance source) or a human project admin may refresh
+   * a PENDING_UPLOAD artifact; the final storage key never receives a client
+   * write URL.
+   */
+  async refreshUploadTicket(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    artifactId: string,
+    ctx: RequestContext,
+  ): Promise<ArtifactUploadTicket> {
+    const { scope, artifact } = await this.policy.requireArtifact(
+      actor,
+      projectId,
+      artifactId,
+      PERMISSIONS.ARTIFACT_CREATE,
+      ctx,
+    );
+    if (artifact.status === 'DELETED') {
+      throw apiError(HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Artifact not found');
+    }
+    if (artifact.status !== 'PENDING_UPLOAD') {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        `Artifact in status ${artifact.status} cannot receive a new upload URL`,
+      );
+    }
+    const canRefresh =
+      actor.principalId === artifact.sourcePrincipalId ||
+      (actor.kind === 'HUMAN' && scope.projectRoleKey === SYSTEM_ROLES.PROJECT_ADMIN);
+    if (!canRefresh) {
+      await this.policy.deny(actor, {
+        permission: PERMISSIONS.ARTIFACT_CREATE,
+        reason: 'ARTIFACT_OWNER_REQUIRED',
+        organizationId: scope.organization.id,
+        projectId,
+        resourceType: 'artifact',
+        resourceId: artifact.id,
+        requestId: ctx.requestId,
+      });
+    }
+    if (!artifact.stagingKey) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ERROR_CODES.CONFLICT,
+        'Artifact has no staging upload key; create a new artifact',
+      );
+    }
+    const upload = await this.storage.createUploadUrl({
+      key: artifact.stagingKey,
+      contentType: artifact.contentType,
+      expiresInSeconds: ARTIFACT_DEFAULTS.uploadUrlTtlSeconds,
+    });
+    await this.audit.record({
+      organizationId: scope.organization.id,
+      projectId,
+      actorPrincipalId: actor.principalId,
+      actorKind: actor.kind,
+      action: AUDIT_ACTIONS.ARTIFACT_UPLOAD_URL_REFRESHED,
+      resourceType: 'artifact',
+      resourceId: artifact.id,
+      outcome: 'SUCCESS',
+      requestId: ctx.requestId,
+      metadata: {
+        name: artifact.name,
+        expiresAt: upload.expiresAt.toISOString(),
+      },
+    });
+    return {
+      artifact: toArtifact(artifact),
+      upload: {
+        url: upload.url,
+        method: 'PUT',
+        headers: upload.headers,
+        expiresAt: upload.expiresAt.toISOString(),
+      },
+    };
+  }
+
+  /**
+   * Lifecycle sweep for abandoned uploads: PENDING_UPLOAD artifacts older than
+   * the configured TTL become DELETED and their staging/final objects are
+   * removed best-effort. Run periodically by the worker.
+   */
+  async sweepStalePendingUploads(
+    options: { now?: Date; ttlSeconds?: number; limit?: number } = {},
+  ): Promise<number> {
+    const now = options.now ?? new Date();
+    const ttlSeconds = options.ttlSeconds ?? pendingUploadTtlSeconds();
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 500);
+    const cutoff = new Date(now.getTime() - ttlSeconds * 1000);
+    const stale = await this.prisma.artifact.findMany({
+      where: { status: 'PENDING_UPLOAD', createdAt: { lt: cutoff } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+      include: { project: { select: { organizationId: true } } },
+    });
+    let expired = 0;
+    for (const artifact of stale) {
+      const changed = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.artifact.updateMany({
+          where: { id: artifact.id, status: 'PENDING_UPLOAD' },
+          data: { status: 'DELETED', deletedAt: now },
+        });
+        if (updated.count !== 1) return false;
+        await this.audit.record({
+          client: tx,
+          organizationId: artifact.project.organizationId,
+          projectId: artifact.projectId,
+          action: AUDIT_ACTIONS.ARTIFACT_UPLOAD_EXPIRED,
+          resourceType: 'artifact',
+          resourceId: artifact.id,
+          outcome: 'SUCCESS',
+          metadata: {
+            name: artifact.name,
+            reason: 'pending_upload_expired',
+            pendingSince: artifact.createdAt.toISOString(),
+            ttlSeconds,
+          },
+        });
+        return true;
+      });
+      if (!changed) continue;
+      expired += 1;
+      const keys = new Set(
+        [artifact.stagingKey, artifact.storageKey].filter((k): k is string => Boolean(k)),
+      );
+      for (const key of keys) {
+        try {
+          await this.storage.deleteObject(key);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to delete expired upload object for artifact ${artifact.id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+    return expired;
   }
 
   private async recordFinalizeFailure(

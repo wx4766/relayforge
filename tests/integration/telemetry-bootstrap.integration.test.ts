@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { metrics, trace } from '@opentelemetry/api';
+import { logs, metrics, trace } from '@opentelemetry/api';
 import {
   isTelemetryStarted,
   shutdownTelemetry,
@@ -93,6 +93,12 @@ describe('OpenTelemetry SDK bootstrap', () => {
     const span = tracer.startSpan('selftest.span');
     span.setAttribute('selftest.attribute', 'ok');
     span.end();
+    logs.getLogger('selftest').emit({
+      severityNumber: 9,
+      severityText: 'INFO',
+      body: 'selftest log record',
+      attributes: { 'log.level': 'log' },
+    });
 
     const meter = metrics.getMeter('selftest');
     const counter = meter.createCounter('relayforge.selftest.events');
@@ -126,15 +132,19 @@ describe('OpenTelemetry SDK bootstrap', () => {
     while (Date.now() < exportDeadline) {
       const hasTraces = hits.some((hit) => hit.url.endsWith('/v1/traces'));
       const hasMetrics = hits.some((hit) => hit.url.endsWith('/v1/metrics'));
-      if (hasTraces && hasMetrics) break;
+      const hasLogs = hits.some((hit) => hit.url.endsWith('/v1/logs'));
+      if (hasTraces && hasMetrics && hasLogs) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     const traceHit = hits.find((hit) => hit.url.endsWith('/v1/traces'));
     const metricHit = hits.find((hit) => hit.url.endsWith('/v1/metrics'));
+    const logHit = hits.find((hit) => hit.url.endsWith('/v1/logs'));
     expect(traceHit).toBeDefined();
     expect(traceHit!.bytes).toBeGreaterThan(0);
     expect(metricHit).toBeDefined();
     expect(metricHit!.bytes).toBeGreaterThan(0);
+    expect(logHit).toBeDefined();
+    expect(logHit!.bytes).toBeGreaterThan(0);
     // Headers carrying credentials/fetch are never part of the span payload checks;
     // both exporters use the standard OTLP/HTTP endpoints.
     expect(traceHit!.contentType.length).toBeGreaterThan(0);
