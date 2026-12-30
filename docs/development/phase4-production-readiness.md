@@ -127,7 +127,7 @@ node scripts/backup-restore-drill.mjs
 | 新增用例 | `health.service.test.ts` 7、`health.integration.test.ts` 2、`artifact-lifecycle.integration.test.ts` 3、`env-secrets.test.ts` 3、`logger.test.ts` 3、`phase4-security.security.test.ts` 4、`dependency-faults` 2、`database-disconnect` 3、`process-recovery` 1；`telemetry-bootstrap` +`/v1/logs`；`m5-components` +S3 版本化/复制；契约与授权计数更新（137 路由 / 137 操作） |
 | 迁移门禁（`pnpm test:migration`，独立空库） | **PASSED**：12 条迁移全部记录、50 权限 / 5 角色 / 103 映射、新增 Phase 4 索引存在、重复 `migrate deploy` 幂等 |
 | 静态门禁 | `format:check`、`lint`、`typecheck`、`build`、`test:arch`、`check:secrets`、`check:authz`（137 路由）、`check:api-docs`（137 操作）全部通过 |
-| 云端 CI | PR #7 创建后回写（4/4 通过为准） |
+| 云端 CI | GitHub Actions PR #7 run `52694776080` **4/4 通过**（Quality gates / Migration test / Authorization & cross-tenant security / Dependency vulnerability scan） |
 
 ### 3.6 镜像与容器冒烟
 
