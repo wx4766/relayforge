@@ -195,12 +195,12 @@ try {
 
   await page.getByRole('button', { name: '发起审批' }).click();
   const decisionCaseSelect = page.locator('.create-card select');
-  const caseValue = await decisionCaseSelect.evaluate((select) => {
+  const caseValue = await decisionCaseSelect.evaluate((select, wanted) => {
     const option = Array.from(select.options).find((item) =>
-      (item.textContent ?? '').includes('控制台实测'),
+      (item.textContent ?? '').includes(wanted),
     );
     return option ? option.value : '';
-  });
+  }, title);
   assert(caseValue, 'new defect is selectable for a decision');
   await decisionCaseSelect.selectOption(caseValue);
   await page
@@ -214,7 +214,7 @@ try {
   // 10. Back to the overview: the new case shows as confirmed
   await page.getByRole('link', { name: '项目总览' }).click();
   await page.getByRole('heading', { name: 'Demo · Checkout' }).waitFor();
-  const row = page.locator('tbody tr').filter({ hasText: '控制台实测' });
+  const row = page.locator('tbody tr').filter({ hasText: title });
   await row.first().waitFor();
   assert((await row.first().innerText()).includes('已确认缺陷'), 'workspace row shows confirmed');
   await shot('11-workspace-final.png');

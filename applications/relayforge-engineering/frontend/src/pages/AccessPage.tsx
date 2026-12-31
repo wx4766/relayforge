@@ -486,7 +486,7 @@ export function AccessPage({
                           {entry.resourceType}:{shortId(entry.resourceId)}
                         </td>
                         <td className="mono">{shortId(entry.principalId)}</td>
-                        <td className="mono">{entry.permission}</td>
+                        <td className="mono">{entry.permissionKey}</td>
                         <td>
                           <Badge tone={entry.effect === 'ALLOW' ? 'success' : 'danger'} small>
                             {entry.effect}

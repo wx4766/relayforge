@@ -113,10 +113,16 @@ async function call(method, path, { body, token, idempotencyKey, soft } = {}) {
   return payload;
 }
 
+let tokenExpiresAt = 0;
+
 async function authenticate() {
   const payload = await call('POST', 'agent/auth', {
     body: { credentialId, secret },
   });
+  // Access tokens are short-lived (default 900s); refresh well before expiry so
+  // the long-running `serve` loop never goes deaf with stale credentials.
+  const ttlSeconds = Number.isFinite(payload.expiresIn) ? payload.expiresIn : 900;
+  tokenExpiresAt = Date.now() + Math.max(30, ttlSeconds - 60) * 1000;
   return payload.accessToken;
 }
 
@@ -353,7 +359,7 @@ async function respondToEvidenceRequest(token, entry) {
   return artifact;
 }
 
-async function serve(token, args) {
+async function serve(initialToken, args) {
   const intervalFlag = args.indexOf('--interval');
   const intervalMs =
     intervalFlag >= 0
@@ -361,6 +367,11 @@ async function serve(token, args) {
       : Number(process.env.RELAYFORGE_POLL_INTERVAL_MS ?? 2000);
   const once = args.includes('--once');
   let stopping = false;
+  let token = initialToken;
+  const refreshToken = async () => {
+    token = await authenticate();
+    console.log(`[${new Date().toISOString()}] agent token refreshed`);
+  };
   const stop = () => {
     stopping = true;
   };
@@ -370,6 +381,9 @@ async function serve(token, args) {
   console.log(`RelayForge demo agent started (interval ${intervalMs} ms, once=${once})`);
   while (!stopping) {
     try {
+      if (Date.now() >= tokenExpiresAt) {
+        await refreshToken();
+      }
       await call('POST', 'agents/me/heartbeat', { token, soft: true });
       const page = await call('GET', 'agents/me/inbox?status=PENDING&limit=50', {
         token,
@@ -401,9 +415,19 @@ async function serve(token, args) {
         }
       }
     } catch (error) {
-      console.error(
-        `[${new Date().toISOString()}] poll failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('HTTP 401')) {
+        try {
+          await refreshToken();
+        } catch (refreshError) {
+          console.error(
+            `[${new Date().toISOString()}] re-authentication failed: ${
+              refreshError instanceof Error ? refreshError.message : String(refreshError)
+            }`,
+          );
+        }
+      }
+      console.error(`[${new Date().toISOString()}] poll failed: ${message}`);
     }
     if (once) break;
     await new Promise((resolve) =>

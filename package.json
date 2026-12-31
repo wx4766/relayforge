@@ -41,7 +41,8 @@
     "demo:seed": "node scripts/demo-seed.mjs",
     "demo:agent": "node scripts/demo-agent.mjs",
     "demo:down": "docker compose down",
-    "demo:smoke": "node scripts/console-smoke.mjs"
+    "demo:smoke": "node scripts/console-smoke.mjs",
+    "console:integration": "node scripts/console-integration.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -308,9 +308,10 @@ export interface TokenResponse {
 
 /* ---------- Work Items, Executions & Sessions ---------- */
 
-export type WorkItemStatus =
-  'PENDING' | 'IN_PROGRESS' | 'WAITING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
-export type WorkItemPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+/** Mirrors WORK_ITEM_STATUSES from @relayforge/ack-core. */
+export type WorkItemStatus = 'OPEN' | 'IN_PROGRESS' | 'WAITING' | 'DONE' | 'CANCELLED';
+/** Mirrors WORK_ITEM_PRIORITIES from @relayforge/ack-core. */
+export type WorkItemPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 
 export interface WorkItem {
   id: string;
@@ -395,7 +396,7 @@ export interface AclEntry {
   resourceType: string;
   resourceId: string;
   principalId: string;
-  permission: string;
+  permissionKey: string;
   effect: string;
   createdAt: string;
   principal?: Principal;

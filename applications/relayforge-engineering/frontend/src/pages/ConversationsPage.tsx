@@ -104,7 +104,7 @@ export function ConversationsPage({
     setError(null);
     try {
       await api.sendMessage(project.id, active.id, {
-        intent: 'INFORM',
+        intent: 'NOTIFY',
         payload: { text: text.trim() },
       });
       setText('');

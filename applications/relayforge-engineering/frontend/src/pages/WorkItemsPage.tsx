@@ -17,24 +17,24 @@ import type {
   WorkItemStatus,
 } from '../lib/types';
 
+const STATUS_LABELS: Record<WorkItemStatus, string> = {
+  OPEN: '待处理',
+  IN_PROGRESS: '进行中',
+  WAITING: '等待中',
+  DONE: '已完成',
+  CANCELLED: '已取消',
+};
+
 const STATUS_TONES: Record<string, 'neutral' | 'accent' | 'warning' | 'success' | 'danger'> = {
-  PENDING: 'neutral',
+  OPEN: 'neutral',
   IN_PROGRESS: 'accent',
   WAITING: 'warning',
-  COMPLETED: 'success',
-  FAILED: 'danger',
+  DONE: 'success',
   CANCELLED: 'neutral',
 };
 
-const STATUSES: WorkItemStatus[] = [
-  'PENDING',
-  'IN_PROGRESS',
-  'WAITING',
-  'COMPLETED',
-  'FAILED',
-  'CANCELLED',
-];
-const PRIORITIES: WorkItemPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+const STATUSES: WorkItemStatus[] = ['OPEN', 'IN_PROGRESS', 'WAITING', 'DONE', 'CANCELLED'];
+const PRIORITIES: WorkItemPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
 
 export function WorkItemsPage({
   organization,
@@ -57,7 +57,7 @@ export function WorkItemsPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<WorkItemPriority>('MEDIUM');
+  const [priority, setPriority] = useState<WorkItemPriority>('NORMAL');
   const [assignee, setAssignee] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +213,7 @@ export function WorkItemsPage({
               <option value="">全部状态</option>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {STATUS_LABELS[s]}
                 </option>
               ))}
             </Select>
@@ -261,7 +261,7 @@ export function WorkItemsPage({
                     </td>
                     <td>
                       <Badge tone={STATUS_TONES[item.status] ?? 'neutral'} dot small>
-                        {item.status}
+                        {STATUS_LABELS[item.status] ?? item.status}
                       </Badge>
                     </td>
                     <td>
@@ -293,7 +293,7 @@ export function WorkItemsPage({
       {selected && (
         <Drawer
           title={selected.title}
-          subtitle={`WorkItem ${shortId(selected.id)} · ${selected.status}`}
+          subtitle={`WorkItem ${shortId(selected.id)} · ${STATUS_LABELS[selected.status] ?? selected.status}`}
           onClose={() => setOpenId('')}
         >
           <div className="stack" style={{ gap: 20 }}>
@@ -312,7 +312,7 @@ export function WorkItemsPage({
                     disabled={busy}
                     onClick={() => void updateStatus(s)}
                   >
-                    {s}
+                    {STATUS_LABELS[s]}
                   </Button>
                 ))}
               </div>
@@ -334,9 +334,9 @@ export function WorkItemsPage({
                         <span className="mono">{shortId(exec.id)}</span>
                         <Badge
                           tone={
-                            exec.status === 'COMPLETED'
+                            exec.status === 'SUCCEEDED'
                               ? 'success'
-                              : exec.status === 'FAILED'
+                              : exec.status === 'FAILED' || exec.status === 'EXPIRED'
                                 ? 'danger'
                                 : 'accent'
                           }
@@ -350,7 +350,7 @@ export function WorkItemsPage({
                         {formatDateTime(exec.leaseExpiresAt)}
                       </div>
                       {exec.error && <div className="u-secondary small">{exec.error}</div>}
-                      {['RUNNING', 'PENDING', 'STARTING'].includes(exec.status) && (
+                      {['RUNNING', 'WAITING'].includes(exec.status) && (
                         <Button
                           size="xs"
                           variant="danger"
@@ -396,7 +396,7 @@ export function WorkItemsPage({
                           {shortId(session.id)} · {session.status}
                         </div>
                       </div>
-                      {session.status === 'ACTIVE' && (
+                      {session.status === 'OPEN' && (
                         <Button
                           size="xs"
                           variant="ghost"

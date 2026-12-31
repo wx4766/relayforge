@@ -50,12 +50,14 @@ export function PatchPanel({
   defectId,
   defectStatus,
   workItemId,
+  currentPrincipalId,
 }: {
   organization: Organization;
   project: Project;
   defectId: string;
   defectStatus: DefectStatus;
   workItemId: string | null;
+  currentPrincipalId: string;
 }) {
   const { notify } = useToast();
   const projectId = project.id;
@@ -202,8 +204,10 @@ export function PatchPanel({
       const auth = await api.createMergeAuthorization(projectId, patchId, {
         reason: '控制台申请合并授权',
       });
-      setInfo(`合并授权已创建（${shortId(auth.decision.id)}）；请到人工审批中心由另一位人类批准`);
-    }, '合并授权已创建，等待人类审批');
+      const message = `合并授权已创建（${shortId(auth.decision.id)}）；请到人工审批中心由另一位人类批准`;
+      setInfo(message);
+      notify(message);
+    });
 
   const syncMerge = (patchId: string, decisionId: string) =>
     void guard(async () => {
@@ -216,9 +220,31 @@ export function PatchPanel({
       await openArtifactDownload(projectId, artifactId);
     });
 
+  const downloadReportTemplate = (patch: PatchProposalView) => {
+    const template = {
+      schema: 'relayforge.engineering.test-report',
+      schemaVersion: '1.1',
+      patchHeadSha: patch.headSha,
+      verificationRunId: verificationId,
+      suite: 'regression',
+      status: 'passed',
+      tests: { total: 1, passed: 1, failed: 0, skipped: 0 },
+      environment: { os: 'linux', runtime: 'node-22' },
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `test-report-${shortId(verificationId, 8)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (defectStatus !== 'CONFIRMED' && (patches.data ?? []).length === 0) return null;
 
   const active: PatchProposalDetail | undefined = detail.data;
+  const isAuthor = Boolean(active && active.authorPrincipalId === currentPrincipalId);
 
   return (
     <Card className="card--flush">
@@ -463,7 +489,11 @@ export function PatchPanel({
 
                         {patch.status === 'PROPOSED' && (
                           <div>
-                            {!verificationId ? (
+                            {isAuthor ? (
+                              <div className="notice notice--info">
+                                职责分离：补丁作者不能验证自己的提案，请由另一位人类成员打开此缺陷执行独立验证。
+                              </div>
+                            ) : !verificationId ? (
                               <Button
                                 size="sm"
                                 variant="soft"
@@ -493,7 +523,10 @@ export function PatchPanel({
                                     <option value="ERROR">ERROR（无报告）</option>
                                   </Select>
                                 </Field>
-                                <Field label="测试报告 JSON（PASSED/FAILED 必填）">
+                                <Field
+                                  label="测试报告 JSON（PASSED/FAILED 必填）"
+                                  hint="必须符合 relayforge.engineering.test-report v1.1（含 os/runtime 与测试计数）"
+                                >
                                   <Input
                                     type="file"
                                     className="input--file"
@@ -501,9 +534,19 @@ export function PatchPanel({
                                     onChange={(e) => setVerifyFile(e.target.files?.[0] ?? null)}
                                     disabled={busy}
                                   />
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    style={{ marginTop: 6 }}
+                                    disabled={busy}
+                                    onClick={() => downloadReportTemplate(patch)}
+                                  >
+                                    下载合规模板 JSON
+                                  </Button>
                                 </Field>
                                 <Field label="验证摘要" wide>
                                   <Input
+                                    placeholder="例如：独立回归测试全部通过"
                                     value={verifySummary}
                                     onChange={(e) => setVerifySummary(e.target.value)}
                                     disabled={busy}

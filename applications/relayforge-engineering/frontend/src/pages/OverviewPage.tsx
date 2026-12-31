@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { api } from '../lib/api';
+import { api, listAuditEventsOrEmpty } from '../lib/api';
 import { formatDateTime, humanizeAction, shortId } from '../lib/format';
 import { DEFECT_STATUS_LABELS } from '../lib/transitions';
 import { usePrincipalDirectory } from '../lib/directory';
@@ -52,7 +52,7 @@ export function OverviewPage({
   });
   const audit = useAsyncData(
     `audit:${organization.id}:${project.id}`,
-    () => api.listAuditEvents(organization.id, { projectId: project.id, limit: 12 }),
+    () => listAuditEventsOrEmpty(organization.id, { projectId: project.id, limit: 12 }),
     { pollMs: 20_000 },
   );
   const deps = useAsyncData('shell:health', () => api.getDependencyHealth(), { pollMs: 30_000 });
@@ -68,6 +68,13 @@ export function OverviewPage({
     for (const item of items) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
   }, [items]);
+
+  // The API returns cases oldest-first; the overview card promises "most
+  // recently updated", so sort a copy by updatedAt descending before slicing.
+  const recentDefects = useMemo(
+    () => [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 8),
+    [items],
+  );
 
   const loading = defects.loading && !defects.data;
 
@@ -164,7 +171,7 @@ export function OverviewPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {items.slice(0, 8).map((item) => (
+                        {recentDefects.map((item) => (
                           <tr key={item.id}>
                             <td className="cell-grow">
                               <a className="row-title u-truncate" href={`#/defects/${item.id}`}>

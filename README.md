@@ -107,6 +107,7 @@ pnpm demo:up
 
 - 脚本：`pnpm demo:up`（全栈 + seed）、`pnpm demo:seed`（仅种子，可重复执行）、`pnpm demo:agent`（单独启动 Demo Agent）、`pnpm demo:down`。
 - 浏览器冒烟：`pnpm demo:smoke`（等价 `node scripts/console-smoke.mjs`；需先 `demo:up`，需要 Playwright/Chromium；走完黄金路径并断言 0 控制台错误，输出 19 张截图到 `.demo/screenshots/`，覆盖登录、总览、缺陷协作、审批、Agent/权限/审计/公告/健康治理页、亮色主题、命令面板与 390px 移动端）。
+- 前后端联调：`pnpm console:integration`（等价 `node scripts/console-integration.mjs`；需先 `demo:up`；15 步 / 78 条断言，真实 Chromium + REST 双通道覆盖全部页面、关键写路径、RBAC 与权限拒绝、补丁职责分离与合并授权同步，最后断言 0 未捕获异常、0 非预期 4xx/5xx）。
 - 前端架构：`src/styles/`（tokens / base / components / layout，亮暗双主题 + 响应式）、`src/components/ui/`（基础组件库）、`src/components/{AppShell,CommandPalette,ErrorBoundary,PageHeader,PatchPanel}.tsx`、`src/lib/{query,theme,toast,directory,router,api}.ts`；`useAsyncData` 提供可见性感知轮询与缓存，`usePrincipalDirectory` 将主体 ID 解析为可读名称。
 - 远程 / NAS 部署要点：`pnpm build` 后运行 `node applications/relayforge-engineering/backend/dist/main.js`，设置 `DATABASE_URL`、`AUTH_JWT_SECRET`、`FRONTEND_DIST_DIR=applications/relayforge-engineering/frontend/dist`、`S3_ENDPOINT=http://<NAS-IP>:9000`（**必须是浏览器可达地址**，否则预签名上传/下载失败）；s3mock 重启即丢对象数据，仅用于演示，长期使用请换持久化 S3 兼容存储。详见 `docs/development/console-demo-plan.md`。
 - 仅启动前端开发服务器：`pnpm dev:frontend`（Vite 5173，代理 `/api` 到 3000）。

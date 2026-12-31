@@ -294,6 +294,24 @@ async function main() {
     log('defect', `reusing sample case "${sampleTitle}" (${sampleCase.id})`);
   }
 
+  const channels = (
+    await call('GET', `/projects/${project.id}/channels`, {
+      token: adminToken,
+    })
+  ).body;
+  if (!channels.some((item) => item.type === 'ANNOUNCEMENT')) {
+    await call('POST', `/projects/${project.id}/channels`, {
+      token: adminToken,
+      body: {
+        type: 'ANNOUNCEMENT',
+        slug: 'demo-announcements',
+        name: '项目公告',
+        description: '发布带受众快照的项目公告与更正',
+      },
+    });
+    log('channel', 'created default announcement channel');
+  }
+
   const decisions = (
     await call('GET', `/projects/${project.id}/decisions`, {
       token: adminToken,

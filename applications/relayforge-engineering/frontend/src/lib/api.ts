@@ -657,6 +657,7 @@ export const api = {
       payload: Record<string, unknown>;
       audience: { scope: string; teamId?: string };
       schema?: string;
+      schemaVersion?: string;
       artifactRefs?: string[];
     },
   ) =>
@@ -673,7 +674,7 @@ export const api = {
     projectId: string,
     channelId: string,
     messageId: string,
-    body: { payload: Record<string, unknown> },
+    body: { payload: Record<string, unknown>; schema?: string; schemaVersion?: string },
   ) =>
     request<Message>(
       `/projects/${projectId}/channels/${channelId}/announcements/${messageId}/corrections`,
@@ -796,6 +797,31 @@ export async function uploadArtifactFile(
 export async function openArtifactDownload(projectId: string, artifactId: string): Promise<void> {
   const ticket = await api.createArtifactDownloadUrl(projectId, artifactId);
   window.open(ticket.url, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * Organization audit events require ORG_ADMIN (`ack.audit.read`). Project-only
+ * members legitimately receive 403 on that endpoint; views that merely show a
+ * supplementary audit timeline degrade to an empty list instead of failing to
+ * render the whole page.
+ */
+export async function listAuditEventsOrEmpty(
+  organizationId: string,
+  filters: {
+    projectId?: string;
+    resourceType?: string;
+    resourceId?: string;
+    limit?: number;
+  },
+): Promise<{ items: AuditEvent[]; limit: number; offset: number }> {
+  try {
+    return await api.listAuditEvents(organizationId, filters);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      return { items: [], limit: filters.limit ?? 0, offset: 0 };
+    }
+    throw error;
+  }
 }
 
 export function errorMessage(error: unknown): string {
