@@ -1,0 +1,272 @@
+{
+  "schemaVersion": "1.0",
+  "generatedAt": "2026-12-31T16:02:42.914Z",
+  "window": {
+    "since": "2026-01-01T00:00:00.000Z",
+    "until": "2027-01-01T00:00:00.000Z"
+  },
+  "scope": {
+    "kind": "all",
+    "id": null
+  },
+  "database": "127.0.0.1:5432/relayforge_e2e",
+  "metrics": [
+    {
+      "key": "defect_classification_accuracy",
+      "name": "缺陷定性准确率",
+      "category": "quality",
+      "status": "ok",
+      "numerator": 1,
+      "denominator": 1,
+      "value": 100,
+      "unit": "%",
+      "definition": "窗口内到达终态定性（CONFIRMED / NOT_A_DEFECT / DUPLICATE）的缺陷案中，引用了至少一个证据且全部引用证据都属于该案证据集、对应工件仍为 AVAILABLE 未删除的占比。系统无外部真值标注，以“证据可验证的定性”作为准确率的可审计代理口径。",
+      "sql": "\nWITH classified AS (\n  SELECT d.id,\n    CASE\n      WHEN jsonb_typeof(d.classification_evidence_artifact_ids) = 'array'\n        THEN d.classification_evidence_artifact_ids\n      ELSE '[]'::jsonb\n    END AS cited\n  FROM defect_cases d\n  WHERE d.classified_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.classified_at < ($2::timestamptz AT TIME ZONE 'UTC')\n    AND d.status IN ('CONFIRMED', 'NOT_A_DEFECT', 'DUPLICATE')\n    AND d.classification_verdict IN ('CONFIRMED', 'NOT_A_DEFECT', 'DUPLICATE')\n    AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n),\nevaluated AS (\n  SELECT c.id,\n    jsonb_array_length(c.cited) AS cited_count,\n    NOT EXISTS (\n      SELECT 1\n      FROM jsonb_array_elements_text(c.cited) AS ref(artifact_id)\n      WHERE NOT EXISTS (\n        SELECT 1\n        FROM defect_case_evidence e\n        JOIN artifacts a ON a.id = e.artifact_id\n        WHERE e.defect_case_id = c.id\n          AND e.artifact_id::text = ref.artifact_id\n          AND a.status = 'AVAILABLE'\n          AND a.deleted_at IS NULL\n      )\n    ) AS all_cited_mounted\n  FROM classified c\n)\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE cited_count > 0 AND all_cited_mounted)::int AS numerator\nFROM evaluated;"
+    },
+    {
+      "key": "evidence_traceability",
+      "name": "证据溯源率",
+      "category": "quality",
+      "status": "ok",
+      "numerator": 2,
+      "denominator": 2,
+      "value": 100,
+      "unit": "%",
+      "detail": {
+        "untraceable": 0
+      },
+      "definition": "窗口内挂载到缺陷案的证据记录中，指向的工件仍为 AVAILABLE、未删除、具备 64 位 SHA-256 与最终 storage key、且来源主体存在的占比；满足即证据可由结论回溯到不可变字节与提交者。",
+      "sql": "\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (\n    WHERE a.status = 'AVAILABLE'\n      AND a.deleted_at IS NULL\n      AND a.sha256 ~ '^[0-9a-f]{64}$'\n      AND coalesce(a.storage_key, '') <> ''\n      AND a.available_at IS NOT NULL\n      AND p.id IS NOT NULL\n  )::int AS numerator\nFROM defect_case_evidence e\nLEFT JOIN artifacts a ON a.id = e.artifact_id\nLEFT JOIN principals p ON p.id = a.source_principal_id\nWHERE e.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND e.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND e.project_id = $3::uuid) OR ($4::text = 'organization' AND e.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "agent_handoff_success_rate",
+      "name": "Agent 交接成功率",
+      "category": "collaboration",
+      "status": "no_data",
+      "numerator": 0,
+      "denominator": 0,
+      "value": null,
+      "unit": "%",
+      "detail": {
+        "handoffsWithThreadReply": 0
+      },
+      "definition": "窗口内由 Agent 发出、且至少有一名 Agent 收件人的 HANDOFF 消息中，全部 Agent 收件人的 Inbox 条目均已 PROCESSED 且无 DEAD_LETTER 投递的占比；另附在线程中收到回复的交接数量。",
+      "sql": "\nWITH handoffs AS (\n  SELECT m.id, m.project_id, m.sender_principal_id\n  FROM messages m\n  JOIN principals sp ON sp.id = m.sender_principal_id AND sp.kind = 'AGENT'\n  WHERE m.intent = 'HANDOFF'\n    AND m.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND m.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n    AND ($4::text = 'all' OR ($4::text = 'project' AND m.project_id = $3::uuid) OR ($4::text = 'organization' AND m.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n    AND EXISTS (\n      SELECT 1\n      FROM deliveries d\n      JOIN principals rp ON rp.id = d.recipient_principal_id AND rp.kind = 'AGENT'\n      WHERE d.message_id = m.id\n        AND d.recipient_principal_id <> m.sender_principal_id\n    )\n),\nevaluated AS (\n  SELECT h.id,\n    NOT EXISTS (\n      SELECT 1\n      FROM deliveries d\n      JOIN principals rp ON rp.id = d.recipient_principal_id AND rp.kind = 'AGENT'\n      LEFT JOIN inbox_entries ie ON ie.delivery_id = d.id\n      WHERE d.message_id = h.id\n        AND d.recipient_principal_id <> h.sender_principal_id\n        AND (d.status = 'DEAD_LETTER' OR ie.id IS NULL OR ie.status <> 'PROCESSED')\n    ) AS ok\n  FROM handoffs h\n)\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE ok)::int AS numerator\nFROM evaluated;\n\n-- detail: thread reply closure\n\nSELECT count(*)::int AS with_thread_reply\nFROM messages m\nWHERE m.intent = 'HANDOFF'\n  AND m.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND m.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND m.project_id = $3::uuid) OR ($4::text = 'organization' AND m.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  AND EXISTS (\n    SELECT 1\n    FROM threads t\n    JOIN messages r ON r.thread_id = t.id\n    WHERE t.root_message_id = m.id\n  );"
+    },
+    {
+      "key": "work_item_completion_rate",
+      "name": "任务完成率",
+      "category": "delivery",
+      "status": "no_data",
+      "numerator": 0,
+      "denominator": 0,
+      "value": null,
+      "unit": "%",
+      "detail": {
+        "openBacklogCreatedInWindow": 4,
+        "doneCreatedInWindow": 0,
+        "totalCreatedInWindow": 4
+      },
+      "definition": "窗口内关闭（closed_at 落在窗口）的 WorkItem 中状态为 DONE 的占比（分母为 DONE + CANCELLED）；另附窗口内创建任务的积压与完成计数。",
+      "sql": "\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE w.status = 'DONE')::int AS numerator\nFROM work_items w\nWHERE w.closed_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND w.closed_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND w.status IN ('DONE', 'CANCELLED')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND w.project_id = $3::uuid) OR ($4::text = 'organization' AND w.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));\n\n-- detail: created-in-window backlog\n\nSELECT\n  count(*) FILTER (WHERE w.status IN ('OPEN', 'IN_PROGRESS', 'WAITING'))::int AS open_backlog,\n  count(*) FILTER (WHERE w.status = 'DONE')::int AS done_total,\n  count(*)::int AS total_created_in_window\nFROM work_items w\nWHERE w.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND w.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND w.project_id = $3::uuid) OR ($4::text = 'organization' AND w.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "average_collaboration_time",
+      "name": "平均协作耗时",
+      "category": "efficiency",
+      "status": "ok",
+      "numerator": null,
+      "denominator": 1,
+      "value": 0,
+      "unit": "hours",
+      "detail": {
+        "basis": "defect_classification",
+        "defectClassification": {
+          "count": 1,
+          "avgHours": 0,
+          "p50Hours": 0,
+          "p95Hours": 0
+        },
+        "workItemResolution": {
+          "count": 0,
+          "avgHours": null,
+          "p50Hours": null,
+          "p95Hours": null
+        }
+      },
+      "definition": "窗口内完成终态定性的缺陷案从创建到定性的平均耗时（小时，含 p50/p95）；若无定性样本则退化为窗口内关闭 WorkItem 从创建到关闭的平均耗时，并在 detail.basis 标明口径；两类样本均为 0 时报 no_data。",
+      "sql": "\nSELECT\n  count(*)::int AS count,\n  round(avg(extract(epoch FROM (d.classified_at - d.created_at)) / 3600)::numeric, 2)::float8 AS avg_hours,\n  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at)) / 3600))::numeric, 2)::float8 AS p50_hours,\n  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at)) / 3600))::numeric, 2)::float8 AS p95_hours\nFROM defect_cases d\nWHERE d.classified_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.classified_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND d.status IN ('CONFIRMED', 'NOT_A_DEFECT', 'DUPLICATE')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));\n\n-- detail: work item resolution\n\nSELECT\n  count(*)::int AS count,\n  round(avg(extract(epoch FROM (w.closed_at - w.created_at)) / 3600)::numeric, 2)::float8 AS avg_hours,\n  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at)) / 3600))::numeric, 2)::float8 AS p50_hours,\n  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at)) / 3600))::numeric, 2)::float8 AS p95_hours\nFROM work_items w\nWHERE w.closed_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND w.closed_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND w.status IN ('DONE', 'CANCELLED')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND w.project_id = $3::uuid) OR ($4::text = 'organization' AND w.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "human_intervention_ratio",
+      "name": "人工介入比例",
+      "category": "governance",
+      "status": "ok",
+      "numerator": 7,
+      "denominator": 7,
+      "value": 100,
+      "unit": "%",
+      "detail": {
+        "breakdown": {
+          "decision.approved|HUMAN": 2,
+          "relayforge.engineering.defect.classified|HUMAN": 1,
+          "relayforge.engineering.defect.status_changed|HUMAN": 4
+        },
+        "humanMessageShare": {
+          "numerator": 2,
+          "denominator": 2,
+          "valuePercent": 100
+        }
+      },
+      "definition": "窗口内关键治理动作（决策批准/拒绝、缺陷定性、缺陷状态推进）中由 HUMAN 主体执行的占比；另附人类发送消息占全部消息的比例作为协作侧参考。",
+      "sql": "\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE a.actor_kind = 'HUMAN')::int AS numerator\nFROM audit_events a\nWHERE a.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND a.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND a.action IN ($5, $6, $7, $8)\n  AND ($4::text = 'all' OR ($4::text = 'project' AND a.project_id = $3::uuid) OR ($4::text = 'organization' AND a.organization_id = $3::uuid));\n\n-- detail: governance breakdown\n\nSELECT\n  a.action,\n  coalesce(a.actor_kind::text, 'UNKNOWN') AS actor_kind,\n  count(*)::int AS count\nFROM audit_events a\nWHERE a.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND a.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND a.action IN ($5, $6, $7, $8)\n  AND ($4::text = 'all' OR ($4::text = 'project' AND a.project_id = $3::uuid) OR ($4::text = 'organization' AND a.organization_id = $3::uuid))\nGROUP BY 1, 2\nORDER BY 1, 2;\n\n-- detail: human message share\n\nSELECT\n  count(*)::int AS total,\n  count(*) FILTER (WHERE sp.kind = 'HUMAN')::int AS human\nFROM messages m\nJOIN principals sp ON sp.id = m.sender_principal_id\nWHERE m.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND m.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND m.project_id = $3::uuid) OR ($4::text = 'organization' AND m.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "delivery_processing_success_rate",
+      "name": "消息投递/处理成功率",
+      "category": "reliability",
+      "status": "ok",
+      "numerator": 2,
+      "denominator": 2,
+      "value": 100,
+      "unit": "%",
+      "detail": {
+        "delivery": {
+          "total": 2,
+          "delivered": 2,
+          "deadLettered": 0,
+          "successRatePercent": 100
+        },
+        "inbox": {
+          "total": 2,
+          "processed": 2,
+          "acknowledged": 0,
+          "pending": 0,
+          "processingRatePercent": 100
+        },
+        "outbox": {
+          "total": 2,
+          "done": 2,
+          "deadLettered": 0
+        }
+      },
+      "definition": "主读数：窗口内创建的 Delivery 中已送达（delivered_at 非空）的占比；detail 同时给出 Inbox 条目 PROCESSED 占比（处理成功率）与 Outbox 事件 DONE/DEAD_LETTER 计数。窗口边缘尚未投递/处理的记录按未成功计入分母。",
+      "sql": "\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE d.delivered_at IS NOT NULL)::int AS delivered,\n  count(*) FILTER (WHERE d.status = 'DEAD_LETTER')::int AS dead_lettered\nFROM deliveries d\nWHERE d.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));\n\n-- detail: inbox processing\n\nSELECT\n  count(*)::int AS total,\n  count(*) FILTER (WHERE ie.status = 'PROCESSED')::int AS processed,\n  count(*) FILTER (WHERE ie.status = 'ACKNOWLEDGED')::int AS acknowledged,\n  count(*) FILTER (WHERE ie.status = 'PENDING')::int AS pending\nFROM inbox_entries ie\nWHERE ie.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND ie.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND ie.project_id = $3::uuid) OR ($4::text = 'organization' AND ie.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));\n\n-- detail: outbox\n\nSELECT\n  count(*)::int AS total,\n  count(*) FILTER (WHERE o.status = 'DONE')::int AS done,\n  count(*) FILTER (WHERE o.status = 'DEAD_LETTER')::int AS dead_lettered\nFROM outbox_events o\nWHERE o.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND o.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND ($4::text = 'all' OR ($4::text = 'project' AND o.project_id = $3::uuid) OR ($4::text = 'organization' AND o.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "broadcast_audience_accuracy",
+      "name": "广播受众正确率",
+      "category": "governance",
+      "status": "ok",
+      "numerator": 1,
+      "denominator": 1,
+      "value": 100,
+      "unit": "%",
+      "detail": {
+        "memberCountMismatch": 0,
+        "resolvedByMismatch": 0,
+        "extraDeliveries": 0,
+        "missingDeliveries": 0,
+        "accurateSnapshots": 1,
+        "totalSnapshots": 1
+      },
+      "definition": "窗口内解析的公告受众快照中，member_count 与快照成员数一致、发布者即受众解析人、投递集合恰好等于快照成员（排除发布者）而无额外或缺失投递的占比。",
+      "sql": "\nWITH snapshots AS (\n  SELECT s.id, s.message_id, s.member_count, s.resolved_by_principal_id, m.sender_principal_id\n  FROM audience_snapshots s\n  JOIN messages m ON m.id = s.message_id\n  WHERE s.resolved_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND s.resolved_at < ($2::timestamptz AT TIME ZONE 'UTC')\n    AND ($4::text = 'all' OR ($4::text = 'project' AND s.project_id = $3::uuid) OR ($4::text = 'organization' AND s.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n),\nevaluated AS (\n  SELECT s.id,\n    s.member_count = (\n      SELECT count(*) FROM audience_snapshot_members sm WHERE sm.snapshot_id = s.id\n    ) AS count_matches,\n    s.resolved_by_principal_id = s.sender_principal_id AS resolved_by_sender,\n    NOT EXISTS (\n      SELECT 1\n      FROM deliveries d\n      WHERE d.message_id = s.message_id\n        AND d.recipient_principal_id <> s.sender_principal_id\n        AND NOT EXISTS (\n          SELECT 1 FROM audience_snapshot_members sm\n          WHERE sm.snapshot_id = s.id AND sm.principal_id = d.recipient_principal_id\n        )\n    ) AS no_extra_deliveries,\n    NOT EXISTS (\n      SELECT 1\n      FROM audience_snapshot_members sm\n      WHERE sm.snapshot_id = s.id\n        AND sm.principal_id <> s.sender_principal_id\n        AND NOT EXISTS (\n          SELECT 1 FROM deliveries d\n          WHERE d.message_id = s.message_id AND d.recipient_principal_id = sm.principal_id\n        )\n    ) AS no_missing_deliveries\n  FROM snapshots s\n)\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (\n    WHERE count_matches AND resolved_by_sender AND no_extra_deliveries AND no_missing_deliveries\n  )::int AS numerator,\n  count(*) FILTER (WHERE NOT count_matches)::int AS member_count_mismatch,\n  count(*) FILTER (WHERE NOT resolved_by_sender)::int AS resolved_by_mismatch,\n  count(*) FILTER (WHERE NOT no_extra_deliveries)::int AS extra_deliveries,\n  count(*) FILTER (WHERE NOT no_missing_deliveries)::int AS missing_deliveries\nFROM evaluated;"
+    },
+    {
+      "key": "fault_recovery_rate",
+      "name": "故障恢复率",
+      "category": "reliability",
+      "status": "no_data",
+      "numerator": 0,
+      "denominator": 0,
+      "value": null,
+      "unit": "%",
+      "detail": {
+        "basis": "none",
+        "outboxRetried": {
+          "total": 0,
+          "recovered": 0,
+          "deadLettered": 0
+        },
+        "deliveryRetried": {
+          "total": 0,
+          "recovered": 0,
+          "deadLettered": 0
+        },
+        "deliveryRetriedBasis": "attempt_count > 1 (at least one failed attempt before success)"
+      },
+      "definition": "窗口内经历过重试的事件中最终恢复成功的占比：Outbox 以 attempts > 0 为重试样本（成功首投 attempts 保持 0），Delivery 以 attempt_count > 1 为至少一次失败后重试成功的样本（attempt_count 为总尝试次数）；优先以 Outbox 重试样本为读数，无样本时退化到 Delivery 重试样本，二者均为 0 时报 no_data。",
+      "sql": "\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE o.status = 'DONE')::int AS numerator,\n  count(*) FILTER (WHERE o.status = 'DEAD_LETTER')::int AS dead_lettered\nFROM outbox_events o\nWHERE o.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND o.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND o.attempts > 0\n  AND ($4::text = 'all' OR ($4::text = 'project' AND o.project_id = $3::uuid) OR ($4::text = 'organization' AND o.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));\n\n-- detail: delivery retries\n\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE d.delivered_at IS NOT NULL)::int AS numerator,\n  count(*) FILTER (WHERE d.status = 'DEAD_LETTER')::int AS dead_lettered\nFROM deliveries d\nWHERE d.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND d.attempt_count > 1\n  AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)));"
+    },
+    {
+      "key": "audit_coverage",
+      "name": "审计覆盖率",
+      "category": "governance",
+      "status": "ok",
+      "numerator": 21,
+      "denominator": 21,
+      "value": 100,
+      "unit": "%",
+      "detail": {
+        "byResourceType": {
+          "artifact": {
+            "total": 6,
+            "audited": 6
+          },
+          "decision": {
+            "total": 4,
+            "audited": 4
+          },
+          "defect_case": {
+            "total": 3,
+            "audited": 3
+          },
+          "message": {
+            "total": 2,
+            "audited": 2
+          },
+          "patch_proposal": {
+            "total": 1,
+            "audited": 1
+          },
+          "verification_run": {
+            "total": 1,
+            "audited": 1
+          },
+          "work_item": {
+            "total": 4,
+            "audited": 4
+          }
+        }
+      },
+      "definition": "窗口内创建的核心资源（message / defect_case / decision / work_item / artifact / patch_proposal / verification_run）中，存在至少一条 resource_type + resource_id 精确匹配的审计事件的占比。",
+      "sql": "\nWITH core AS (\n  SELECT 'message' AS rt, m.id::text AS rid\n  FROM messages m\n  WHERE m.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND m.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND m.project_id = $3::uuid) OR ($4::text = 'organization' AND m.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'defect_case', d.id::text\n  FROM defect_cases d\n  WHERE d.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'decision', dc.id::text\n  FROM decisions dc\n  WHERE dc.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND dc.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND dc.project_id = $3::uuid) OR ($4::text = 'organization' AND dc.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'work_item', w.id::text\n  FROM work_items w\n  WHERE w.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND w.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND w.project_id = $3::uuid) OR ($4::text = 'organization' AND w.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'artifact', a.id::text\n  FROM artifacts a\n  WHERE a.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND a.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND a.project_id = $3::uuid) OR ($4::text = 'organization' AND a.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'patch_proposal', pp.id::text\n  FROM patch_proposals pp\n  WHERE pp.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND pp.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND pp.project_id = $3::uuid) OR ($4::text = 'organization' AND pp.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'verification_run', vr.id::text\n  FROM verification_runs vr\n  WHERE vr.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND vr.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND vr.project_id = $3::uuid) OR ($4::text = 'organization' AND vr.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n),\nevaluated AS (\n  SELECT core.rt,\n    EXISTS (\n      SELECT 1 FROM audit_events ae\n      WHERE ae.resource_type = core.rt AND ae.resource_id = core.rid\n    ) AS audited\n  FROM core\n)\nSELECT\n  count(*)::int AS denominator,\n  count(*) FILTER (WHERE audited)::int AS numerator\nFROM evaluated;\n\n-- detail: per resource type\n\nWITH core AS (\n  SELECT 'message' AS rt, m.id::text AS rid\n  FROM messages m\n  WHERE m.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND m.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND m.project_id = $3::uuid) OR ($4::text = 'organization' AND m.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'defect_case', d.id::text\n  FROM defect_cases d\n  WHERE d.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND d.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND d.project_id = $3::uuid) OR ($4::text = 'organization' AND d.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'decision', dc.id::text\n  FROM decisions dc\n  WHERE dc.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND dc.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND dc.project_id = $3::uuid) OR ($4::text = 'organization' AND dc.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'work_item', w.id::text\n  FROM work_items w\n  WHERE w.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND w.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND w.project_id = $3::uuid) OR ($4::text = 'organization' AND w.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'artifact', a.id::text\n  FROM artifacts a\n  WHERE a.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND a.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND a.project_id = $3::uuid) OR ($4::text = 'organization' AND a.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'patch_proposal', pp.id::text\n  FROM patch_proposals pp\n  WHERE pp.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND pp.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND pp.project_id = $3::uuid) OR ($4::text = 'organization' AND pp.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n  UNION ALL\n  SELECT 'verification_run', vr.id::text\n  FROM verification_runs vr\n  WHERE vr.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND vr.created_at < ($2::timestamptz AT TIME ZONE 'UTC') AND ($4::text = 'all' OR ($4::text = 'project' AND vr.project_id = $3::uuid) OR ($4::text = 'organization' AND vr.project_id IN (SELECT p_scope.id FROM projects p_scope WHERE p_scope.organization_id = $3::uuid)))\n),\nevaluated AS (\n  SELECT core.rt,\n    EXISTS (\n      SELECT 1 FROM audit_events ae\n      WHERE ae.resource_type = core.rt AND ae.resource_id = core.rid\n    ) AS audited\n  FROM core\n)\nSELECT\n  rt,\n  count(*)::int AS total,\n  count(*) FILTER (WHERE audited)::int AS audited\nFROM evaluated\nGROUP BY rt\nORDER BY rt;"
+    },
+    {
+      "key": "cross_project_unauthorized_events",
+      "name": "跨项目越权事件",
+      "category": "security",
+      "status": "ok",
+      "numerator": 1,
+      "denominator": null,
+      "value": 1,
+      "unit": "events",
+      "target": 0,
+      "met": false,
+      "detail": {
+        "byReason": {
+          "PROJECT_MEMBERSHIP_MISSING": 1
+        }
+      },
+      "definition": "窗口内审计为 authz.denied 且 reason 属于项目/租户/会话/频道/ACL 越界族的事件数（target = 0）。被拒绝的越权尝试如实计入；成功越权由授权测试基线与硬性安全门禁保证为 0，无法仅凭审计事件计数。",
+      "sql": "\nSELECT\n  coalesce(a.metadata->>'reason', 'UNKNOWN') AS reason,\n  count(*)::int AS count\nFROM audit_events a\nWHERE a.created_at >= ($1::timestamptz AT TIME ZONE 'UTC') AND a.created_at < ($2::timestamptz AT TIME ZONE 'UTC')\n  AND a.action = 'authz.denied'\n  AND a.outcome = 'DENIED'\n  AND a.metadata->>'reason' IN ($5, $6, $7, $8, $9, $10)\n  AND ($4::text = 'all' OR ($4::text = 'project' AND a.project_id = $3::uuid) OR ($4::text = 'organization' AND a.organization_id = $3::uuid))\nGROUP BY 1\nORDER BY 2 DESC;"
+    }
+  ],
+  "summary": {
+    "totalMetrics": 11,
+    "ok": 8,
+    "noData": 3,
+    "crossProjectUnauthorizedEvents": 1
+  }
+}
