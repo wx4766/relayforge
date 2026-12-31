@@ -114,6 +114,7 @@ function Console() {
 
   const handleOrgChange = useCallback((id: string) => {
     localStorage.setItem('rf.console.org', id);
+    setProjectId('');
     setOrgId(id);
   }, []);
 
@@ -194,6 +195,7 @@ function Console() {
           <DefectDetailPage
             key={`${project.id}:${effectiveRoute.id}`}
             {...common}
+            currentPrincipalId={session.principal.id}
             defectId={effectiveRoute.id}
           />
         );

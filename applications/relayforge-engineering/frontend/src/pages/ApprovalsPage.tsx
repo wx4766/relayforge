@@ -18,7 +18,14 @@ import { Field, Input, Select, Textarea } from '../components/ui/Forms';
 import { Modal } from '../components/ui/Overlays';
 import { DecisionStatusPill } from '../components/StatusPill';
 import { PageHeader } from '../components/PageHeader';
-import type { Decision, DefectCaseView, Organization, Project } from '../lib/types';
+import type {
+  Decision,
+  DefectCaseView,
+  Organization,
+  PatchProposalView,
+  Project,
+  ProjectMember,
+} from '../lib/types';
 
 export function ApprovalsPage({
   organization,
@@ -41,6 +48,18 @@ export function ApprovalsPage({
   const defects = useAsyncData<DefectCaseView[]>(`defects:${project.id}`, () =>
     api.listDefectCases(project.id),
   );
+  const members = useAsyncData<ProjectMember[]>(`project-members:${project.id}`, () =>
+    api.listProjectMembers(project.id),
+  );
+  const myMembership = (members.data ?? []).find(
+    (m) => m.principalId === currentPrincipalId && !m.revokedAt,
+  );
+  // Client-side mirror of the server policy: only PROJECT_ADMIN is granted
+  // `ack.decision.decide` and `relayforge.engineering.merge.approve`.
+  const roleCanDecide = myMembership ? myMembership.roleKey === 'PROJECT_ADMIN' : null;
+  const patches = useAsyncData<PatchProposalView[]>(`patches:${project.id}`, () =>
+    api.listPatchProposals(project.id),
+  );
   const [filter, setFilter] = useState<'PENDING' | 'ALL'>('PENDING');
   const [activeId, setActiveId] = useState(selectedId ?? '');
   const [note, setNote] = useState('');
@@ -59,6 +78,17 @@ export function ApprovalsPage({
 
   const active = (decisions.data ?? []).find((d) => d.id === activeId) ?? filtered[0] ?? null;
 
+  const isOwnRequest = Boolean(active && active.requestedByPrincipalId === currentPrincipalId);
+  const isMergePatchAuthor = Boolean(
+    active &&
+    active.decisionType === 'relayforge.engineering.merge-authorization' &&
+    active.resourceType === 'patch_proposal' &&
+    (patches.data ?? []).some(
+      (p) => p.id === active.resourceId && p.authorPrincipalId === currentPrincipalId,
+    ),
+  );
+  const decideDisabled = busy || isOwnRequest || isMergePatchAuthor || roleCanDecide === false;
+
   const refreshAll = async (message?: string) => {
     invalidateQuery(`decisions:${project.id}`);
     invalidateQuery(`audit:${organization.id}:${project.id}`);
@@ -76,25 +106,23 @@ export function ApprovalsPage({
     setError(null);
     setInfo(null);
     try {
+      let finalMessage = action === 'approve' ? '审批已通过' : '审批已拒绝';
       if (action === 'approve') {
         await api.approveDecision(project.id, active.id, note.trim() || undefined);
         const patchId = syncPatchId(active);
         if (patchId) {
           try {
             const synced = await api.syncMergeAuthorization(project.id, patchId, active.id);
-            setInfo(`审批已通过；${synced.message}`);
+            finalMessage = `审批已通过；${synced.message}`;
           } catch {
-            setInfo('审批已通过，但 GitHub 门禁同步失败，请在缺陷详情页重试同步');
+            finalMessage = '审批已通过，但 GitHub 门禁同步失败，请在缺陷详情页重试同步';
           }
-        } else {
-          setInfo('审批已通过');
         }
       } else {
         await api.rejectDecision(project.id, active.id, note.trim() || undefined);
-        setInfo('审批已拒绝');
       }
       setNote('');
-      await refreshAll(action === 'approve' ? '审批已通过' : '审批已拒绝');
+      await refreshAll(finalMessage);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -314,6 +342,23 @@ export function ApprovalsPage({
                     <div className="section-label" style={{ marginBottom: 0 }}>
                       人类裁决
                     </div>
+                    {isOwnRequest && (
+                      <div className="notice notice--info">
+                        职责分离：不能批准自己发起的请求，请由另一位人类成员裁决。
+                      </div>
+                    )}
+                    {!isOwnRequest && isMergePatchAuthor && (
+                      <div className="notice notice--info">
+                        职责分离：补丁作者不能批准自己的合并授权，需由另一位 PROJECT_ADMIN
+                        成员裁决。
+                      </div>
+                    )}
+                    {!isOwnRequest && !isMergePatchAuthor && roleCanDecide === false && (
+                      <div className="notice notice--info">
+                        当前项目角色 {myMembership?.roleKey} 没有审批权限；需由 PROJECT_ADMIN
+                        成员执行裁决。
+                      </div>
+                    )}
                     <Textarea
                       placeholder="记录批准或拒绝的理由"
                       value={note}
@@ -324,7 +369,7 @@ export function ApprovalsPage({
                       <Button
                         variant="success"
                         onClick={() => void decide('approve')}
-                        disabled={busy}
+                        disabled={decideDisabled}
                       >
                         {busy ? (
                           <span className="spinner" />
@@ -337,7 +382,7 @@ export function ApprovalsPage({
                       <Button
                         variant="danger"
                         onClick={() => void decide('reject')}
-                        disabled={busy}
+                        disabled={decideDisabled}
                       >
                         <IconX size={14} /> 拒绝
                       </Button>

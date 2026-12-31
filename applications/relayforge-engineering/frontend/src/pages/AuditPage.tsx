@@ -74,6 +74,12 @@ export function AuditPage({
         }
       />
 
+      {audit.error && (
+        <div className="notice notice--warning" role="status">
+          当前身份无权查看组织审计日志（需要组织管理员的 <code>ack.audit.read</code> 权限）。
+        </div>
+      )}
+
       <Card className="card--flush">
         <div className="card-head" style={{ flexWrap: 'wrap' }}>
           <div className="toolbar-left" style={{ flex: 1 }}>

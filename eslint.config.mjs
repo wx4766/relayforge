@@ -61,5 +61,15 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Browser-driving scripts embed page.evaluate callbacks that run in the page.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+        ...globals.browser,
+      },
+    },
+  },
   prettier,
 );

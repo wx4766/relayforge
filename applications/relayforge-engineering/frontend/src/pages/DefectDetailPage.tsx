@@ -7,7 +7,13 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { api, errorMessage, openArtifactDownload, uploadArtifactFile } from '../lib/api';
+import {
+  api,
+  errorMessage,
+  listAuditEventsOrEmpty,
+  openArtifactDownload,
+  uploadArtifactFile,
+} from '../lib/api';
 import { usePrincipalDirectory } from '../lib/directory';
 import {
   formatBytes,
@@ -116,10 +122,12 @@ export function DefectDetailPage({
   organization,
   project,
   defectId,
+  currentPrincipalId,
 }: {
   organization: Organization;
   project: Project;
   defectId: string;
+  currentPrincipalId: string;
 }) {
   const { notify } = useToast();
   const directory = usePrincipalDirectory(organization.id, project.id);
@@ -154,14 +162,14 @@ export function DefectDetailPage({
       const [artifacts, conversations, caseAudit, workItemAudit] = await Promise.all([
         api.listArtifacts(project.id),
         api.listConversations(project.id),
-        api.listAuditEvents(organization.id, {
+        listAuditEventsOrEmpty(organization.id, {
           projectId: project.id,
           resourceType: 'defect_case',
           resourceId: defectId,
           limit: 200,
         }),
         detail.workItemId
-          ? api.listAuditEvents(organization.id, {
+          ? listAuditEventsOrEmpty(organization.id, {
               projectId: project.id,
               resourceId: detail.workItemId,
               limit: 200,
@@ -842,6 +850,7 @@ export function DefectDetailPage({
             defectId={defectId}
             defectStatus={detail.status}
             workItemId={detail.workItemId}
+            currentPrincipalId={currentPrincipalId}
           />
         </div>
 

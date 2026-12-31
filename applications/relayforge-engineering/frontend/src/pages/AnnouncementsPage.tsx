@@ -45,6 +45,11 @@ export function AnnouncementsPage({
   const teams = useAsyncData<Team[]>(`teams:${project.id}`, () => api.listTeams(project.id));
   const [activeId, setActiveId] = useState('');
   const [publishOpen, setPublishOpen] = useState(false);
+  const [channelOpen, setChannelOpen] = useState(false);
+  const [channelName, setChannelName] = useState('');
+  const [channelSlug, setChannelSlug] = useState('');
+  const [channelType, setChannelType] = useState('ANNOUNCEMENT');
+  const [channelDescription, setChannelDescription] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [scope, setScope] = useState('PROJECT_MEMBERS');
@@ -76,6 +81,35 @@ export function AnnouncementsPage({
     await Promise.all([channels.refresh(), messages.refresh()]);
   };
 
+  const createChannel = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!channelName.trim() || !channelSlug.trim()) {
+      setError('请填写频道名称与 Slug');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createChannel(project.id, {
+        type: channelType,
+        slug: channelSlug.trim(),
+        name: channelName.trim(),
+        ...(channelDescription.trim() ? { description: channelDescription.trim() } : {}),
+      });
+      setActiveId(created.id);
+      setChannelName('');
+      setChannelSlug('');
+      setChannelDescription('');
+      setChannelOpen(false);
+      await refreshAll();
+      notify('频道已创建，可以发布第一条公告');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const publish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!active || !title.trim() || !body.trim()) return;
@@ -87,7 +121,13 @@ export function AnnouncementsPage({
     setError(null);
     try {
       await api.publishAnnouncement(project.id, active.id, {
-        payload: { title: title.trim(), body: body.trim() },
+        schema: 'ack.message.text',
+        schemaVersion: '1.0',
+        payload: {
+          title: title.trim(),
+          body: body.trim(),
+          text: `${title.trim()}\n\n${body.trim()}`,
+        },
         audience: { scope, ...(scope === 'TEAM' ? { teamId } : {}) },
       });
       setPublishOpen(false);
@@ -120,8 +160,15 @@ export function AnnouncementsPage({
     setError(null);
     try {
       const payload = correctTarget.payload ?? {};
+      const original = typeof payload.text === 'string' ? payload.text : '';
       await api.correctAnnouncement(project.id, active.id, correctTarget.id, {
-        payload: { ...payload, correction: correctionBody.trim() },
+        schema: 'ack.message.text',
+        schemaVersion: '1.0',
+        payload: {
+          ...payload,
+          correction: correctionBody.trim(),
+          text: `${original ? `${original}\n\n` : ''}更正：${correctionBody.trim()}`,
+        },
       });
       setCorrectTarget(null);
       setCorrectionBody('');
@@ -145,8 +192,11 @@ export function AnnouncementsPage({
             <Button onClick={() => void refreshAll()}>
               <IconRefresh size={14} /> 刷新
             </Button>
+            <Button onClick={() => setChannelOpen(true)}>
+              <IconPlus size={14} /> 新建频道
+            </Button>
             <Button variant="primary" onClick={() => setPublishOpen(true)} disabled={!active}>
-              <IconPlus size={14} /> 发布公告
+              <IconMegaphone size={14} /> 发布公告
             </Button>
           </>
         }
@@ -167,7 +217,16 @@ export function AnnouncementsPage({
           {channels.loading && !channels.data ? (
             <LoadingBlock rows={4} />
           ) : (channels.data ?? []).length === 0 ? (
-            <EmptyState icon={<IconMegaphone size={20} />} title="暂无频道" />
+            <EmptyState
+              icon={<IconMegaphone size={20} />}
+              title="暂无频道"
+              description="先创建公告频道，再发布带受众快照的公告。"
+              action={
+                <Button variant="primary" onClick={() => setChannelOpen(true)}>
+                  新建频道
+                </Button>
+              }
+            />
           ) : (
             <div className="stack" style={{ padding: 10 }}>
               {(channels.data ?? []).map((channel) => (
@@ -251,6 +310,57 @@ export function AnnouncementsPage({
           )}
         </Card>
       </div>
+
+      {channelOpen && (
+        <Modal
+          title="新建频道"
+          subtitle="频道用于隔离公告与主题讨论；服务端校验项目成员资格"
+          onClose={() => setChannelOpen(false)}
+          footer={
+            <>
+              <Button onClick={() => setChannelOpen(false)}>取消</Button>
+              <Button type="submit" form="create-channel-form" variant="primary" disabled={busy}>
+                创建频道
+              </Button>
+            </>
+          }
+        >
+          <form id="create-channel-form" className="form" onSubmit={(e) => void createChannel(e)}>
+            <Field label="频道名称" required>
+              <Input
+                autoFocus
+                value={channelName}
+                onChange={(e) => setChannelName(e.target.value)}
+                placeholder="例如：项目公告"
+                required
+              />
+            </Field>
+            <Field label="Slug" required hint="小写字母、数字与短横线">
+              <Input
+                className="mono"
+                value={channelSlug}
+                onChange={(e) => setChannelSlug(e.target.value)}
+                placeholder="announcements"
+                required
+              />
+            </Field>
+            <Field label="频道类型">
+              <Select value={channelType} onChange={(e) => setChannelType(e.target.value)}>
+                <option value="ANNOUNCEMENT">ANNOUNCEMENT · 公告频道</option>
+                <option value="PROJECT_PUBLIC">PROJECT_PUBLIC · 项目公开</option>
+                <option value="PROJECT_PRIVATE">PROJECT_PRIVATE · 项目私有</option>
+              </Select>
+            </Field>
+            <Field label="描述">
+              <Textarea
+                rows={2}
+                value={channelDescription}
+                onChange={(e) => setChannelDescription(e.target.value)}
+              />
+            </Field>
+          </form>
+        </Modal>
+      )}
 
       {publishOpen && active && (
         <Modal

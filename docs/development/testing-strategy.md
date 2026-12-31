@@ -159,7 +159,8 @@
 |---|---|---|
 | 前端纯逻辑单测（11） | `applications/relayforge-engineering/frontend/src/lib/{format,transitions,router,sha256}.test.ts` | 字节/时间格式化与审计动作中文映射；状态机镜像（可转换状态、可定性状态、终态）；hash 路由解析/往返；SHA-256 十六进制与 Node `crypto` 对照 |
 | 审计资源过滤（扩展） | `tests/integration/authorization.integration.test.ts` | `audit-events?projectId&resourceType=team&resourceId=...` 仅返回该资源事件（控制台详情时间线数据源） |
-| 浏览器黄金路径 | `scripts/console-smoke.mjs`（非 CI 必跑，需 `pnpm demo:up`） | 真实 Chromium：登录 → 工作台 → 新建疑似缺陷 → 请求证据 → Worker + Demo Agent 自动上传并回复 → 挂载 Agent Artifact → 浏览器直传证据（预签名 PUT + CORS + finalize）→ 调查中 → 定性（根因 + 证据）→ 审批通过（Agent 发起）→ 自发审批显示职责分离提示 → 工作台确认；断言 0 控制台错误并输出 12 张截图 |
-| 演示脚本 | `scripts/demo-{up,seed,agent}.mjs`、`examples/connector-cli/relayforge-agent.mjs` | seed 幂等重跑（复用项目/Agent/会话/样例案件；审批请求由 Agent 发起）；`demo:up` 全新数据卷起全栈；CLI 新增 `upload` / `serve` 自动应答证据请求 |
+| 浏览器黄金路径 | `scripts/console-smoke.mjs`（非 CI 必跑，需 `pnpm demo:up`） | 真实 Chromium：登录 → 工作台 → 新建疑似缺陷 → 请求证据 → Worker + Demo Agent 自动上传并回复 → 挂载 Agent Artifact → 浏览器直传证据（预签名 PUT + CORS + finalize）→ 调查中 → 定性（根因 + 证据）→ 审批通过（Agent 发起）→ 自发审批显示职责分离提示 → 工作台确认；断言 0 控制台错误并输出 19 张截图 |
+| 浏览器前后端联调 | `scripts/console-integration.mjs`（`pnpm console:integration`，需 `pnpm demo:up`） | 真实 Chromium + REST 双通道 15 步 / 78 条断言：认证错误路径与 401 刷新、总览 KPI 与最近更新排序、11 个页面零错误、缺陷筛选/创建/编辑/非法流转、工件 SHA-256 与下载字节一致、审批边界、工作项与会话、发消息/建频道/公告/更正、团队/ACL/Agent 暂停恢复、审计/健康/命令面板/移动端、补丁职责分离（作者不可自验证、不可批准合并授权，第三位 PROJECT_ADMIN 完成合并授权，GitHub 门禁同步）；断言 0 未捕获异常、0 非预期 4xx/5xx |
+| 演示脚本 | `scripts/demo-{up,seed,agent}.mjs`、`examples/connector-cli/relayforge-agent.mjs` | seed 幂等重跑（复用项目/Agent/会话/样例案件；审批请求由 Agent 发起）；`demo:up` 全新数据卷起全栈；CLI 新增 `upload` / `serve` 自动应答证据请求，并在 access token 到期前自动续期、401 时重新认证 |
 
 > 截至 Phase 2 交付：带 `TEST_DATABASE_URL` 的全量测试为 **44 个文件 / 238 条**（0 skipped）；覆盖率 lines 92.62%（2777/2998）、statements 91.33%（2889/3163）、functions 97.06%（695/716）、branches 81.52%（1641/2013）；`pnpm check` 无数据库时 **110 passed / 128 skipped**（22 文件通过 / 22 跳过）。前端 TSX 不纳入 V8 覆盖率统计，交互正确性由 `console-smoke.mjs` 的真实浏览器走查与截图兜底。
