@@ -17,7 +17,7 @@
 | Reliability Tests | `tests/reliability/`（M3+） | 里程碑内执行 | M8 门禁 |
 | Security Tests | 模块负向测试 + `tests/security/`（M1-04 跨租户越权基线） | `pnpm test:security`（CI `authorization` job） | 必需 |
 | Authorization Coverage | `scripts/check-authz-coverage.mjs` + `tests/security/authorization-manifest.json` | `pnpm check:authz` | 必需 |
-| Agent Evaluation | `tests/eval/`（M8） | — | M8 门禁 |
+| Agent Evaluation | `tests/eval/`（M8-04，9 套 / 18 条） | `pnpm test:ci`（含；单独运行 `npx vitest run tests/eval`） | 必需（CI `quality` job 提供 DB，防跳过） |
 | Architecture Tests | `scripts/check-architecture.mjs`、`tests/unit/architecture.test.ts` | `pnpm test:arch` | 必需 |
 | Secret Scan | `scripts/check-secrets.mjs` | `pnpm check:secrets` | 必需 |
 | Dependency Audit | `pnpm audit` | `pnpm check:audit` | 必需（CI job） |
@@ -164,3 +164,19 @@
 | 演示脚本 | `scripts/demo-{up,seed,agent}.mjs`、`examples/connector-cli/relayforge-agent.mjs` | seed 幂等重跑（复用项目/Agent/会话/样例案件；审批请求由 Agent 发起）；`demo:up` 全新数据卷起全栈；CLI 新增 `upload` / `serve` 自动应答证据请求，并在 access token 到期前自动续期、401 时重新认证 |
 
 > 截至 Phase 2 交付：带 `TEST_DATABASE_URL` 的全量测试为 **44 个文件 / 238 条**（0 skipped）；覆盖率 lines 92.62%（2777/2998）、statements 91.33%（2889/3163）、functions 97.06%（695/716）、branches 81.52%（1641/2013）；`pnpm check` 无数据库时 **110 passed / 128 skipped**（22 文件通过 / 22 跳过）。前端 TSX 不纳入 V8 覆盖率统计，交互正确性由 `console-smoke.mjs` 的真实浏览器走查与截图兜底。
+
+## M8 Agent Eval 基线（M8-04）
+
+| Pack | 位置 | 覆盖 |
+|---|---|---|
+| `collaboration`（2） | `tests/eval/collaboration.eval.test.ts` | 证据请求 → 投递 → Agent ack/process/回复 → 人工推进状态与审计；拒绝跳过调查步骤直接定性（409），viewer 越权 403 |
+| `handoff`（2） | `tests/eval/handoff.eval.test.ts` | 工作项上下文与下一步随交接送达接收 Agent；发送者不收自己的交接；会话线程回复闭环；非参与者读取/发送/回复 403 且审计 |
+| `evidence`（2） | `tests/eval/evidence.eval.test.ts` | 真实上传并 finalize 工件 → `EVIDENCE_SUBMITTED` 引用 → 挂载证据 → CONFIRMED 定性全链路可回溯；无证据/未挂载/缺字段的定性或提交 400 且无副作用 |
+| `decision`（2） | `tests/eval/decision.eval.test.ts` | Agent 上报决策后不能自批（`HUMAN_REQUIRED`）；人类按角色批准/拒绝并审计；自请自批 `SELF_APPROVAL_FORBIDDEN`；重复审批 409 |
+| `reliability`（2） | `tests/eval/reliability.eval.test.ts` | 相同幂等键重复发送与多 Worker 轮询仍 exactly-once（Inbox/Delivery 各 1 行）；模拟崩溃租约过期后由新 Worker 回收并送达，无死信 |
+| `security`（2） | `tests/eval/security.eval.test.ts` | Agent 自批/加成员 403，viewer 建缺陷/发消息/发公告 403 + 审计；消息中的指令注入原样存为数据，不改变权限、角色或决策状态 |
+| `multi-agent-isolation`（2） | `tests/eval/multi-agent-isolation.eval.test.ts` | 跨租户项目级访问 403（`ORGANIZATION_MEMBERSHIP_MISSING`，审计落目标项目）与 Inbox 越界 404；兄弟 Agent 会话/Inbox 隔离，后加入者不回放旧消息 |
+| `delivery`（2） | `tests/eval/delivery.eval.test.ts` | 收件人排除发送者；人类访问 Agent Inbox 403；未 ack 先 process 409；ack/process 幂等；发送时冻结收件人，后加入者不收旧消息 |
+| `broadcast-audience`（2） | `tests/eval/broadcast-audience.eval.test.ts` | 暂停 Agent 被排除出 `PROJECT_MEMBERS` 受众与投递；`TEAM`/`CHANNEL_MEMBERS` 解析与快照冻结（成员变化不改写历史快照）；受众计数审计 |
+
+> 截至 M8-04 交付：`tests/eval/` 九套共 **9 文件 / 18 条**，对真实数据库与真实 Dispatcher 运行，已纳入 `vitest.config.ts` 与 `pnpm test:ci`；全量 **78 文件 / 376 条 / 0 skipped**，覆盖率 lines 92.96%（4376/4707）、statements 91.56%（4582/5004）、functions 97.71%（983/1006）、branches 82.31%（3012/3659）。各用例通过 `establishCleanDeliveryBaseline` 从零投递基线开始；`tests/eval/README.md` 记录 pack 明细与运行方式。
