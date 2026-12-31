@@ -10,6 +10,7 @@
 | `development/` | `milestone-tracker.md` | — | 里程碑推进表（当前状态、下一步、待决事项） |
 | `development/` | `migration-policy.md` | — | 数据库迁移与回滚规则 |
 | `development/` | `testing-strategy.md` | — | 测试分层与门禁 |
+| `development/` | `kpi-metrics.md` | — | 产品成功指标（11 项 KPI）口径、只读 SQL 报告脚本与基线读数 |
 | `development/` | `permission-catalog.md` | — | 权限目录、角色映射与变更流程 |
 | `development/` | `m1-implementation-record.md` / `m1-review.md` | — | M1 实施记录与评审记录 |
 | `development/` | `m2-implementation-record.md` / `m2-review.md` | — | M2 实施记录与评审记录 |
