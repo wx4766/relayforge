@@ -31,7 +31,7 @@
 | Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成；**RF-017 已由非实现方独立复核并签署（2026-12-31，审查提交 `631c045`，15/15 通过，附 5 条非阻断建议）**；详见 `docs/development/rf-017-review-pack.md`、`phase4-production-readiness.md` 与 `production-deployment.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；Phase 5 Incident Pack / Agent Eval 待推进）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
-**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#7 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描；PR #8（RF-017 文档签署）因 GitHub Actions 排队未分配 runner，已在审查提交 `631c045` 上本地重跑全量门禁通过。
+**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#7、#9–#10 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描；PR #8（RF-017 文档签署）曾在 Actions 排队，合入后 main run `52807001566` 已 success，且审查提交 `631c045` 本地全量门禁通过。
 
 ## 架构概览
 

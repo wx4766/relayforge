@@ -1,7 +1,7 @@
 # RelayForge 里程碑推进表
 
 > **更新日期**：2026-12-31
-> **当前分支**：`feat/console-industry-rebuild` → `main`
+> **当前分支**：`main`（PR #9 前端重构、PR #10 配图同步均已 4/4 合入）
 > **当前阶段**：M5 与收口 → M6 DefectCase（`ff86fd6`）→ **Phase 2 最小控制台与一键演示完成（D-03：3 页面控制台、`pnpm demo:up`、浏览器黄金路径冒烟、首轮 dogfood 记录；`docs/development/console-demo-plan.md`）** → 远端仓库 `wx4766/relayforge` 与 GitHub Actions CI 首次真实运行通过（P1-01）→ **P2.5 可用性/trace 补丁 + M7 核心闭环（Patch / Verification / Merge Authorization，见 `p25-m7-implementation-record.md`）** → **M7 真实 GitHub dogfood 通过（`dogfood-notes.md` Round 2/3）** → **架构师审视整改 Round 1（Phase 0 基线/威胁模型 + Phase 1 全部 P0 + Phase 2 核心 P1；见 `security-hardening-baseline.md` / `security-hardening-implementation-record.md`）** → **安全加固 Round 2（RF-008 收尾 + RF-011 Engineering SDK + RF-012 SQLite Outbox + RF-013 Runner Attestation；见 `security-hardening-round2.md`）** → **RF-014 OpenTelemetry traces/metrics（Span/指标/采集告警，见 `rf-014-opentelemetry.md`）** → **Phase 4 生产就绪（RF-015 真实 S3/公网 Webhook、RF-016 备份恢复与故障注入、部署打包；见 `phase4-production-readiness.md` / `production-deployment.md`）** → **RF-017 非实现方独立安全复核签署（15/15 通过；PR #8）** → **前端行业级重构（设计系统/双主题/组件库/命令面板/§16 全部治理页面/19 张截图）** → 下一步 Phase 5
 > **维护规则**：每轮迭代结束更新本表；未验证的能力一律不得标 ✅。
 
@@ -297,4 +297,5 @@
 | 2026-12-28 | P2.5 + M7：组织/成员入口、轮询、结构化审计、description 清空、traceId→审计/Outbox；PatchProposal/VerificationRun/合并授权快照/GitHub required status + Webhook；控制台补丁面板 | `feat/m7-e2e-closure` → `main`（PR #2；CI run `52281518266` 4/4 通过） |
 | 2026-12-28 | M7 真实 GitHub 仓库 dogfood：dogfood 沙箱 PR #1（审批前 blocked/405，批准后 status success → merge `7060ba9b` → 签名 webhook MERGED）；M7 状态更新为 ✅ | `wx4766/relayforge-dogfood`（public sandbox） |
 | 2026-12-31 | RF-017 非实现方独立安全复核签署（15/15 通过，5 条非阻断建议）；合入 `main` `a713fc9` | `docs/rf-017-independent-review` → `main`（PR #8） |
-| 2026-12-31 | 前端行业级彻底重构：设计系统与双主题、组件库、命令面板、错误边界、缓存轮询、主体名解析、15 页面（含 §16 全部治理页）、19 张 Playwright 截图与视觉修复；67 文件 / 350 条 / 0 skipped | `feat/console-industry-rebuild` → `main` |
+| 2026-12-31 | 前端行业级彻底重构：设计系统与双主题、组件库、命令面板、错误边界、缓存轮询、主体名解析、15 页面（含 §16 全部治理页）、19 张 Playwright 截图与视觉修复；67 文件 / 350 条 / 0 skipped | `feat/console-industry-rebuild` → `main`（PR #9；CI run `52915370491` 4/4 通过） |
+| 2026-12-31 | 同步 README 三张控制台实拍配图、稳定冒烟截图（关闭 toast/失焦/滚动归零） | `docs/console-screenshot-sync` → `main`（PR #10；CI run `52916565194` 4/4 通过） |
