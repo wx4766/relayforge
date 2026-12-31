@@ -2,7 +2,7 @@
 
 > **适用版本**：主分支 `main`（Phase 4 生产就绪包，RF-015 / RF-016 / RF-017）
 > **交付物**：根 `Dockerfile`、`.dockerignore`、`docker-compose.prod.yml`、`deploy/`（nginx / secrets / s3 / backup / observability）
-> **配套文档**：`deploy/README.md`（包结构说明）、`deploy/secrets/README.md`（密文清单）、`deploy/backup/README.md`（备份恢复）、`docs/development/phase4-production-readiness.md`（实施与验证记录）
+> **配套文档**：`deploy/README.md`（包结构说明）、`deploy/secrets/README.md`（密文清单）、`deploy/backup/README.md`（备份恢复）、`docs/development/ops-runbook.md`（运维闭环：DLQ 重放 / 定时备份 / Collector / KPI 巡检）、`docs/development/phase4-production-readiness.md`（实施与验证记录）
 
 ---
 
@@ -178,12 +178,14 @@ Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<
    `restore-postgres.sh` 先校验 `.sha256`，再以 `--clean --if-exists --single-transaction` 恢复。校验侧车缺失默认**拒绝恢复**（fail-closed）；仅当明确处理无侧车的历史备份时才加 `--allow-missing-checksum`。
 4. **S3**：启用版本控制 + 跨桶/跨区域复制；在应用生命周期策略前先备份；恢复后抽查 AVAILABLE 工件对象存在且 SHA-256 匹配。注意 `deploy/s3/lifecycle-policy.json` 只保留最近 3 个非当前版本、90 天后回收非当前版本——当前对象不可变不受影响，但**超期历史版本不可再取**；若合规要求长期留存历史版本，需调整规则并单独归档。
 5. **演练**：`node scripts/backup-restore-drill.mjs` 自动完成「备份 → 恢复到新库 → 对比每表行数 → 启动构建后的 API → 业务读写 + 工件（真实 S3）下载校验 → 清理」。建议每月至少执行一次并归档输出（见 `phase4-production-readiness.md` §3 的实测记录）。
+6. **定时备份 + 异地归档**：安装 `deploy/backup/relayforge-backup.cron` 到 `/etc/cron.d/relayforge-backup`，在 `/etc/relayforge/backup.env` 配置 `DATABASE_URL`、`BACKUP_DIR`、`OFFSITE_DEST`（`s3://bucket/prefix` / `user@host:/path` / 本地路径）等。`backup-scheduled.sh` 以非阻塞 `flock` 防重入，先 `backup-postgres.sh` 再 `offsite-archive.sh`（上传后回读校验 SHA-256，`OFFSITE_VERIFY=1` 默认开启；失败非 0 退出），详见 `deploy/backup/README.md` §4 与 `ops-runbook.md` §3。
 
 ---
 
 ## 5. 监控与告警
 
 1. 部署 OTel Collector（`deploy/observability/otel-collector.yaml`），API/Worker 设置 `OTEL_ENABLED=true`、`OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318`。
+   生产栈可直接叠加 `deploy/observability/docker-compose.observability.yml`（`otel-collector` + `prometheus`，需 `TRACE_BACKEND_ENDPOINT`，可选 `TRACE_BACKEND_AUTH_HEADER`），验证步骤与排障见 `deploy/observability/README.md`。
 2. 加载 `deploy/observability/prometheus-alerts.yml`（10 条规则）：outbox 积压、PROCESSING 卡住、DLQ 增长、未授权合并、inbox 年龄、Agent 心跳过期、Artifact finalize 失败、Verification 失败、越权拒绝尖峰、GitHub 限流。
 3. 健康探针接入编排：
    - Kubernetes：`livenessProbe=/api/v1/health/live`，`readinessProbe=/api/v1/health/ready`（失败摘流量），`/health/worker` 仅告警。
@@ -223,7 +225,7 @@ docker compose -f docker-compose.prod.yml ps
 | 症状 | 检查 | 处置 |
 |---|---|---|
 | `/health/ready` 503 | `/health/ready` 的 `checks.database` / `checks.migrations` detail | DB 恢复；若有未完成迁移，查看 `migrate` 容器日志并重跑 |
-| `/health/worker` degraded | `worker.outbox.deadLetter`、`oldestOpenAgeSeconds`、`inbox.oldestPendingAgeSeconds` | 查看 worker 日志与审计 `outbox.event_dead_lettered` / `delivery.dead_lettered`；修复依赖后按需重放 |
+| `/health/worker` degraded | `worker.outbox.deadLetter`、`oldestOpenAgeSeconds`、`inbox.oldestPendingAgeSeconds` | 查看 worker 日志与审计 `outbox.event_dead_lettered` / `delivery.dead_lettered`；修复依赖后由人类 `PROJECT_ADMIN`（`ack.ops.manage`，Agent 调用 403 `HUMAN_REQUIRED`）通过 `GET /api/v1/projects/{projectId}/ops/dead-letters` 查看、`POST .../ops/dead-letters/replay` 重放（`Idempotency-Key` 幂等、逐条 `ops.dlq.replayed` 审计，跨项目/非死信进入 `skipped`） |
 | 工件 finalize 失败 | `/health/dependencies` 的 `objectStorage`；Worker 指标 `relayforge_artifact_finalize_total{outcome="failed"}` | 恢复 S3 连通/版本控制；`PENDING_UPLOAD` 工件可用 `POST .../artifacts/{id}/upload-url` 重新获取上传票据（仅上传者或管理员） |
 | GitHub status 未发布 | `github.status`；审计 `relayforge.engineering.merge.authorization_synced` | 检查 token 权限（repo:status / pull_requests:write）与 `GITHUB_ALLOWED_REPOSITORIES` |
 | 迁移任务失败 | `docker compose logs migrate` | 不要启动 API/Worker；按 `migration-policy.md` 修复后重新 `up -d migrate` |
@@ -235,7 +237,7 @@ docker compose -f docker-compose.prod.yml ps
 
 - 容器以非 root `node` 用户运行；运行时镜像只含生产依赖与 Prisma CLI；无编译工具链。
 - nginx：TLS 1.2/1.3、HSTS、`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、请求体上限 4 MiB（工件字节走 S3 预签名直传，不经 API）。
-- 应用：`TRUST_PROXY=1` 仅信任 nginx；登录/Agent 认证/公告均有限流；所有受保护路由强制认证与授权（137 路由 = 9 公开 + 128 受保护，含 117 跨租户防护）；Webhook 强制 HMAC 校验与 delivery 去重；分支保护要求 `relayforge/merge-authorization`。
+- 应用：`TRUST_PROXY=1` 仅信任 nginx；登录/Agent 认证/公告均有限流；所有受保护路由强制认证与授权（139 路由 = 9 公开 + 130 受保护，含 119 跨租户防护）；Webhook 强制 HMAC 校验与 delivery 去重；分支保护要求 `relayforge/merge-authorization`。
 - 审计：所有敏感操作落 `audit_events`，含 `traceId`、actor、outcome；密文不进入审计/日志/错误响应（由 `tests/security/phase4-security.security.test.ts` 覆盖）。
 - 独立审查：RF-017 审查包见 `docs/development/rf-017-review-pack.md`。
 - GitHub 集成：v0.1 采用单租户 fine-grained PAT + 仓库白名单 + `<NAME>_FILE` 注入，支持范围与轮换见 `docs/decisions/ADR-0021-github-integration-authentication.md`。

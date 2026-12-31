@@ -38,10 +38,10 @@ const S3_CONFIG: S3StorageConfig = {
 };
 
 describe('M5 permission and ACL baseline', () => {
-  it('exposes 39 permissions and 78 role grants with M5 artifact mappings', () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(39);
+  it('exposes 40 permissions and 79 role grants with M5 artifact mappings', () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(40);
     const grants = SYSTEM_ROLE_DEFINITIONS.reduce((sum, role) => sum + role.permissions.length, 0);
-    expect(grants).toBe(78);
+    expect(grants).toBe(79);
     const role = (key: string) =>
       SYSTEM_ROLE_DEFINITIONS.find((entry) => entry.key === key)?.permissions ?? [];
     const admin = role(SYSTEM_ROLES.PROJECT_ADMIN);

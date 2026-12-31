@@ -194,11 +194,11 @@ async function main() {
         (select count(*)::int from role_permissions) as role_permissions`,
     );
     assert(
-      seedCounts[0]?.permissions === 50,
-      '50 permissions seeded (39 ACK + 11 Engineering Pack)',
+      seedCounts[0]?.permissions === 51,
+      '51 permissions seeded (40 ACK + 11 Engineering Pack)',
     );
     assert(seedCounts[0]?.roles === 5, '5 system roles seeded');
-    assert(seedCounts[0]?.role_permissions === 103, '103 role-permission grants seeded');
+    assert(seedCounts[0]?.role_permissions === 104, '104 role-permission grants seeded');
 
     const immutability = await query(
       client,
@@ -270,6 +270,10 @@ async function main() {
     assert(
       names.includes('20261230120000_phase4_health_indexes'),
       'migration 20261230120000_phase4_health_indexes recorded as applied',
+    );
+    assert(
+      names.includes('20261231120000_p1_ops_dlq_replay'),
+      'migration 20261231120000_p1_ops_dlq_replay recorded as applied',
     );
     const healthIndexes = await query(
       client,

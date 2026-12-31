@@ -6929,6 +6929,119 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /projects/{projectId}/ops/dead-letters:
+    get:
+      operationId: listDeadLetters
+      x-ack-actor: human
+      x-ack-permission: ack.ops.manage
+      x-ack-scope: project
+      x-ack-idempotency: read-only
+      x-ack-agent-callable: false
+      x-ack-audit: []
+      summary: List dead-lettered outbox events and deliveries for a project
+      tags:
+        - ops
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum items returned per queue (1..200, default 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Dead-letter queue snapshot for the project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadLetterList'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (human-only permission or missing project role)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{projectId}/ops/dead-letters/replay:
+    post:
+      operationId: replayDeadLetters
+      x-ack-actor: human
+      x-ack-permission: ack.ops.manage
+      x-ack-scope: project
+      x-ack-idempotency: idempotency-key
+      x-ack-agent-callable: false
+      x-ack-audit:
+        - ops.dlq.replayed
+      summary: Replay dead-lettered outbox events and/or deliveries
+      tags:
+        - ops
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayDeadLettersRequest'
+      responses:
+        '200':
+          description: Replayed rows and skipped selectors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplayDeadLettersResult'
+        '400':
+          description: Validation error (unified envelope)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or token rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Authorization denied (human-only permission or missing project role)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Resource not found or outside the caller scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: State conflict (for example an Idempotency-Key reused with a different body)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     bearerAuth:
@@ -10716,3 +10829,184 @@ components:
       required:
         - status
         - message
+    DeadLetterOutboxEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        aggregateType:
+          type: string
+        aggregateId:
+          type: string
+          format: uuid
+        attempts:
+          type: integer
+        maxAttempts:
+          type: integer
+        lastError:
+          type: string
+          nullable: true
+        availableAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - eventType
+        - aggregateType
+        - aggregateId
+        - attempts
+        - maxAttempts
+        - lastError
+        - availableAt
+        - createdAt
+        - updatedAt
+    DeadLetterDelivery:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        recipientPrincipalId:
+          type: string
+          format: uuid
+        outboxEventId:
+          type: string
+          format: uuid
+          nullable: true
+        attemptCount:
+          type: integer
+        maxAttempts:
+          type: integer
+        lastError:
+          type: string
+          nullable: true
+        availableAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        deadLetteredAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - messageId
+        - recipientPrincipalId
+        - outboxEventId
+        - attemptCount
+        - maxAttempts
+        - lastError
+        - availableAt
+        - createdAt
+        - deadLetteredAt
+        - updatedAt
+    DeadLetterList:
+      type: object
+      additionalProperties: false
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        limit:
+          type: integer
+        counts:
+          type: object
+          additionalProperties: false
+          properties:
+            outboxEvents:
+              type: integer
+            deliveries:
+              type: integer
+          required:
+            - outboxEvents
+            - deliveries
+        outboxEvents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeadLetterOutboxEvent'
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeadLetterDelivery'
+      required:
+        - projectId
+        - limit
+        - counts
+        - outboxEvents
+        - deliveries
+    ReplayDeadLettersRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        outboxEventIds:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        deliveryIds:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+    ReplaySkippedItem:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - OUTBOX
+            - DELIVERY
+        id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum:
+            - NOT_FOUND
+            - NOT_DEAD_LETTER
+      required:
+        - kind
+        - id
+        - reason
+    ReplayDeadLettersResult:
+      type: object
+      additionalProperties: false
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        replayedOutboxEvents:
+          type: integer
+        replayedDeliveries:
+          type: integer
+        skipped:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReplaySkippedItem'
+      required:
+        - projectId
+        - replayedOutboxEvents
+        - replayedDeliveries
+        - skipped

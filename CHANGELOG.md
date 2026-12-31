@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### P1 运维闭环与规模/评测基线（P1-1 – P1-4）
+
+- **P1-4 运维闭环**：
+  - **DLQ 列表/重放 API**：新增 `GET /api/v1/projects/{projectId}/ops/dead-letters`（counts + outbox/delivery 死信明细，`limit` 1..200 默认 50）与 `POST .../ops/dead-letters/replay`（`Idempotency-Key` 幂等、同键异体 409、`status='DEAD_LETTER'` 更新围栏防并发双重置、逐条 `ops.dlq.replayed` 审计、跨项目 IDOR-safe `NOT_FOUND` 与非死信 `NOT_DEAD_LETTER` 进入 `skipped`）；新权限 `ack.ops.manage`（仅授 `PROJECT_ADMIN`、加入 `HUMAN_ONLY_PERMISSIONS`，Agent 调用 403 `HUMAN_REQUIRED`）；迁移 `20261231120000_p1_ops_dlq_replay`（累计 13 迁移 / 51 权限 / 5 角色 / 104 映射）；OpenAPI 139 操作 / 授权清单 139 路由（9 公开 + 130 受保护，119 跨租户）；集成测试 5 条
+  - **定时备份 + 异地归档**：`deploy/backup/backup-scheduled.sh`（`BACKUP_ENV_FILE` 导出、非阻塞 `flock` 防重入、调用备份后异地归档、可选 `BACKUP_POST_HOOK`）、`deploy/backup/offsite-archive.sh`（`s3://` / `user@host:/path` / 本地路径，上传后回读校验 SHA-256，侧车缺失/不匹配 fail-closed，`OFFSITE_S3_SSE` 默认 AES256 可显式关闭）、`deploy/backup/relayforge-backup.cron`；脚本测试 3 条
+  - **真实 Collector 接入**：`deploy/observability/docker-compose.observability.yml`（`otel-collector` :8889 + `prometheus` :9090 叠加生产栈）、`prometheus.yml`、`deploy/observability/README.md`（启动/验证/排障）
+  - **运维文档**：新增 `docs/development/ops-runbook.md`（告警→诊断→处置、DLQ 重放、定时备份、Collector、KPI `--fail-on-violations` 巡检）；同步 `deploy/backup/README.md`、`deploy/README.md`、`production-deployment.md`、`permission-catalog.md`（补齐 M7 与 `ack.ops.manage`、51 权限 / 104 映射）、`testing-strategy.md`、`milestone-tracker.md`
+- **P1-3 KPI 指标报告**：`scripts/kpi-report.mjs`（11 项只读 SQL KPI，`--project`/`--organization`/`--since`/`--until`/`--fail-on-violations`，JSON 含实际 SQL、`no_data` 语义）；`docs/development/kpi-metrics.md` 口径与局限；真实基线归档 `docs/development/kpi-baseline/20261231-{e2e-golden-path,scale-benchmark-100-agents}.{json,md}`；集成测试 2 条
+- **P1-2 Agent Eval 九套（M8-04）**：`tests/eval/` 九套 pack 共 9 文件 / 18 条，对真实 Nest 应用 + PostgreSQL + Dispatcher 运行并纳入 `pnpm test:ci`；`tests/eval/README.md` 与 `testing-strategy.md` §M8 基线
+- **P1-1 规模基准（M8-03）**：`scripts/scale-benchmark.mjs` 100 Agents 实测（17/17 正确性检查、12,200 投递 0 死信、排空 ~137 deliveries/s）；`docs/development/scale-benchmark.md` 与结果归档
+
 ## [0.1.0] - 2026-12-31
 
 ### Release engineering — v0.1.0（端到端 CI、RF-017 尾项、可信 Runner、发布物）

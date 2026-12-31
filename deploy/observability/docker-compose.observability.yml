@@ -1,0 +1,48 @@
+# Optional observability overlay for docker-compose.prod.yml (P1-4).
+#
+# Usage (from the repository root):
+#   TRACE_BACKEND_ENDPOINT=https://tempo.example/api/otlp \
+#   TRACE_BACKEND_AUTH_HEADER="Bearer <token>" \
+#   OTEL_ENABLED=true \
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+#   docker compose -f docker-compose.prod.yml \
+#     -f deploy/observability/docker-compose.observability.yml up -d
+#
+# Adds an OpenTelemetry Collector (OTLP/HTTP + gRPC in, Prometheus :8889 out,
+# traces to the configured OTLP/HTTP backend) and Prometheus scraping the
+# Collector with deploy/observability/prometheus-alerts.yml loaded.
+# The API/worker services inherit OTEL_* from the host environment through the
+# base compose file.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    container_name: relayforge-otel-collector
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol-contrib/config.yaml']
+    environment:
+      TRACE_BACKEND_ENDPOINT: ${TRACE_BACKEND_ENDPOINT:?Set TRACE_BACKEND_ENDPOINT to an OTLP/HTTP trace backend}
+      TRACE_BACKEND_AUTH_HEADER: ${TRACE_BACKEND_AUTH_HEADER:-}
+    volumes:
+      - ./deploy/observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      # Prometheus scrape endpoint (loopback only by default; Prometheus scrapes
+      # it over the compose network at http://otel-collector:8889/metrics).
+      - '127.0.0.1:8889:8889'
+    networks:
+      - backend
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: relayforge-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/prometheus-alerts.yml:/etc/prometheus/prometheus-alerts.yml:ro
+    ports:
+      - '127.0.0.1:9090:9090'
+    depends_on:
+      - otel-collector
+    networks:
+      - backend
