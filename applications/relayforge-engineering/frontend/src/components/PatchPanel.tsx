@@ -1,59 +1,73 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { api, errorMessage, openArtifactDownload, uploadArtifactFile } from '../lib/api';
 import { formatDateTime, shortId } from '../lib/format';
+import { invalidateQuery, useAsyncData } from '../lib/query';
+import { useToast } from '../lib/toast';
+import {
+  IconDownload,
+  IconGitBranch,
+  IconGitMerge,
+  IconPlus,
+  IconRefresh,
+  IconShield,
+} from '../lib/icons';
+import { Badge, Button, Card, CardHead, EmptyState, StatusDot } from './ui/Primitives';
+import { Field, Input, Select, Textarea } from './ui/Forms';
+import { DecisionStatusPill } from './StatusPill';
 import type {
+  DefectStatus,
+  Organization,
   PatchProposalDetail,
   PatchProposalView,
   PatchStatus,
-  VerificationRun,
+  Project,
+  VerificationStatus,
 } from '../lib/types';
-import { Notice } from '../components/Notice';
-
-interface PatchPanelProps {
-  projectId: string;
-  defectId: string;
-  defectStatus: string;
-  workItemId: string | null;
-  onChanged: () => void;
-}
 
 const PATCH_STATUS_LABELS: Record<PatchStatus, string> = {
-  PROPOSED: '待合入',
+  PROPOSED: '提案中',
   MERGED: '已合入',
-  MERGED_UNAUTHORIZED: '未授权合并',
-  SUPERSEDED: '已被替代',
+  MERGED_UNAUTHORIZED: '未授权合入',
+  SUPERSEDED: '已替代',
   WITHDRAWN: '已撤回',
 };
 
-const VERIFICATION_LABELS: Record<string, string> = {
-  PENDING: '待验证',
+const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
+  PENDING: '进行中',
   PASSED: '通过',
   FAILED: '失败',
-  ERROR: '执行错误',
+  ERROR: '异常',
   CANCELLED: '已取消',
 };
 
 function defaultRepo(): string {
-  if (typeof localStorage === 'undefined') return '';
   return localStorage.getItem('rf.console.repo') ?? '';
 }
 
 export function PatchPanel({
-  projectId,
+  organization,
+  project,
   defectId,
   defectStatus,
   workItemId,
-  onChanged,
-}: PatchPanelProps) {
-  const [patches, setPatches] = useState<PatchProposalView[]>([]);
+}: {
+  organization: Organization;
+  project: Project;
+  defectId: string;
+  defectStatus: DefectStatus;
+  workItemId: string | null;
+}) {
+  const { notify } = useToast();
+  const projectId = project.id;
+  const patches = useAsyncData(`patches:${projectId}:${defectId}`, () =>
+    api.listPatchProposals(projectId, { defectCaseId: defectId }),
+  );
   const [selectedId, setSelectedId] = useState('');
-  const [detail, setDetail] = useState<PatchProposalDetail | null>(null);
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
 
-  const [showPatchForm, setShowPatchForm] = useState(false);
   const [patchFile, setPatchFile] = useState<File | null>(null);
   const [repository, setRepository] = useState(defaultRepo);
   const [prNumber, setPrNumber] = useState('');
@@ -69,75 +83,51 @@ export function PatchPanel({
   const [verifySummary, setVerifySummary] = useState('');
   const [verifyEnvNote, setVerifyEnvNote] = useState('');
 
-  const load = useCallback(
-    async (quiet = false) => {
-      if (!quiet) setLoading(true);
-      try {
-        const list = await api.listPatchProposals(projectId, { defectCaseId: defectId });
-        setPatches(list);
-        setSelectedId((previous) => {
-          if (previous && list.some((item) => item.id === previous)) return previous;
-          return list[list.length - 1]?.id ?? '';
-        });
-      } catch (err) {
-        setError(errorMessage(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [projectId, defectId],
+  const activeId =
+    selectedId && (patches.data ?? []).some((p) => p.id === selectedId)
+      ? selectedId
+      : (patches.data?.[0]?.id ?? '');
+  const detail = useAsyncData(
+    `patch-detail:${projectId}:${activeId}`,
+    () => api.getPatchProposal(projectId, activeId),
+    { enabled: Boolean(activeId), pollMs: 10_000, staleMs: 6_000 },
   );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
-    let cancelled = false;
-    api
-      .getPatchProposal(projectId, selectedId)
-      .then((next) => {
-        if (!cancelled) setDetail(next);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, selectedId]);
-
-  const refreshAll = async (message?: string) => {
-    await load(true);
-    if (selectedId) {
-      try {
-        setDetail(await api.getPatchProposal(projectId, selectedId));
-      } catch {
-        // list refresh reports the error state
+  const refreshAll = useCallback(
+    async (message?: string) => {
+      invalidateQuery(`patches:${projectId}:${defectId}`);
+      invalidateQuery(`patch-detail:${projectId}`);
+      invalidateQuery(`decisions:${projectId}`);
+      invalidateQuery(`audit:${organization.id}:${projectId}`);
+      await patches.refresh();
+      if (message) {
+        setInfo(message);
+        notify(message);
       }
-    }
-    onChanged();
-    if (message) setInfo(message);
-  };
+    },
+    [defectId, organization.id, patches, projectId, notify],
+  );
 
-  const createPatch = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const guard = async (task: () => Promise<void>, success?: string) => {
+    setBusy(true);
     setError(null);
     setInfo(null);
-    if (!patchFile) {
-      setError('请选择补丁文件（.patch / .diff）');
-      return;
-    }
-    if (!repository.trim() || !baseCommit.trim() || !headSha.trim() || !summary.trim()) {
-      setError('请填写仓库、基线/目标提交、分支与摘要');
-      return;
-    }
-    setBusy(true);
     try {
+      await task();
+      await refreshAll(success);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createPatch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void guard(async () => {
+      if (!patchFile) throw new Error('请选择补丁文件（.patch / .diff）');
+      if (!repository.trim() || !baseCommit.trim() || !headSha.trim() || !summary.trim())
+        throw new Error('请填写仓库、基线/目标提交、分支与摘要');
       localStorage.setItem('rf.console.repo', repository.trim());
       const artifact = await uploadArtifactFile(projectId, {
         file: patchFile,
@@ -161,58 +151,28 @@ export function PatchPanel({
       setHeadSha('');
       setSummary('');
       setRiskNotes('');
-      setShowPatchForm(false);
+      setShowForm(false);
       setSelectedId(created.id);
-      await refreshAll('补丁提案已创建；下一步由独立验证者执行验证');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, '补丁提案已创建；下一步由独立验证者执行验证');
   };
 
-  const startVerification = async (patchId: string) => {
-    setBusy(true);
-    setError(null);
-    setInfo(null);
-    try {
+  const startVerification = (patchId: string) =>
+    void guard(async () => {
       const run = await api.createPatchVerification(projectId, patchId, '控制台发起的独立回归验证');
       setVerificationId(run.id);
       setVerifyStatus('PASSED');
       setVerifySummary('');
       setVerifyEnvNote('');
       setVerifyFile(null);
-      setInfo('验证运行已创建（PENDING）；请上传结构化测试报告并记录结果');
-      await load(true);
-      setDetail(await api.getPatchProposal(projectId, patchId));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+    }, '验证运行已创建（PENDING）；请上传结构化测试报告并记录结果');
 
-  const completeVerification = async (
-    event: FormEvent<HTMLFormElement>,
-    patch: PatchProposalView,
-  ) => {
+  const completeVerification = (event: FormEvent<HTMLFormElement>, patch: PatchProposalView) => {
     event.preventDefault();
-    setError(null);
-    setInfo(null);
-    if (!verificationId) {
-      setError('请先点击「开始验证」创建验证运行');
-      return;
-    }
-    if (verifyStatus !== 'ERROR' && !verifyFile) {
-      setError('PASSED/FAILED 必须上传结构化测试报告 JSON Artifact');
-      return;
-    }
-    if (!verifySummary.trim()) {
-      setError('请填写验证摘要');
-      return;
-    }
-    setBusy(true);
-    try {
+    void guard(async () => {
+      if (!verificationId) throw new Error('请先点击「开始独立验证」创建验证运行');
+      if (verifyStatus !== 'ERROR' && !verifyFile)
+        throw new Error('PASSED/FAILED 必须上传结构化测试报告 JSON Artifact');
+      if (!verifySummary.trim()) throw new Error('请填写验证摘要');
       let reportArtifactId: string | undefined;
       if (verifyFile) {
         const artifact = await uploadArtifactFile(projectId, {
@@ -234,431 +194,437 @@ export function PatchPanel({
       setVerifyFile(null);
       setVerifySummary('');
       setVerifyEnvNote('');
-      await refreshAll('验证结果已记录（报告已通过服务端校验）');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, '验证结果已记录（报告已通过服务端校验）');
   };
 
-  const requestMerge = async (patchId: string) => {
-    setBusy(true);
-    setError(null);
-    setInfo(null);
-    try {
-      const authorization = await api.createMergeAuthorization(projectId, patchId, {
+  const requestMerge = (patchId: string) =>
+    void guard(async () => {
+      const auth = await api.createMergeAuthorization(projectId, patchId, {
         reason: '控制台申请合并授权',
       });
-      await refreshAll(
-        `合并授权已创建（${shortId(authorization.decision.id)}）；请到人工审批中心由另一位人类批准`,
-      );
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+      setInfo(`合并授权已创建（${shortId(auth.decision.id)}）；请到人工审批中心由另一位人类批准`);
+    }, '合并授权已创建，等待人类审批');
 
-  const syncMerge = async (patchId: string, decisionId: string) => {
-    setBusy(true);
-    setError(null);
-    setInfo(null);
-    try {
+  const syncMerge = (patchId: string, decisionId: string) =>
+    void guard(async () => {
       const result = await api.syncMergeAuthorization(projectId, patchId, decisionId);
-      await refreshAll(result.message);
-      if (result.github.status === 'success') {
-        setInfo(`${result.message}（${result.github.detail}）`);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+      setInfo(`${result.message}（${result.github.detail}）`);
+    });
 
-  const download = async (artifactId: string) => {
-    setError(null);
-    try {
+  const download = (artifactId: string) =>
+    void guard(async () => {
       await openArtifactDownload(projectId, artifactId);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
+    });
 
-  if (defectStatus !== 'CONFIRMED' && patches.length === 0) {
-    return null;
-  }
+  if (defectStatus !== 'CONFIRMED' && (patches.data ?? []).length === 0) return null;
+
+  const active: PatchProposalDetail | undefined = detail.data;
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h3>修复补丁与合入授权</h3>
-        <div className="head-actions">
-          <span className="muted small">{patches.length} 个补丁提案</span>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => void load(true)}
-            disabled={busy}
-          >
-            刷新
-          </button>
-          {defectStatus === 'CONFIRMED' && (
-            <button
-              type="button"
-              className="btn btn--primary btn--sm"
-              onClick={() => setShowPatchForm((value) => !value)}
+    <Card className="card--flush">
+      <CardHead
+        title="修复补丁与合入授权"
+        subtitle="独立验证 · 快照哈希绑定 · 人类批准 · GitHub 状态门禁"
+        icon={<IconGitMerge size={16} color="var(--accent)" />}
+        actions={
+          <>
+            <span className="u-muted small u-nums">{patches.data?.length ?? 0} 个提案</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon
+              onClick={() => void patches.refresh()}
               disabled={busy}
+              aria-label="刷新补丁"
             >
-              {showPatchForm ? '收起' : '＋ 提交补丁提案'}
-            </button>
-          )}
-        </div>
-      </div>
-      <p className="muted small">
-        补丁只能挂到已定性为 <code>CONFIRMED</code> 的缺陷；验证者不能是补丁作者，PASSED/FAILED
-        必须附带服务端校验的结构化测试报告；人类批准后仅对精确的 head SHA 发布 GitHub 状态检查。
-      </p>
-      {error && <Notice tone="error" message={error} onDismiss={() => setError(null)} />}
-      {info && <Notice tone="info" message={info} onDismiss={() => setInfo(null)} />}
+              <IconRefresh size={14} />
+            </Button>
+            {defectStatus === 'CONFIRMED' && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setShowForm((v) => !v)}
+                disabled={busy}
+              >
+                <IconPlus size={13} /> {showForm ? '收起' : '提交补丁提案'}
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      {showPatchForm && (
-        <form className="form form--grid" onSubmit={(event) => void createPatch(event)}>
-          <label className="field field--wide">
-            <span>补丁文件（.patch / .diff）</span>
-            <input
-              className="input"
-              type="file"
-              onChange={(event) => setPatchFile(event.target.files?.[0] ?? null)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>仓库（owner/name）</span>
-            <input
-              className="input mono"
-              value={repository}
-              placeholder="wx4766/relayforge-dogfood"
-              onChange={(event) => setRepository(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>PR 编号（可选）</span>
-            <input
-              className="input"
-              inputMode="numeric"
-              value={prNumber}
-              placeholder="7"
-              onChange={(event) => setPrNumber(event.target.value.replace(/[^0-9]/g, ''))}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>目标分支</span>
-            <input
-              className="input mono"
-              value={targetBranch}
-              onChange={(event) => setTargetBranch(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>基线提交 baseCommit</span>
-            <input
-              className="input mono"
-              value={baseCommit}
-              placeholder="40 位 SHA"
-              onChange={(event) => setBaseCommit(event.target.value.trim())}
-              disabled={busy}
-            />
-          </label>
-          <label className="field field--wide">
-            <span>目标提交 headSha（必须与 PR 当前 head 一致）</span>
-            <input
-              className="input mono"
-              value={headSha}
-              placeholder="40 位 SHA"
-              onChange={(event) => setHeadSha(event.target.value.trim())}
-              disabled={busy}
-            />
-          </label>
-          <label className="field field--wide">
-            <span>摘要</span>
-            <input
-              className="input"
-              value={summary}
-              maxLength={2000}
-              onChange={(event) => setSummary(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field field--wide">
-            <span>风险与影响说明（可选）</span>
-            <textarea
-              className="textarea"
-              rows={2}
-              value={riskNotes}
-              maxLength={2000}
-              onChange={(event) => setRiskNotes(event.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <div className="form-actions field--wide">
-            <button type="submit" className="btn btn--primary" disabled={busy}>
-              {busy ? '上传并提交中…' : '上传补丁并创建提案'}
-            </button>
+      <div className="card-body stack">
+        {error && (
+          <div className="notice notice--error" role="alert">
+            {error}
           </div>
-        </form>
-      )}
+        )}
+        {info && (
+          <div className="notice notice--info" role="status">
+            {info}
+          </div>
+        )}
 
-      {loading ? (
-        <p className="empty">正在加载补丁…</p>
-      ) : patches.length === 0 ? (
-        <p className="muted small">还没有补丁提案。</p>
-      ) : (
-        <ul className="stack">
-          {patches.map((patch) => {
-            const active = detail && detail.id === patch.id ? detail : null;
-            return (
-              <li key={patch.id} className="patch-card">
-                <div className="decision-item-top">
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => setSelectedId(patch.id)}
-                  >
-                    <strong>{patch.summary}</strong>
-                  </button>
-                  <span className={`pill pill--${patch.status.toLowerCase()}`}>
-                    {PATCH_STATUS_LABELS[patch.status]}
-                  </span>
-                </div>
-                <div className="muted small mono">
-                  {patch.repository}
-                  {patch.pullRequestNumber ? ` #${patch.pullRequestNumber}` : ''} →{' '}
-                  {patch.targetBranch} · head {patch.headSha.slice(0, 12)} · 作者{' '}
-                  {shortId(patch.authorPrincipalId)}
-                </div>
-                {patch.riskNotes && <p className="muted small">风险：{patch.riskNotes}</p>}
-                <div className="meta-row">
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    onClick={() => void download(patch.patchArtifactId)}
-                  >
-                    下载补丁 Artifact
-                  </button>
-                  {patch.supersedesPatchId && (
-                    <span className="muted small">替代补丁 {shortId(patch.supersedesPatchId)}</span>
-                  )}
-                  {patch.mergedAt && (
-                    <span className="muted small">合入于 {formatDateTime(patch.mergedAt)}</span>
-                  )}
-                </div>
+        {showForm && (
+          <form className="form form--grid" onSubmit={createPatch}>
+            <Field label="补丁文件（.patch / .diff）" required wide>
+              <Input
+                type="file"
+                className="input--file"
+                onChange={(e) => setPatchFile(e.target.files?.[0] ?? null)}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="仓库（owner/name）" required>
+              <Input
+                className="mono"
+                placeholder="owner/repo"
+                value={repository}
+                onChange={(e) => setRepository(e.target.value)}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="PR 编号（可选）">
+              <Input
+                inputMode="numeric"
+                placeholder="7"
+                value={prNumber}
+                onChange={(e) => setPrNumber(e.target.value.replace(/[^0-9]/g, ''))}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="目标分支">
+              <Input
+                className="mono"
+                value={targetBranch}
+                onChange={(e) => setTargetBranch(e.target.value)}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="基线提交 baseCommit" required>
+              <Input
+                className="mono"
+                placeholder="40 位 SHA"
+                value={baseCommit}
+                onChange={(e) => setBaseCommit(e.target.value.trim())}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="目标提交 headSha（与 PR 当前 head 一致）" required wide>
+              <Input
+                className="mono"
+                placeholder="40 位 SHA"
+                value={headSha}
+                onChange={(e) => setHeadSha(e.target.value.trim())}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="摘要" required wide>
+              <Input
+                maxLength={2000}
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                disabled={busy}
+              />
+            </Field>
+            <Field label="风险与影响说明（可选）" wide>
+              <Textarea
+                rows={2}
+                maxLength={2000}
+                value={riskNotes}
+                onChange={(e) => setRiskNotes(e.target.value)}
+                disabled={busy}
+              />
+            </Field>
+            <div className="form-actions field--wide">
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? <span className="spinner" /> : null} 上传补丁并创建提案
+              </Button>
+            </div>
+          </form>
+        )}
 
-                {active && (
-                  <div className="patch-detail">
-                    <h4>验证记录</h4>
-                    {active.verifications.length === 0 ? (
-                      <p className="muted small">尚无验证运行。</p>
-                    ) : (
-                      <ul className="timeline">
-                        {active.verifications.map((run: VerificationRun) => (
-                          <li key={run.id} className="timeline-item">
-                            <span className="timeline-dot" aria-hidden="true" />
-                            <div className="timeline-main">
-                              <div className="timeline-head">
-                                <strong>{VERIFICATION_LABELS[run.status] ?? run.status}</strong>
-                                <span className="muted small">
-                                  {formatDateTime(run.completedAt ?? run.startedAt)}
-                                </span>
-                              </div>
-                              <div className="muted small mono">
-                                验证者 {shortId(run.verifierPrincipalId)} · head{' '}
-                                {(run.headSha ?? '—').slice(0, 12)}
-                              </div>
-                              {run.summary && <p className="small">{run.summary}</p>}
-                              {run.reportArtifactId && (
-                                <button
-                                  type="button"
-                                  className="btn btn--ghost btn--sm"
-                                  onClick={() => void download(run.reportArtifactId as string)}
-                                >
-                                  下载验证报告
-                                </button>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+        {(patches.data ?? []).length === 0 ? (
+          <EmptyState
+            icon={<IconGitBranch size={20} />}
+            title="还没有补丁提案"
+            description="缺陷定性为已确认后，可提交补丁并进入独立验证流程。"
+          />
+        ) : (
+          <div className="stack" style={{ gap: 12 }}>
+            {(patches.data ?? []).map((patch) => {
+              const isActive = active?.id === patch.id;
+              return (
+                <div key={patch.id} className="card" style={{ background: 'var(--surface-2)' }}>
+                  <div className="card-body" style={{ padding: 16 }}>
+                    <div className="u-row-between" style={{ alignItems: 'flex-start' }}>
+                      <button
+                        type="button"
+                        className="btn-link"
+                        onClick={() => setSelectedId(patch.id)}
+                        style={{ textAlign: 'left' }}
+                      >
+                        {patch.summary}
+                      </button>
+                      <Badge
+                        tone={
+                          patch.status === 'MERGED'
+                            ? 'success'
+                            : patch.status === 'MERGED_UNAUTHORIZED'
+                              ? 'danger'
+                              : 'info'
+                        }
+                        dot
+                      >
+                        {PATCH_STATUS_LABELS[patch.status]}
+                      </Badge>
+                    </div>
+                    <div className="u-muted small mono" style={{ marginTop: 6 }}>
+                      {patch.repository}
+                      {patch.pullRequestNumber ? ` #${patch.pullRequestNumber}` : ''} →{' '}
+                      {patch.targetBranch}
+                      {' · '}head {shortId(patch.headSha, 12)} · 作者{' '}
+                      {shortId(patch.authorPrincipalId)}
+                    </div>
+                    {patch.riskNotes && (
+                      <div className="u-secondary small" style={{ marginTop: 6 }}>
+                        风险：{patch.riskNotes}
+                      </div>
                     )}
+                    <div className="u-row" style={{ marginTop: 12 }}>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => void download(patch.patchArtifactId)}
+                      >
+                        <IconDownload size={12} /> 下载补丁 Artifact
+                      </Button>
+                      {patch.mergedAt && (
+                        <span className="u-muted small">
+                          合入于 {formatDateTime(patch.mergedAt)}
+                        </span>
+                      )}
+                    </div>
 
-                    {patch.status === 'PROPOSED' && (
-                      <div className="patch-actions">
-                        {!verificationId ? (
-                          <button
-                            type="button"
-                            className="btn btn--ghost btn--sm"
-                            onClick={() => void startVerification(patch.id)}
-                            disabled={busy}
-                          >
-                            开始独立验证
-                          </button>
+                    {isActive && active && (
+                      <div
+                        className="stack"
+                        style={{
+                          marginTop: 16,
+                          paddingTop: 16,
+                          borderTop: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <div className="section-label">验证记录</div>
+                        {active.verifications.length === 0 ? (
+                          <div className="u-muted small">尚无验证运行。</div>
                         ) : (
-                          <form
-                            className="form form--grid"
-                            onSubmit={(event) => void completeVerification(event, patch)}
-                          >
-                            <label className="field">
-                              <span>验证结果</span>
-                              <select
-                                className="select"
-                                value={verifyStatus}
-                                onChange={(event) =>
-                                  setVerifyStatus(
-                                    event.target.value as 'PASSED' | 'FAILED' | 'ERROR',
-                                  )
-                                }
-                                disabled={busy}
-                              >
-                                <option value="PASSED">PASSED</option>
-                                <option value="FAILED">FAILED</option>
-                                <option value="ERROR">ERROR（无报告）</option>
-                              </select>
-                            </label>
-                            <label className="field">
-                              <span>测试报告 JSON（PASSED/FAILED 必填）</span>
-                              <input
-                                className="input"
-                                type="file"
-                                accept="application/json,.json"
-                                onChange={(event) => setVerifyFile(event.target.files?.[0] ?? null)}
-                                disabled={busy}
-                              />
-                            </label>
-                            <label className="field field--wide">
-                              <span>验证摘要</span>
-                              <input
-                                className="input"
-                                value={verifySummary}
-                                onChange={(event) => setVerifySummary(event.target.value)}
-                                disabled={busy}
-                              />
-                            </label>
-                            <label className="field field--wide">
-                              <span>环境补充说明（可选）</span>
-                              <input
-                                className="input"
-                                value={verifyEnvNote}
-                                onChange={(event) => setVerifyEnvNote(event.target.value)}
-                                disabled={busy}
-                              />
-                            </label>
-                            <div className="form-actions field--wide">
-                              <button
-                                type="submit"
-                                className="btn btn--primary btn--sm"
-                                disabled={busy}
-                              >
-                                提交验证结果
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn--ghost btn--sm"
-                                onClick={() => setVerificationId('')}
-                                disabled={busy}
-                              >
-                                取消
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </div>
-                    )}
-
-                    <h4>合并授权</h4>
-                    {active.mergeAuthorizations.length === 0 ? (
-                      <div className="meta-row">
-                        <span className="muted small">尚未申请合并授权。</span>
-                        {patch.status === 'PROPOSED' && (
-                          <button
-                            type="button"
-                            className="btn btn--primary btn--sm"
-                            onClick={() => void requestMerge(patch.id)}
-                            disabled={busy}
-                          >
-                            申请合并授权
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <ul className="decision-list">
-                        {active.mergeAuthorizations.map((decision) => {
-                          const payload = (decision.payload ?? {}) as {
-                            snapshotHash?: string;
-                            snapshot?: { headSha?: string };
-                          };
-                          return (
-                            <li key={decision.id} className="decision-item">
-                              <div className="decision-item-top">
-                                <a href={`#/approvals/${decision.id}`}>
-                                  <strong>{decision.title ?? decision.action}</strong>
-                                </a>
-                                <span className={`pill pill--${decision.status.toLowerCase()}`}>
-                                  {decision.status}
-                                </span>
-                              </div>
-                              <div className="muted small mono">
-                                决策 {shortId(decision.id)} · 快照{' '}
-                                {(payload.snapshotHash ?? '—').slice(0, 16)} · head{' '}
-                                {(payload.snapshot?.headSha ?? '—').slice(0, 12)}
-                              </div>
-                              {decision.status === 'PENDING' && (
-                                <a
-                                  className="btn btn--primary btn--sm"
-                                  href={`#/approvals/${decision.id}`}
+                          <div className="timeline">
+                            {active.verifications.map((run) => (
+                              <div key={run.id} className="timeline-item">
+                                <span
+                                  className={`timeline-marker ${run.status === 'PASSED' ? 'timeline-marker--success' : run.status === 'FAILED' || run.status === 'ERROR' ? 'timeline-marker--danger' : 'timeline-marker--accent'}`}
                                 >
-                                  去审批
-                                </a>
-                              )}
-                              {(decision.status === 'APPROVED' ||
-                                decision.status === 'REJECTED' ||
-                                decision.status === 'EXPIRED') && (
-                                <button
-                                  type="button"
-                                  className="btn btn--ghost btn--sm"
-                                  onClick={() => void syncMerge(patch.id, decision.id)}
+                                  <IconShield size={11} />
+                                </span>
+                                <div className="timeline-content">
+                                  <div className="u-row-between">
+                                    <strong className="small">
+                                      {VERIFICATION_LABELS[run.status] ?? run.status}
+                                    </strong>
+                                    <span className="u-muted small u-nums">
+                                      {formatDateTime(run.completedAt ?? run.startedAt)}
+                                    </span>
+                                  </div>
+                                  <div className="u-muted small mono">
+                                    验证者 {shortId(run.verifierPrincipalId)} · head{' '}
+                                    {shortId(run.headSha ?? null, 12)}
+                                  </div>
+                                  {run.summary && (
+                                    <div className="small u-secondary" style={{ marginTop: 4 }}>
+                                      {run.summary}
+                                    </div>
+                                  )}
+                                  {run.reportArtifactId && (
+                                    <Button
+                                      size="xs"
+                                      variant="ghost"
+                                      style={{ marginTop: 6 }}
+                                      onClick={() => void download(run.reportArtifactId as string)}
+                                    >
+                                      <IconDownload size={12} /> 下载验证报告
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {patch.status === 'PROPOSED' && (
+                          <div>
+                            {!verificationId ? (
+                              <Button
+                                size="sm"
+                                variant="soft"
+                                onClick={() => startVerification(patch.id)}
+                                disabled={busy}
+                              >
+                                开始独立验证
+                              </Button>
+                            ) : (
+                              <form
+                                className="form form--grid"
+                                onSubmit={(e) => completeVerification(e, patch)}
+                              >
+                                <div className="field--wide section-label">提交验证结果</div>
+                                <Field label="验证结果">
+                                  <Select
+                                    value={verifyStatus}
+                                    onChange={(e) =>
+                                      setVerifyStatus(
+                                        e.target.value as 'PASSED' | 'FAILED' | 'ERROR',
+                                      )
+                                    }
+                                    disabled={busy}
+                                  >
+                                    <option value="PASSED">PASSED</option>
+                                    <option value="FAILED">FAILED</option>
+                                    <option value="ERROR">ERROR（无报告）</option>
+                                  </Select>
+                                </Field>
+                                <Field label="测试报告 JSON（PASSED/FAILED 必填）">
+                                  <Input
+                                    type="file"
+                                    className="input--file"
+                                    accept="application/json,.json"
+                                    onChange={(e) => setVerifyFile(e.target.files?.[0] ?? null)}
+                                    disabled={busy}
+                                  />
+                                </Field>
+                                <Field label="验证摘要" wide>
+                                  <Input
+                                    value={verifySummary}
+                                    onChange={(e) => setVerifySummary(e.target.value)}
+                                    disabled={busy}
+                                  />
+                                </Field>
+                                <Field label="环境补充说明（可选）" wide>
+                                  <Input
+                                    value={verifyEnvNote}
+                                    onChange={(e) => setVerifyEnvNote(e.target.value)}
+                                    disabled={busy}
+                                  />
+                                </Field>
+                                <div className="form-actions field--wide">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setVerificationId('')}
+                                    disabled={busy}
+                                  >
+                                    取消
+                                  </Button>
+                                  <Button size="sm" type="submit" variant="primary" disabled={busy}>
+                                    提交验证结果
+                                  </Button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="section-label" style={{ marginTop: 4 }}>
+                          合并授权
+                        </div>
+                        {active.mergeAuthorizations.length === 0 ? (
+                          <div className="u-row">
+                            <span className="u-muted small">尚未申请合并授权。</span>
+                            {patch.status === 'PROPOSED' && (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={() => requestMerge(patch.id)}
+                                disabled={busy}
+                              >
+                                申请合并授权
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="stack" style={{ gap: 8 }}>
+                            {active.mergeAuthorizations.map((decision) => {
+                              const payload = (decision.payload ?? {}) as {
+                                snapshotHash?: string;
+                                snapshot?: { headSha?: string };
+                              };
+                              return (
+                                <div
+                                  key={decision.id}
+                                  className="decision-item"
+                                  style={{ cursor: 'default' }}
+                                >
+                                  <div className="u-row-between">
+                                    <a className="btn-link" href={`#/approvals/${decision.id}`}>
+                                      {decision.title ?? decision.action}
+                                    </a>
+                                    <DecisionStatusPill status={decision.status} />
+                                  </div>
+                                  <div className="u-muted small mono">
+                                    决策 {shortId(decision.id)} · 快照{' '}
+                                    {shortId(payload.snapshotHash ?? null, 16)} · head{' '}
+                                    {shortId(payload.snapshot?.headSha ?? null, 12)}
+                                  </div>
+                                  <div className="u-row">
+                                    {decision.status === 'PENDING' && (
+                                      <a
+                                        className="btn btn--primary btn--sm"
+                                        href={`#/approvals/${decision.id}`}
+                                      >
+                                        去审批
+                                      </a>
+                                    )}
+                                    {['APPROVED', 'REJECTED', 'EXPIRED'].includes(
+                                      decision.status,
+                                    ) && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => syncMerge(patch.id, decision.id)}
+                                        disabled={busy}
+                                      >
+                                        <StatusDot tone="ok" /> 同步 GitHub 门禁状态
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {patch.status === 'PROPOSED' &&
+                              active.mergeAuthorizations.length > 0 &&
+                              !active.mergeAuthorizations.some(
+                                (item) => item.status === 'PENDING',
+                              ) && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => requestMerge(patch.id)}
                                   disabled={busy}
                                 >
-                                  同步 GitHub 门禁状态
-                                </button>
+                                  再次申请合并授权
+                                </Button>
                               )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                          </div>
+                        )}
+                      </div>
                     )}
-                    {patch.status === 'PROPOSED' &&
-                      active.mergeAuthorizations.length > 0 &&
-                      !active.mergeAuthorizations.some((item) => item.status === 'PENDING') && (
-                        <button
-                          type="button"
-                          className="btn btn--ghost btn--sm"
-                          onClick={() => void requestMerge(patch.id)}
-                          disabled={busy}
-                        >
-                          再次申请合并授权
-                        </button>
-                      )}
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }

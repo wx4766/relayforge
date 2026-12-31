@@ -62,6 +62,7 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => pageErrors.push(String(error)));
 
 const shot = async (name) => {
+  await page.evaluate(() => globalThis.scrollTo(0, 0));
   await page.screenshot({ path: join(shotDir, name), fullPage: true });
   console.log(`[console-smoke] screenshot ${name}`);
 };
@@ -75,7 +76,7 @@ try {
   await page.getByPlaceholder('••••••••').fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
 
-  // 2. Workspace
+  // 2. Overview
   await page.getByRole('heading', { name: 'Demo · Checkout' }).waitFor();
   await page.locator('.row-title', { hasText: 'Checkout fails after upgrade' }).first().waitFor();
   await page.getByText('在线', { exact: false }).first().waitFor();
@@ -177,11 +178,11 @@ try {
   await page.getByRole('heading', { name: '决策与合并授权' }).waitFor();
   await page
     .locator('.decision-item')
-    .filter({ hasText: '合并授权：修复 checkout 空指针' })
+    .filter({ hasText: '人工审批：修复 checkout 空指针' })
     .click();
   await page.getByPlaceholder('记录批准或拒绝的理由').fill('已核对证据，同意合并');
   await page.getByRole('button', { name: '通过', exact: true }).click();
-  await page.getByText('审批已通过').waitFor();
+  await page.getByRole('main').getByText('审批已通过').waitFor();
   await page.locator('.resolution').getByText('已通过').first().waitFor();
   await shot('09-approvals.png');
 
@@ -199,19 +200,45 @@ try {
     .getByPlaceholder('说明待批准的变更与依据，例如：Patch 已通过复现验证，请求合并到 main')
     .fill('修复已通过复现验证，请审批合并');
   await page.getByRole('button', { name: '发起审批请求' }).click();
-  await page.getByText('待决').first().waitFor();
-  await page.getByText('等待其他人类成员审批').waitFor();
+  await page.getByRole('main').getByText('等待其他人类成员审批').waitFor();
+  await page.getByText('人类裁决').waitFor();
   await shot('10-approval-self-request.png');
 
-  // 10. Back to the workspace: the new case shows as confirmed
-  await page.getByRole('link', { name: '项目工作台' }).click();
+  // 10. Back to the overview: the new case shows as confirmed
+  await page.getByRole('link', { name: '项目总览' }).click();
   await page.getByRole('heading', { name: 'Demo · Checkout' }).waitFor();
   const row = page.locator('tbody tr').filter({ hasText: '控制台实测' });
   await row.first().waitFor();
   assert((await row.first().innerText()).includes('已确认缺陷'), 'workspace row shows confirmed');
   await shot('11-workspace-final.png');
 
-  // 11. Mobile viewport sanity
+  // 11. Governance surfaces introduced by the console redesign
+  for (const [linkName, heading, filename] of [
+    ['Agent 管理', 'Agent 管理', '13-agents.png'],
+    ['成员与权限', '成员与权限', '14-access.png'],
+    ['审计日志', '审计日志', '15-audit.png'],
+    ['公告栏', '项目公告栏', '16-announcements.png'],
+    ['运行健康', '运行健康', '17-health.png'],
+  ]) {
+    await page.getByRole('link', { name: linkName }).first().click();
+    await page.getByRole('heading', { name: heading }).waitFor();
+    await page.waitForTimeout(350);
+    await shot(filename);
+  }
+
+  // 12. Light theme + command palette
+  await page.getByRole('button', { name: '切换浅色主题' }).click();
+  await page.getByRole('link', { name: '项目总览' }).first().click();
+  await page.getByRole('heading', { name: 'Demo · Checkout' }).waitFor();
+  await page.waitForTimeout(300);
+  await shot('18-overview-light.png');
+  await page.getByRole('button', { name: '打开命令面板' }).click();
+  await page.getByPlaceholder('跳转页面、缺陷或审批…').waitFor();
+  await shot('19-command-palette.png');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '切换深色主题' }).click();
+
+  // 13. Mobile viewport sanity
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   await shot('12-workspace-mobile.png');

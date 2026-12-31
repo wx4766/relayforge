@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { api, errorMessage, openArtifactDownload, uploadArtifactFile } from '../lib/api';
+import { usePrincipalDirectory } from '../lib/directory';
 import {
   formatBytes,
   formatDateTime,
@@ -13,12 +22,44 @@ import {
   DEFECT_SEVERITIES,
   DEFECT_SEVERITY_LABELS,
   DEFECT_STATUS_LABELS,
+  DEFECT_VERDICTS,
   DEFECT_VERDICT_LABELS,
   REQUESTABLE_EVIDENCE,
   canClassifyDefect,
-  isTerminalDefectStatus,
   nextDefectStatuses,
 } from '../lib/transitions';
+import { invalidateQuery, useAsyncData } from '../lib/query';
+import { useToast } from '../lib/toast';
+import {
+  IconArrowLeft,
+  IconCheck,
+  IconClock,
+  IconDownload,
+  IconEdit,
+  IconMessage,
+  IconPlus,
+  IconRefresh,
+  IconUpload,
+} from '../lib/icons';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  CardHead,
+  EmptyState,
+  LoadingBlock,
+  StatusDot,
+} from '../components/ui/Primitives';
+import { Checkbox, Field, Input, Select, Textarea } from '../components/ui/Forms';
+import { Modal } from '../components/ui/Overlays';
+import {
+  DefectStatusPill,
+  EvidenceStatusPill,
+  SeverityPill,
+  VerdictPill,
+} from '../components/StatusPill';
+import { PatchPanel } from '../components/PatchPanel';
 import type {
   Artifact,
   AuditEvent,
@@ -31,34 +72,21 @@ import type {
   Organization,
   Project,
 } from '../lib/types';
-import { Notice } from '../components/Notice';
-import { PatchPanel } from '../components/PatchPanel';
-import {
-  DefectStatusPill,
-  EvidenceStatusPill,
-  SeverityPill,
-  VerdictPill,
-} from '../components/StatusPill';
 
-interface DefectDetailPageProps {
-  organization: Organization;
-  project: Project;
-  defectId: string;
+interface DefectBundle {
+  detail: DefectCaseDetail;
+  artifacts: Artifact[];
+  conversations: Conversation[];
+  audit: AuditEvent[];
 }
 
-const VERDICTS: DefectVerdict[] = ['CONFIRMED', 'NOT_A_DEFECT', 'DUPLICATE', 'NEED_MORE_EVIDENCE'];
-
-function metadataEntries(metadata: Record<string, unknown> | null): [string, string][] {
-  if (!metadata) return [];
-  return Object.entries(metadata).map(([key, value]) => [
-    key,
-    typeof value === 'string'
-      ? value
-      : typeof value === 'number' || typeof value === 'boolean'
-        ? String(value)
-        : JSON.stringify(value),
-  ]);
-}
+const WORKFLOW_STEPS: DefectStatus[] = [
+  'SUSPECTED',
+  'EVIDENCE_COLLECTION',
+  'INVESTIGATING',
+  'NEED_MORE_EVIDENCE',
+  'CONFIRMED',
+];
 
 function messageSummary(message: Message): string {
   const payload = message.payload ?? {};
@@ -84,20 +112,20 @@ function messageSummary(message: Message): string {
   }
 }
 
-export function DefectDetailPage({ organization, project, defectId }: DefectDetailPageProps) {
-  const [detail, setDetail] = useState<DefectCaseDetail | null>(null);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [conversationId, setConversationId] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [audit, setAudit] = useState<AuditEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+export function DefectDetailPage({
+  organization,
+  project,
+  defectId,
+}: {
+  organization: Organization;
+  project: Project;
+  defectId: string;
+}) {
+  const { notify } = useToast();
+  const directory = usePrincipalDirectory(organization.id, project.id);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionInfo, setActionInfo] = useState<string | null>(null);
-  const [messageTick, setMessageTick] = useState(0);
-
+  const [error, setError] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState('');
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
@@ -117,86 +145,61 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
 
   const [requestedEvidence, setRequestedEvidence] = useState<string[]>(['application_log']);
   const [requestReason, setRequestReason] = useState('');
+  const [messageTick, setMessageTick] = useState(0);
 
-  const load = useCallback(
-    async (quiet = false) => {
-      if (!quiet) setLoading(true);
-      try {
-        const next = await api.getDefectCase(project.id, defectId);
-        setDetail(next);
-        const [artifactList, conversationList, caseAudit, workItemAudit] = await Promise.all([
-          api.listArtifacts(project.id),
-          api.listConversations(project.id),
-          api.listAuditEvents(organization.id, {
-            projectId: project.id,
-            resourceType: 'defect_case',
-            resourceId: defectId,
-            limit: 200,
-          }),
-          next.workItemId
-            ? api.listAuditEvents(organization.id, {
-                projectId: project.id,
-                resourceId: next.workItemId,
-                limit: 200,
-              })
-            : Promise.resolve({ items: [] as AuditEvent[], limit: 0, offset: 0 }),
-        ]);
-        setArtifacts(artifactList);
-        setConversations(conversationList);
-        setConversationId((previous) => {
-          if (previous && conversationList.some((item) => item.id === previous)) return previous;
-          return (
-            (conversationList.find((item) => item.type === 'GROUP') ?? conversationList[0])?.id ??
-            ''
-          );
-        });
-        const merged = [...caseAudit.items, ...workItemAudit.items].sort((a, b) =>
-          a.createdAt === b.createdAt
-            ? a.id.localeCompare(b.id)
-            : a.createdAt.localeCompare(b.createdAt),
-        );
-        setAudit(merged);
-        setError(null);
-      } catch (err) {
-        setError(errorMessage(err));
-      } finally {
-        setLoading(false);
-        setMessageTick((tick) => tick + 1);
-      }
+  const bundle = useAsyncData<DefectBundle>(
+    `defect:${project.id}:${defectId}`,
+    async () => {
+      const detail = await api.getDefectCase(project.id, defectId);
+      const [artifacts, conversations, caseAudit, workItemAudit] = await Promise.all([
+        api.listArtifacts(project.id),
+        api.listConversations(project.id),
+        api.listAuditEvents(organization.id, {
+          projectId: project.id,
+          resourceType: 'defect_case',
+          resourceId: defectId,
+          limit: 200,
+        }),
+        detail.workItemId
+          ? api.listAuditEvents(organization.id, {
+              projectId: project.id,
+              resourceId: detail.workItemId,
+              limit: 200,
+            })
+          : Promise.resolve({ items: [] as AuditEvent[], limit: 0, offset: 0 }),
+      ]);
+      const audit = [...caseAudit.items, ...workItemAudit.items].sort((a, b) =>
+        a.createdAt === b.createdAt
+          ? a.id.localeCompare(b.id)
+          : a.createdAt.localeCompare(b.createdAt),
+      );
+      return { detail, artifacts, conversations, audit };
     },
-    [project.id, organization.id, defectId],
+    { pollMs: 8000, staleMs: 4_000 },
   );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const messages = useAsyncData<Message[]>(
+    `messages:${project.id}:${conversationId}:${messageTick}`,
+    async () => {
+      if (!conversationId) return [];
+      const page = await api.listMessages(project.id, conversationId, 50);
+      return page.items;
+    },
+    { enabled: Boolean(conversationId), pollMs: 8000, staleMs: 4_000 },
+  );
 
-  // Lightweight 5s polling until SSE/WebSocket push lands (dogfood #3).
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!busy && document.visibilityState === 'visible') void load(true);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [load, busy]);
+  const detail = bundle.data?.detail;
+  const artifacts = bundle.data?.artifacts ?? [];
+  const conversations = bundle.data?.conversations ?? [];
+  const audit = bundle.data?.audit ?? [];
 
   useEffect(() => {
-    if (!conversationId) {
-      setMessages([]);
-      return;
-    }
-    let cancelled = false;
-    api
-      .listMessages(project.id, conversationId, 50)
-      .then((page) => {
-        if (!cancelled) setMessages(page.items);
-      })
-      .catch(() => {
-        if (!cancelled) setMessages([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id, conversationId, messageTick]);
+    if (!conversations.length) return;
+    setConversationId((previous) => {
+      if (previous && conversations.some((item) => item.id === previous)) return previous;
+      return (conversations.find((item) => item.type === 'GROUP') ?? conversations[0]).id;
+    });
+  }, [conversations]);
 
   const attachedIds = useMemo(
     () => new Set((detail?.evidence ?? []).map((item) => item.artifactId)),
@@ -207,22 +210,28 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
     [artifacts, attachedIds],
   );
 
-  const runAction = async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
-    setBusy(true);
-    setActionError(null);
-    setActionInfo(null);
-    try {
-      await action();
-      if (success) setActionInfo(success);
-      await load(true);
-      return true;
-    } catch (err) {
-      setActionError(errorMessage(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  const run = useCallback(
+    async (task: () => Promise<unknown>, success?: string): Promise<boolean> => {
+      setBusy(true);
+      setError(null);
+      try {
+        await task();
+        invalidateQuery(`defect:${project.id}:${defectId}`);
+        invalidateQuery(`defects:${project.id}`);
+        invalidateQuery(`audit:${organization.id}:${project.id}`);
+        invalidateQuery(`artifacts:${project.id}`);
+        await bundle.refresh();
+        if (success) notify(success);
+        return true;
+      } catch (err) {
+        setError(errorMessage(err));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [bundle, defectId, notify, organization.id, project.id],
+  );
 
   const startEdit = () => {
     if (!detail) return;
@@ -235,10 +244,10 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editTitle.trim()) {
-      setActionError('标题不能为空');
+      setError('标题不能为空');
       return;
     }
-    const ok = await runAction(
+    const ok = await run(
       () =>
         api.updateDefectCase(project.id, defectId, {
           title: editTitle.trim(),
@@ -251,7 +260,7 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
   };
 
   const transitionTo = async (next: DefectStatus) => {
-    const ok = await runAction(
+    const ok = await run(
       () =>
         api.transitionDefect(project.id, defectId, {
           status: next,
@@ -265,18 +274,18 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
   const submitClassify = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!verdict) {
-      setActionError('请选择定性结论');
-      return;
+      setError('请选择定性结论');
+      return false;
     }
     if (!rationale.trim()) {
-      setActionError('请填写定性依据');
-      return;
+      setError('请填写定性依据');
+      return false;
     }
     if (verdict !== 'NEED_MORE_EVIDENCE' && classifyEvidenceIds.length === 0) {
-      setActionError('确定性结论至少需要引用一条本案证据');
-      return;
+      setError('确定性结论至少需要引用一条本案证据');
+      return false;
     }
-    const ok = await runAction(
+    const ok = await run(
       () =>
         api.classifyDefect(project.id, defectId, {
           verdict,
@@ -297,11 +306,11 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
   const uploadAndAttach = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!uploadFile) {
-      setActionError('请选择要上传的证据文件');
-      return;
+      setError('请选择要上传的证据文件');
+      return false;
     }
     const file = uploadFile;
-    const ok = await runAction(async () => {
+    const ok = await run(async () => {
       const artifact = await uploadArtifactFile(project.id, {
         file,
         artifactType: 'relayforge.engineering.log',
@@ -321,10 +330,10 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
 
   const attachExisting = async () => {
     if (!attachArtifactId) {
-      setActionError('请选择要挂载的 Artifact');
-      return;
+      setError('请选择要挂载的 Artifact');
+      return false;
     }
-    const ok = await runAction(
+    const ok = await run(
       () =>
         api.addDefectEvidence(project.id, defectId, {
           artifactIds: [attachArtifactId],
@@ -339,29 +348,29 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
   };
 
   const downloadEvidence = async (artifactId: string) => {
-    setActionError(null);
+    setError(null);
     try {
       await openArtifactDownload(project.id, artifactId);
     } catch (err) {
-      setActionError(errorMessage(err));
+      setError(errorMessage(err));
     }
   };
 
   const sendEvidenceRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!conversationId) {
-      setActionError('没有可用的协作会话');
-      return;
+      setError('没有可用的协作会话');
+      return false;
     }
     if (requestedEvidence.length === 0) {
-      setActionError('请至少选择一项需要的证据');
-      return;
+      setError('请至少选择一项需要的证据');
+      return false;
     }
     if (!requestReason.trim()) {
-      setActionError('请填写请求证据的原因');
-      return;
+      setError('请填写请求证据的原因');
+      return false;
     }
-    const ok = await runAction(
+    const ok = await run(
       () =>
         api.sendMessage(project.id, conversationId, {
           intent: 'REQUEST',
@@ -375,7 +384,10 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
         }),
       '证据请求已发送；Agent 轮询收件箱后会响应（Worker 负责投递）',
     );
-    if (ok) setRequestReason('');
+    if (ok) {
+      setRequestReason('');
+      setMessageTick((tick) => tick + 1);
+    }
   };
 
   const toggleEvidence = (artifactId: string) => {
@@ -386,632 +398,577 @@ export function DefectDetailPage({ organization, project, defectId }: DefectDeta
     );
   };
 
-  if (loading && !detail) {
+  if (bundle.loading && !detail) {
     return (
-      <div className="page">
-        <a className="back-link" href="#/">
-          ← 返回工作台
-        </a>
-        <p className="empty">正在加载 DefectCase…</p>
-      </div>
+      <Card>
+        <LoadingBlock rows={5} />
+      </Card>
     );
   }
 
   if (!detail) {
     return (
       <div className="page">
-        <a className="back-link" href="#/">
-          ← 返回工作台
+        <a className="back-link" href="#/defects">
+          <IconArrowLeft size={13} /> 返回缺陷协作
         </a>
-        {error && <Notice tone="error" message={error} />}
-        <p className="empty">未找到该 DefectCase。</p>
+        {error && <div className="notice notice--error">{error}</div>}
+        <EmptyState
+          title="未找到该 DefectCase"
+          description="案例可能已被移除或当前账号无访问权限。"
+        />
       </div>
     );
   }
 
   const nextStatuses = nextDefectStatuses(detail.status);
   const classifiable = canClassifyDefect(detail.status);
-  const terminal = isTerminalDefectStatus(detail.status);
+  const selectedConversation = conversations.find((c) => c.id === conversationId);
 
   return (
     <div className="page">
-      <a className="back-link" href="#/">
-        ← 返回工作台
+      <a className="back-link" href="#/defects">
+        <IconArrowLeft size={13} /> 返回缺陷协作
       </a>
-      {error && <Notice tone="error" message={error} onDismiss={() => setError(null)} />}
 
-      <section className="card detail-head">
-        <div className="detail-head-main">
-          {editing ? (
-            <form className="form form--grid" onSubmit={(event) => void saveEdit(event)}>
-              <label className="field field--wide">
-                <span>标题</span>
-                <input
-                  className="input"
-                  value={editTitle}
-                  maxLength={200}
-                  onChange={(event) => setEditTitle(event.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <label className="field">
-                <span>严重程度</span>
-                <select
-                  className="select"
-                  value={editSeverity}
-                  onChange={(event) => setEditSeverity(event.target.value as DefectSeverity)}
-                  disabled={busy}
-                >
-                  {DEFECT_SEVERITIES.map((value) => (
-                    <option key={value} value={value}>
-                      {DEFECT_SEVERITY_LABELS[value]}（{value}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field field--wide">
-                <span>描述</span>
-                <textarea
-                  className="textarea"
-                  rows={2}
-                  maxLength={4000}
-                  placeholder="留空保存即可清空描述"
-                  value={editDescription}
-                  onChange={(event) => setEditDescription(event.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <div className="form-actions field--wide">
-                <button className="btn btn--primary btn--sm" type="submit" disabled={busy}>
-                  保存
-                </button>
-                <button
-                  className="btn btn--ghost btn--sm"
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  disabled={busy}
-                >
-                  取消
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <p className="eyebrow">
-                DefectCase · #{shortId(detail.id)} · {organization.name} / {project.name}
-              </p>
-              <h2>{detail.title}</h2>
-              <p className="detail-desc">{detail.description || '（未填写描述）'}</p>
-              <div className="meta-row">
+      <Card className="card--flush">
+        <div className="detail-head">
+          <div className="u-row-between" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div className="u-col" style={{ gap: 8 }}>
+              <div className="u-row" style={{ flexWrap: 'wrap' }}>
+                <span className="mono u-muted">CASE {shortId(detail.id)}</span>
                 <DefectStatusPill status={detail.status} />
                 <SeverityPill severity={detail.severity} />
                 {detail.classification && <VerdictPill verdict={detail.classification.verdict} />}
-                <span className="muted small">
-                  关联工作项 <span className="mono">{shortId(detail.workItemId)}</span>
-                </span>
-                <span className="muted small">创建 {formatDateTime(detail.createdAt)}</span>
-                <span className="muted small">更新 {formatDateTime(detail.updatedAt)}</span>
               </div>
-            </>
-          )}
-        </div>
-        {!editing && (
-          <div className="head-actions">
-            <span className="muted small">每 5 秒自动刷新</span>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => void load(true)}
-              disabled={busy}
-            >
-              刷新
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={startEdit}
-              disabled={busy}
-            >
-              编辑
-            </button>
-          </div>
-        )}
-      </section>
-
-      {actionError && (
-        <Notice tone="error" message={actionError} onDismiss={() => setActionError(null)} />
-      )}
-      {actionInfo && (
-        <Notice tone="info" message={actionInfo} onDismiss={() => setActionInfo(null)} />
-      )}
-
-      <div className="detail-grid">
-        <div className="stack">
-          <section className="card">
-            <div className="card-head">
-              <h3>状态流转</h3>
-              <span className="muted small">
-                {terminal ? '已进入终态' : `当前：${DEFECT_STATUS_LABELS[detail.status]}`}
-              </span>
-            </div>
-            {nextStatuses.length === 0 ? (
-              <p className="muted small">
-                {terminal
-                  ? '该案件已定性或重复，状态机不再流转；描述字段仍可修订，全部变更留痕审计。'
-                  : '当前状态没有可用的状态推进。'}
-              </p>
-            ) : (
-              <>
-                <div className="approve-form">
-                  <input
-                    className="input"
-                    placeholder="流转备注（可选，写入审计）"
-                    maxLength={1000}
-                    value={transitionNote}
-                    onChange={(event) => setTransitionNote(event.target.value)}
-                    disabled={busy}
-                  />
-                  <div className="chip-row">
-                    {nextStatuses.map((next) => (
-                      <button
-                        key={next}
-                        type="button"
-                        className="btn btn--primary btn--sm"
-                        onClick={() => void transitionTo(next)}
-                        disabled={busy}
-                      >
-                        推进到「{DEFECT_STATUS_LABELS[next]}」
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <p className="muted small">
-                  状态机：疑似问题 → 收集证据 → 调查中 ⇄ 待补充证据；只有「调查中 /
-                  待补充证据」可以定性。
-                </p>
-              </>
-            )}
-          </section>
-
-          {detail.classification && (
-            <section className="card classification-card">
-              <div className="card-head">
-                <h3>定性结论</h3>
-                <VerdictPill verdict={detail.classification.verdict} />
-              </div>
-              <dl className="facts">
-                <div>
-                  <dt>依据</dt>
-                  <dd>{detail.classification.rationale}</dd>
-                </div>
-                {detail.classification.rootCauseAnalysis && (
-                  <div>
-                    <dt>根因分析</dt>
-                    <dd>{detail.classification.rootCauseAnalysis}</dd>
-                  </div>
+              <h2>{detail.title}</h2>
+              <div className="detail-meta">
+                <span>创建于 {formatDateTime(detail.createdAt)}</span>
+                <span>·</span>
+                <span>更新于 {formatDateTime(detail.updatedAt)}</span>
+                {detail.workItemId && (
+                  <>
+                    <span>·</span>
+                    <span className="mono">WorkItem {shortId(detail.workItemId)}</span>
+                  </>
                 )}
-                <div>
-                  <dt>引用证据</dt>
-                  <dd>
-                    {detail.classification.evidenceArtifactIds.length === 0 ? (
-                      <span className="muted">无</span>
-                    ) : (
-                      <span className="chips">
-                        {detail.classification.evidenceArtifactIds.map((id) => (
-                          <span key={id} className="chip mono">
-                            {shortId(id)}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </dd>
+              </div>
+            </div>
+            <div className="u-row">
+              <Button size="sm" onClick={() => void bundle.refresh()} disabled={busy}>
+                <IconRefresh size={13} /> 刷新
+              </Button>
+              <Button size="sm" variant="soft" onClick={startEdit}>
+                <IconEdit size={13} /> 编辑
+              </Button>
+            </div>
+          </div>
+          {detail.description && <div className="description-block">{detail.description}</div>}
+        </div>
+      </Card>
+
+      {error && (
+        <div className="notice notice--error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid--detail">
+        <div className="stack">
+          {/* Status workflow */}
+          <Card>
+            <CardHead
+              title="状态流转"
+              subtitle="按证据驱动的状态机推进；服务端校验合法转换"
+              icon={<IconClock size={15} color="var(--accent)" />}
+            />
+            <div className="card-body stack">
+              <div className="u-row" style={{ flexWrap: 'wrap' }}>
+                {WORKFLOW_STEPS.map((step, index) => {
+                  const current = WORKFLOW_STEPS.indexOf(detail.status);
+                  const done = current > index || detail.status === 'CONFIRMED';
+                  const active = current === index;
+                  return (
+                    <div key={step} className="u-row" style={{ gap: 6 }}>
+                      <Badge tone={done ? 'success' : active ? 'accent' : 'neutral'} dot small>
+                        {DEFECT_STATUS_LABELS[step]}
+                      </Badge>
+                      {index < WORKFLOW_STEPS.length - 1 && <span className="u-muted">→</span>}
+                    </div>
+                  );
+                })}
+              </div>
+              {nextStatuses.length > 0 && (
+                <div className="u-row" style={{ flexWrap: 'wrap' }}>
+                  <Input
+                    style={{ flex: 1, minWidth: 180 }}
+                    placeholder="状态推进备注（可选）"
+                    value={transitionNote}
+                    onChange={(e) => setTransitionNote(e.target.value)}
+                  />
+                  {nextStatuses.map((next) => (
+                    <Button
+                      key={next}
+                      variant="primary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void transitionTo(next)}
+                    >
+                      推进到「{DEFECT_STATUS_LABELS[next]}」
+                    </Button>
+                  ))}
                 </div>
-                <div>
-                  <dt>定性人 / 时间</dt>
-                  <dd className="small">
-                    <span className="mono">
-                      {shortId(detail.classification.classifiedByPrincipalId)}
-                    </span>{' '}
-                    · {formatDateTime(detail.classification.classifiedAt)}
-                  </dd>
+              )}
+            </div>
+          </Card>
+
+          {/* Classification */}
+          {detail.classification && (
+            <div className="classification-card">
+              <div className="u-row-between" style={{ marginBottom: 8 }}>
+                <div className="u-row">
+                  <IconCheck size={15} />
+                  <strong>定性结论</strong>
+                  <VerdictPill verdict={detail.classification.verdict} />
                 </div>
-              </dl>
-            </section>
+                <span className="u-muted small u-nums">
+                  {formatDateTime(detail.classification.classifiedAt)}
+                </span>
+              </div>
+              <div className="small u-secondary">{detail.classification.rationale}</div>
+              {detail.classification.rootCauseAnalysis && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="eyebrow" style={{ marginBottom: 4 }}>
+                    根因分析
+                  </div>
+                  <div className="small u-secondary">{detail.classification.rootCauseAnalysis}</div>
+                </div>
+              )}
+              {detail.classification.evidenceArtifactIds.length > 0 && (
+                <div className="u-row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+                  <span className="eyebrow">引用证据</span>
+                  {detail.classification.evidenceArtifactIds.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="btn btn--xs"
+                      onClick={() => void downloadEvidence(id)}
+                    >
+                      <IconDownload size={11} /> {shortId(id)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {classifiable && (
-            <section className="card">
-              <div className="card-head">
-                <h3>{detail.classification ? '更新定性结论' : '记录定性结论'}</h3>
-                <span className="muted small">结论需附依据；确定性结论需引用本案证据</span>
-              </div>
-              <form className="form form--grid" onSubmit={(event) => void submitClassify(event)}>
-                <label className="field">
-                  <span>结论</span>
-                  <select
-                    className="select"
+            <section className="card card--flush">
+              <CardHead
+                title="记录定性结论"
+                subtitle="确定性结论需引用至少一条本案证据"
+                icon={<IconCheck size={15} color="var(--success)" />}
+              />
+              <form className="card-body form" onSubmit={(e) => void submitClassify(e)}>
+                <Field label="结论" required>
+                  <Select
                     value={verdict}
-                    onChange={(event) => setVerdict(event.target.value as DefectVerdict | '')}
-                    disabled={busy}
+                    onChange={(e) => setVerdict(e.target.value as DefectVerdict | '')}
                   >
-                    <option value="">请选择…</option>
-                    {VERDICTS.map((value) => (
-                      <option key={value} value={value}>
-                        {DEFECT_VERDICT_LABELS[value]}（{value}）
+                    <option value="">请选择结论…</option>
+                    {DEFECT_VERDICTS.map((item) => (
+                      <option key={item} value={item}>
+                        {DEFECT_VERDICT_LABELS[item]}
                       </option>
                     ))}
-                  </select>
-                </label>
-                <label className="field field--wide">
-                  <span>依据（rationale）</span>
-                  <textarea
-                    className="textarea"
-                    rows={2}
-                    maxLength={4000}
-                    placeholder="说明为什么得出该结论"
+                  </Select>
+                </Field>
+                <Field label="定性依据" required>
+                  <Textarea
+                    placeholder="说明证据如何支持该结论"
                     value={rationale}
-                    onChange={(event) => setRationale(event.target.value)}
-                    disabled={busy}
+                    onChange={(e) => setRationale(e.target.value)}
                   />
-                </label>
-                <label className="field field--wide">
-                  <span>根因分析（可选，rootCauseAnalysis）</span>
-                  <textarea
-                    className="textarea"
-                    rows={2}
-                    maxLength={4000}
-                    placeholder="如已定位：触发条件与根因"
+                </Field>
+                <Field label="根因分析（可选）">
+                  <Textarea
+                    placeholder="技术根因、影响面与修复方向"
                     value={rootCause}
-                    onChange={(event) => setRootCause(event.target.value)}
-                    disabled={busy}
+                    onChange={(e) => setRootCause(e.target.value)}
                   />
-                </label>
-                <div className="field field--wide">
-                  <span>引用证据（来自本案证据集）</span>
-                  {detail.evidence.length === 0 ? (
-                    <p className="muted small">
-                      证据集为空；请先挂载证据，或选择「需要更多证据」。
-                    </p>
-                  ) : (
+                </Field>
+                {(detail.evidence ?? []).length > 0 && (
+                  <div className="field">
+                    <span className="field-label">引用证据</span>
                     <div className="check-list">
                       {detail.evidence.map((item) => (
-                        <label key={item.artifactId} className="check-item">
-                          <input
-                            type="checkbox"
-                            checked={classifyEvidenceIds.includes(item.artifactId)}
-                            onChange={() => toggleEvidence(item.artifactId)}
-                            disabled={busy}
-                          />
-                          <span>
-                            {item.artifact
-                              ? item.artifact.name
-                              : `Artifact ${shortId(item.artifactId)}`}
-                            {item.artifact ? `（${formatBytes(item.artifact.sizeBytes)}）` : ''}
-                          </span>
-                        </label>
+                        <Checkbox
+                          key={item.artifactId}
+                          label={`${item.artifact?.name ?? shortId(item.artifactId)} · ${item.note ?? formatDateTime(item.createdAt)}`}
+                          checked={classifyEvidenceIds.includes(item.artifactId)}
+                          onChange={() => toggleEvidence(item.artifactId)}
+                        />
                       ))}
                     </div>
-                  )}
-                </div>
-                <div className="form-actions field--wide">
-                  <button className="btn btn--primary" type="submit" disabled={busy}>
-                    {busy ? '提交中…' : '提交定性'}
-                  </button>
+                  </div>
+                )}
+                <div className="form-actions">
+                  <Button type="submit" variant="primary" disabled={busy}>
+                    提交定性
+                  </Button>
                 </div>
               </form>
             </section>
           )}
 
-          <section className="card">
-            <div className="card-head">
-              <h3>证据集</h3>
-              <span className="muted">{detail.evidence.length} 项</span>
-            </div>
-            {detail.evidence.length === 0 ? (
-              <p className="muted small">
-                尚未挂载证据。Agent 提交的证据或人工上传的文件会出现在这里。
-              </p>
-            ) : (
-              <div className="evidence-list">
-                {detail.evidence.map((item) => (
-                  <article key={item.artifactId} className="evidence-item">
-                    <div className="evidence-main">
-                      <div className="evidence-title">
-                        {item.artifact
-                          ? item.artifact.name
-                          : `Artifact ${shortId(item.artifactId)}（无权限查看摘要）`}
-                      </div>
-                      <div className="meta-row">
-                        {item.artifact && (
-                          <>
-                            <span className="tag">{item.artifact.artifactType}</span>
-                            <span className="muted small">{item.artifact.contentType}</span>
-                            <span className="muted small">
-                              {formatBytes(item.artifact.sizeBytes)}
-                            </span>
-                            <EvidenceStatusPill status={item.artifact.status} />
-                          </>
-                        )}
-                        <span className="muted small">
-                          挂载人 {shortId(item.submittedByPrincipalId)}
-                        </span>
-                        <span className="muted small">{formatDateTime(item.createdAt)}</span>
-                      </div>
-                      {item.note && <p className="small muted">备注：{item.note}</p>}
-                      {item.artifact && (
-                        <p className="mono small muted">
-                          sha256 {item.artifact.sha256.slice(0, 24)}…
-                        </p>
-                      )}
-                    </div>
-                    {item.artifact && item.artifact.status === 'AVAILABLE' && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={() => void downloadEvidence(item.artifactId)}
-                        disabled={busy}
-                      >
-                        下载
-                      </button>
-                    )}
-                  </article>
-                ))}
-              </div>
-            )}
-
-            <form
-              className="form form--grid upload-form"
-              onSubmit={(event) => void uploadAndAttach(event)}
-            >
-              <label className="field field--wide">
-                <span>上传证据文件（校验 SHA-256 后挂载）</span>
-                <input
-                  ref={fileInputRef}
-                  className="input input--file"
-                  type="file"
-                  onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)}
-                  disabled={busy}
-                />
-              </label>
-              <label className="field">
-                <span>备注（可选）</span>
-                <input
-                  className="input"
-                  value={uploadNote}
-                  maxLength={1000}
-                  placeholder="证据来源说明"
-                  onChange={(event) => setUploadNote(event.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <div className="form-actions field--wide">
-                <button
-                  className="btn btn--primary btn--sm"
-                  type="submit"
-                  disabled={busy || !uploadFile}
-                >
-                  {busy ? '处理中…' : '上传并挂载'}
-                </button>
-                <span className="muted small">
-                  文件先到对象存储，服务端校验大小与摘要后标记可用。
-                </span>
-              </div>
-            </form>
-
-            {attachableArtifacts.length > 0 && (
-              <div className="attach-existing">
-                <span className="field-label">或挂载项目中已有的可用 Artifact</span>
-                <div className="attach-row">
-                  <select
-                    className="select"
-                    value={attachArtifactId}
-                    onChange={(event) => setAttachArtifactId(event.target.value)}
-                    disabled={busy}
-                  >
-                    <option value="">选择 Artifact…</option>
-                    {attachableArtifacts.map((artifact) => (
-                      <option key={artifact.id} value={artifact.id}>
-                        {artifact.name}（{formatBytes(artifact.sizeBytes)}）
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input"
-                    placeholder="备注（可选）"
-                    maxLength={1000}
-                    value={attachNote}
-                    onChange={(event) => setAttachNote(event.target.value)}
-                    disabled={busy}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    onClick={() => void attachExisting()}
-                    disabled={busy || !attachArtifactId}
-                  >
-                    挂载
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h3>协作消息</h3>
-              <div className="inline-controls">
-                {conversations.length > 0 && (
-                  <select
-                    className="select select--compact"
-                    value={conversationId}
-                    onChange={(event) => setConversationId(event.target.value)}
-                    aria-label="选择协作会话"
-                  >
-                    {conversations.map((conversation) => (
-                      <option key={conversation.id} value={conversation.id}>
-                        {conversation.title ?? `${conversation.type} ${shortId(conversation.id)}`}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => setMessageTick((tick) => tick + 1)}
-                >
-                  刷新消息
-                </button>
-              </div>
-            </div>
-            {conversations.length === 0 ? (
-              <p className="muted small">
-                尚无协作会话；运行 <code>pnpm demo:seed</code> 会创建与 Demo Agent 的 GROUP 会话。
-              </p>
-            ) : (
-              <>
-                {messages.length === 0 ? (
-                  <p className="muted small">该会话暂无消息。</p>
-                ) : (
-                  <div className="message-list">
-                    {messages.map((message) => (
-                      <article
-                        key={message.id}
-                        className={`message-item ${message.schema ? 'message-item--domain' : ''}`}
-                      >
-                        <div className="message-head">
-                          <span className="mono small">{shortId(message.senderPrincipalId)}</span>
-                          <span className="tag">
-                            {message.schema
-                              ? (DEFECT_SCHEMA_LABELS[message.schema] ?? message.schema)
-                              : message.intent}
-                          </span>
-                          <span className="muted small">{formatDateTime(message.createdAt)}</span>
+          {/* Evidence set */}
+          <Card className="card--flush">
+            <CardHead
+              title="证据集"
+              subtitle={`${detail.evidence.length} 条已挂载 · SHA-256 服务端校验`}
+              icon={<IconPlus size={15} color="var(--cyan)" />}
+            />
+            <div className="card-body stack">
+              {detail.evidence.length === 0 ? (
+                <div className="u-muted small">还没有挂载证据。可上传新文件或挂载已有工件。</div>
+              ) : (
+                <div>
+                  {detail.evidence.map((item) => (
+                    <div key={item.artifactId} className="evidence-item">
+                      <AttachmentIcon />
+                      <div className="u-grow" style={{ minWidth: 0 }}>
+                        <div className="u-row" style={{ flexWrap: 'wrap' }}>
+                          <strong className="small u-truncate">
+                            {item.artifact?.name ?? shortId(item.artifactId)}
+                          </strong>
+                          {item.artifact && <EvidenceStatusPill status={item.artifact.status} />}
                         </div>
-                        <p className="message-body">{messageSummary(message)}</p>
-                        {message.artifactRefs.length > 0 && (
-                          <div className="chips">
-                            {message.artifactRefs.map((id) => (
-                              <span key={id} className="chip mono">
-                                证据 {shortId(id)}
-                              </span>
-                            ))}
+                        <div className="u-muted small mono" style={{ marginTop: 2 }}>
+                          {item.artifact
+                            ? `${formatBytes(item.artifact.sizeBytes)} · ${shortId(item.artifact.sha256, 12)}`
+                            : shortId(item.artifactId)}
+                          {' · '}
+                          {formatDateTime(item.createdAt)}
+                        </div>
+                        {item.note && (
+                          <div className="u-secondary small" style={{ marginTop: 3 }}>
+                            {item.note}
                           </div>
                         )}
-                      </article>
-                    ))}
-                  </div>
-                )}
-                <form
-                  className="form form--grid request-form"
-                  onSubmit={(event) => void sendEvidenceRequest(event)}
-                >
-                  <div className="field field--wide">
-                    <span>请求 Agent 补充证据（领域消息 evidence.request）</span>
-                    <div className="check-list check-list--inline">
-                      {REQUESTABLE_EVIDENCE.map((option) => (
-                        <label key={option.key} className="check-item">
-                          <input
-                            type="checkbox"
-                            checked={requestedEvidence.includes(option.key)}
-                            onChange={() =>
-                              setRequestedEvidence((current) =>
-                                current.includes(option.key)
-                                  ? current.filter((key) => key !== option.key)
-                                  : [...current, option.key],
-                              )
-                            }
-                            disabled={busy}
-                          />
-                          <span>{option.label}</span>
-                        </label>
-                      ))}
+                      </div>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        icon
+                        onClick={() => void downloadEvidence(item.artifactId)}
+                        aria-label="下载证据"
+                      >
+                        <IconDownload size={13} />
+                      </Button>
                     </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid--2" style={{ gap: 14, marginTop: 6 }}>
+                <form className="upload-form" onSubmit={(e) => void uploadAndAttach(e)}>
+                  <div className="section-label" style={{ marginBottom: 0 }}>
+                    上传并挂载
                   </div>
-                  <label className="field field--wide">
-                    <span>请求原因</span>
-                    <input
-                      className="input"
-                      maxLength={2000}
-                      placeholder="例如：现有信息不足以复现该问题"
-                      value={requestReason}
-                      onChange={(event) => setRequestReason(event.target.value)}
-                      disabled={busy}
-                    />
-                  </label>
-                  <div className="form-actions field--wide">
-                    <button
-                      className="btn btn--primary btn--sm"
-                      type="submit"
-                      disabled={busy || !conversationId}
-                    >
-                      发送证据请求
-                    </button>
-                    <span className="muted small">
-                      Demo Agent 运行时会自动上传日志并回复 evidence.submitted。
-                    </span>
-                  </div>
+                  <Input
+                    ref={fileInputRef}
+                    type="file"
+                    className="input--file"
+                    onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                    disabled={busy}
+                  />
+                  <Input
+                    placeholder="证据来源说明"
+                    value={uploadNote}
+                    onChange={(e) => setUploadNote(e.target.value)}
+                    disabled={busy}
+                  />
+                  <Button type="submit" size="sm" variant="primary" disabled={busy}>
+                    <IconUpload size={13} /> 上传并挂载
+                  </Button>
                 </form>
-              </>
-            )}
-          </section>
+
+                <div className="attach-existing">
+                  <div className="section-label" style={{ marginBottom: 0 }}>
+                    挂载已有工件
+                  </div>
+                  <Select
+                    value={attachArtifactId}
+                    onChange={(e) => setAttachArtifactId(e.target.value)}
+                    disabled={busy || attachableArtifacts.length === 0}
+                  >
+                    <option value="">
+                      {attachableArtifacts.length === 0 ? '暂无可挂载工件' : '选择一个可用工件…'}
+                    </option>
+                    {attachableArtifacts.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    placeholder="挂载备注（可选）"
+                    value={attachNote}
+                    onChange={(e) => setAttachNote(e.target.value)}
+                    disabled={busy}
+                  />
+                  <Button
+                    size="sm"
+                    disabled={busy || !attachArtifactId}
+                    onClick={() => void attachExisting()}
+                  >
+                    <IconPlus size={13} /> 挂载
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Collaboration messages */}
+          <Card className="card--flush">
+            <CardHead
+              title="协作会话"
+              subtitle={
+                selectedConversation
+                  ? `${selectedConversation.type} · ${selectedConversation.title ?? shortId(selectedConversation.id)}`
+                  : '最小必要参与者范围'
+              }
+              icon={<IconMessage size={15} color="var(--violet)" />}
+              actions={
+                <>
+                  {conversations.length > 1 && (
+                    <Select
+                      className="select--compact"
+                      aria-label="选择会话"
+                      value={conversationId}
+                      onChange={(e) => setConversationId(e.target.value)}
+                    >
+                      {conversations.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title ?? `${c.type} ${shortId(c.id)}`}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => setMessageTick((t) => t + 1)}>
+                    <IconRefresh size={13} /> 刷新消息
+                  </Button>
+                </>
+              }
+            />
+            <div className="card-body stack">
+              <div className="message-list">
+                {(messages.data ?? []).length === 0 ? (
+                  <EmptyState
+                    icon={<IconMessage size={18} />}
+                    title="暂无会话消息"
+                    description="发起证据请求或由 Agent 提交证据后，消息将显示在此。"
+                  />
+                ) : (
+                  (messages.data ?? []).map((message) => (
+                    <div key={message.id} className="message-bubble">
+                      <div className="message-meta">
+                        <Avatar
+                          name={directory.name(message.senderPrincipalId)}
+                          kind={
+                            message.senderPrincipalId === detail.createdByPrincipalId
+                              ? 'HUMAN'
+                              : 'AGENT'
+                          }
+                          size="sm"
+                        />
+                        <span>{directory.name(message.senderPrincipalId)}</span>
+                        {message.schema && (
+                          <Badge tone="accent" small>
+                            {DEFECT_SCHEMA_LABELS[message.schema] ?? message.schema}
+                          </Badge>
+                        )}
+                        <span className="u-grow" />
+                        <span className="u-nums">{formatDateTime(message.createdAt)}</span>
+                      </div>
+                      <div className="message-body">{messageSummary(message)}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form
+                className="request-form"
+                onSubmit={(e) => void sendEvidenceRequest(e)}
+                style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}
+              >
+                <div className="section-label" style={{ marginBottom: 0 }}>
+                  向 Agent 请求证据
+                </div>
+                <div className="check-list check-list--inline">
+                  {REQUESTABLE_EVIDENCE.map((item) => (
+                    <Checkbox
+                      key={item.key}
+                      label={item.label}
+                      checked={requestedEvidence.includes(item.key)}
+                      onChange={() =>
+                        setRequestedEvidence((current) =>
+                          current.includes(item.key)
+                            ? current.filter((k) => k !== item.key)
+                            : [...current, item.key],
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+                <Input
+                  placeholder="例如：现有信息不足以复现该问题"
+                  value={requestReason}
+                  onChange={(e) => setRequestReason(e.target.value)}
+                  disabled={busy}
+                />
+                <div>
+                  <Button type="submit" size="sm" variant="soft" disabled={busy}>
+                    <IconMessage size={13} /> 发送证据请求
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </Card>
+
           <PatchPanel
-            projectId={project.id}
-            defectId={detail.id}
+            organization={organization}
+            project={project}
+            defectId={defectId}
             defectStatus={detail.status}
             workItemId={detail.workItemId}
-            onChanged={() => void load(true)}
           />
         </div>
 
-        <aside className="stack">
-          <section className="card">
-            <div className="card-head">
-              <h3>审计时间线</h3>
-              <span className="muted">{audit.length} 条</span>
+        {/* Right sidebar */}
+        <div className="stack">
+          <Card className="card--pad">
+            <div className="section-label">案例信息</div>
+            <div className="stack" style={{ gap: 10 }}>
+              <InfoRow label="状态">
+                <DefectStatusPill status={detail.status} />
+              </InfoRow>
+              <InfoRow label="严重度">
+                <SeverityPill severity={detail.severity} />
+              </InfoRow>
+              <InfoRow label="关联 WorkItem">
+                <span className="mono">{shortId(detail.workItemId)}</span>
+              </InfoRow>
+              <InfoRow label="创建者">
+                <span>{directory.name(detail.createdByPrincipalId)}</span>
+              </InfoRow>
+              <InfoRow label="已挂载证据">
+                <span className="u-nums">{detail.evidence.length} 项</span>
+              </InfoRow>
+              <InfoRow label="案例 ID">
+                <span className="mono u-wrap">{detail.id}</span>
+              </InfoRow>
             </div>
-            {audit.length === 0 ? (
-              <p className="muted small">暂无审计事件。</p>
-            ) : (
-              <ol className="timeline">
-                {audit
-                  .slice()
-                  .reverse()
-                  .map((event) => {
-                    const entries = metadataEntries(event.metadata);
-                    return (
-                      <li
-                        key={event.id}
-                        className={`timeline-item timeline-item--${event.outcome.toLowerCase()}`}
+          </Card>
+
+          <Card className="card--flush">
+            <CardHead title="审计时间线" subtitle="按时间正序 · 含 WorkItem 事件" />
+            <div className="card-body">
+              {audit.length === 0 ? (
+                <div className="u-muted small">暂无审计事件。</div>
+              ) : (
+                <div className="timeline">
+                  {audit.map((event) => (
+                    <div key={event.id} className="timeline-item">
+                      <span
+                        className={`timeline-marker ${event.outcome === 'SUCCESS' ? 'timeline-marker--success' : event.outcome === 'DENIED' ? 'timeline-marker--danger' : ''}`}
                       >
-                        <span className="timeline-dot" aria-hidden="true" />
-                        <div className="timeline-main">
-                          <div className="timeline-head">
-                            <strong>{humanizeAction(event.action)}</strong>
-                            <span className="muted small">{formatDateTime(event.createdAt)}</span>
-                          </div>
-                          <div className="muted small mono">
-                            {event.action}
-                            {event.actorPrincipalId ? ` · ${shortId(event.actorPrincipalId)}` : ''}
-                          </div>
-                          {entries.length > 0 && (
-                            <dl className="audit-meta">
-                              {entries.map(([key, value]) => (
-                                <div key={key} className="audit-meta-row">
-                                  <dt>{key}</dt>
-                                  <dd>{value}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                          )}
+                        <StatusDot tone={event.outcome === 'SUCCESS' ? 'ok' : 'warn'} />
+                      </span>
+                      <div className="timeline-content">
+                        <div className="small" style={{ fontWeight: 550 }}>
+                          {humanizeAction(event.action)}
                         </div>
-                      </li>
-                    );
-                  })}
-              </ol>
-            )}
-          </section>
-        </aside>
+                        <div className="u-muted" style={{ fontSize: 10 }}>
+                          {formatDateTime(event.createdAt)} ·{' '}
+                          <span>{directory.name(event.actorPrincipalId)}</span>
+                        </div>
+                        {event.metadata && (
+                          <div className="u-muted" style={{ fontSize: 10, marginTop: 2 }}>
+                            {Object.entries(event.metadata)
+                              .slice(0, 2)
+                              .map(([k, v]) => `${k}: ${String(v).slice(0, 40)}`)
+                              .join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
       </div>
+
+      {editing && (
+        <Modal
+          title="编辑缺陷信息"
+          onClose={() => setEditing(false)}
+          footer={
+            <>
+              <Button onClick={() => setEditing(false)}>取消</Button>
+              <Button type="submit" form="edit-defect-form" variant="primary" disabled={busy}>
+                保存
+              </Button>
+            </>
+          }
+        >
+          <form id="edit-defect-form" className="form" onSubmit={(e) => void saveEdit(e)}>
+            <Field label="标题" required>
+              <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            </Field>
+            <Field label="描述">
+              <Textarea
+                rows={4}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+              />
+            </Field>
+            <Field label="严重度">
+              <Select
+                value={editSeverity}
+                onChange={(e) => setEditSeverity(e.target.value as DefectSeverity)}
+              >
+                {DEFECT_SEVERITIES.map((item) => (
+                  <option key={item} value={item}>
+                    {DEFECT_SEVERITY_LABELS[item]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </form>
+        </Modal>
+      )}
     </div>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="u-row-between small" style={{ gap: 10 }}>
+      <span className="u-muted">{label}</span>
+      <span className="u-secondary u-truncate" style={{ textAlign: 'right' }}>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+function AttachmentIcon() {
+  return (
+    <span className="avatar avatar--sm avatar--agent" aria-hidden="true">
+      <IconDownload size={11} />
+    </span>
   );
 }

@@ -1,24 +1,64 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, errorMessage, getSession, onSessionChange, type Session } from './lib/api';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { api, getSession, onSessionChange, type Session } from './lib/api';
 import { parseHash, type Route } from './lib/router';
-import type { Organization, Project } from './lib/types';
-import { Notice } from './components/Notice';
-import { ApprovalsPage } from './pages/ApprovalsPage';
-import { DefectDetailPage } from './pages/DefectDetailPage';
+import { useAsyncData } from './lib/query';
+import { ToastProvider } from './lib/toast';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
-import { SetupPage } from './pages/SetupPage';
-import { WorkspacePage } from './pages/WorkspacePage';
+import { Button, Card, Skeleton } from './components/ui/Primitives';
 
-export function App() {
-  const [session, setSession] = useState<Session | null>(getSession());
+const OverviewPage = lazy(() =>
+  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
+const DefectsPage = lazy(() =>
+  import('./pages/DefectsPage').then((m) => ({ default: m.DefectsPage })),
+);
+const DefectDetailPage = lazy(() =>
+  import('./pages/DefectDetailPage').then((m) => ({ default: m.DefectDetailPage })),
+);
+const ApprovalsPage = lazy(() =>
+  import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })),
+);
+const WorkItemsPage = lazy(() =>
+  import('./pages/WorkItemsPage').then((m) => ({ default: m.WorkItemsPage })),
+);
+const ConversationsPage = lazy(() =>
+  import('./pages/ConversationsPage').then((m) => ({ default: m.ConversationsPage })),
+);
+const AnnouncementsPage = lazy(() =>
+  import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })),
+);
+const AgentsPage = lazy(() =>
+  import('./pages/AgentsPage').then((m) => ({ default: m.AgentsPage })),
+);
+const AccessPage = lazy(() =>
+  import('./pages/AccessPage').then((m) => ({ default: m.AccessPage })),
+);
+const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })));
+const ArtifactsPage = lazy(() =>
+  import('./pages/ArtifactsPage').then((m) => ({ default: m.ArtifactsPage })),
+);
+const HealthPage = lazy(() =>
+  import('./pages/HealthPage').then((m) => ({ default: m.HealthPage })),
+);
+const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })));
+
+function PageFallback() {
+  return (
+    <Card className="card--pad">
+      <div className="stack">
+        <Skeleton height={24} width="30%" />
+        <Skeleton height={14} width="65%" />
+        <Skeleton height={120} />
+      </div>
+    </Card>
+  );
+}
+
+function Console() {
+  const [session, setSession] = useState<Session | null>(() => getSession());
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
-  const [orgs, setOrgs] = useState<Organization[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [orgId, setOrgId] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [bootError, setBootError] = useState<string | null>(null);
-  const [booting, setBooting] = useState(false);
-  const [pendingCount, setPendingCount] = useState<number | null>(null);
 
   useEffect(() => onSessionChange(setSession), []);
 
@@ -28,242 +68,201 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const orgsQuery = useAsyncData('orgs', () => api.listOrganizations(), {
+    enabled: Boolean(session),
+  });
+  const orgs = orgsQuery.data ?? [];
+  const [orgId, setOrgId] = useState('');
+
   useEffect(() => {
-    if (!session) {
-      setOrgs([]);
-      setProjects([]);
+    if (!orgs.length) {
       setOrgId('');
-      setProjectId('');
-      setBootError(null);
       return;
     }
-    let cancelled = false;
-    setBooting(true);
-    setBootError(null);
-    void (async () => {
-      try {
-        const list = await api.listOrganizations();
-        if (cancelled) return;
-        setOrgs(list);
-        const saved = localStorage.getItem('rf.console.org');
-        const organization = list.find((item) => item.id === saved) ?? list[0];
-        setOrgId(organization?.id ?? '');
-      } catch (err) {
-        if (!cancelled) setBootError(errorMessage(err));
-      } finally {
-        if (!cancelled) setBooting(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [session]);
+    const saved = localStorage.getItem('rf.console.org');
+    setOrgId((current) =>
+      orgs.some((item) => item.id === current)
+        ? current
+        : (orgs.find((item) => item.id === saved) ?? orgs[0]).id,
+    );
+  }, [orgs]);
+
+  const projectsQuery = useAsyncData(`projects:${orgId}`, () => api.listProjects(orgId), {
+    enabled: Boolean(orgId),
+  });
+  const projects = projectsQuery.data ?? [];
+  const [projectId, setProjectId] = useState('');
 
   useEffect(() => {
-    setPendingCount(null);
-    if (!orgId) {
-      setProjects([]);
+    if (!projects.length) {
       setProjectId('');
       return;
     }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const list = await api.listProjects(orgId);
-        if (cancelled) return;
-        setProjects(list);
-        const saved = localStorage.getItem('rf.console.project');
-        const project = list.find((item) => item.id === saved) ?? list[0];
-        setProjectId(project?.id ?? '');
-      } catch (err) {
-        if (!cancelled) setBootError(errorMessage(err));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId]);
+    const saved = localStorage.getItem('rf.console.project');
+    setProjectId((current) =>
+      projects.some((item) => item.id === current)
+        ? current
+        : (projects.find((item) => item.id === saved) ?? projects[0]).id,
+    );
+  }, [projects]);
 
-  const handlePendingCount = useCallback((count: number | null) => {
-    setPendingCount(count);
+  const pendingQuery = useAsyncData(
+    `pending:${projectId}`,
+    () => api.listDecisions(projectId, { status: 'PENDING' }),
+    { enabled: Boolean(projectId), pollMs: 12_000, staleMs: 8_000 },
+  );
+
+  const handleOrgChange = useCallback((id: string) => {
+    localStorage.setItem('rf.console.org', id);
+    setOrgId(id);
   }, []);
 
-  const handleProjectCreated = useCallback((created: Project) => {
-    setProjects((current) => [...current, created]);
-    localStorage.setItem('rf.console.project', created.id);
-    setProjectId(created.id);
-    window.location.hash = '#/setup';
+  const handleProjectChange = useCallback((id: string) => {
+    localStorage.setItem('rf.console.project', id);
+    setProjectId(id);
   }, []);
 
-  if (!session) {
-    return <LoginPage />;
-  }
+  const handleLogout = useCallback(() => {
+    void api.logout();
+  }, []);
+
+  if (!session) return <LoginPage />;
 
   const organization = orgs.find((item) => item.id === orgId) ?? null;
   const project = projects.find((item) => item.id === projectId) ?? null;
   const effectiveRoute: Route = route.name === 'login' ? { name: 'workspace' } : route;
-  const activeNav =
-    effectiveRoute.name === 'approvals'
-      ? 'approvals'
-      : effectiveRoute.name === 'setup'
-        ? 'setup'
-        : 'workspace';
+  const common: {
+    organization: NonNullable<typeof organization>;
+    project: NonNullable<typeof project>;
+  } = {
+    organization: organization!,
+    project: project!,
+  };
 
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <a className="brand" href="#/">
-          <span className="brand-mark" aria-hidden="true">
-            RF
-          </span>
-          <div>
-            <h1>RelayForge</h1>
-            <p>Governed Human + Agent Collaboration</p>
-          </div>
+  let body;
+  if (orgsQuery.error) {
+    body = (
+      <Card className="empty-workspace">
+        <h2>无法加载组织</h2>
+        <p className="u-muted">{orgsQuery.error}</p>
+        <Button variant="primary" onClick={() => void orgsQuery.refresh()}>
+          重试
+        </Button>
+      </Card>
+    );
+  } else if (!organization && !orgsQuery.loading) {
+    body = (
+      <Card className="empty-workspace">
+        <h2>还没有可用组织</h2>
+        <p className="u-muted">
+          运行 <code>pnpm demo:seed</code> 创建演示组织与项目，或通过 API 创建组织。
+        </p>
+      </Card>
+    );
+  } else if (organization && effectiveRoute.name === 'setup') {
+    body = (
+      <SetupPage
+        key={organization.id}
+        organization={organization}
+        project={project}
+        projects={projects}
+        currentPrincipalId={session.principal.id}
+        onProjectCreated={(created) => {
+          setProjectId(created.id);
+          localStorage.setItem('rf.console.project', created.id);
+          window.location.hash = '#/';
+        }}
+      />
+    );
+  } else if (organization && !project && !projectsQuery.loading) {
+    body = (
+      <Card className="empty-workspace">
+        <h2>组织下还没有项目</h2>
+        <p className="u-muted">当前组织「{organization.name}」没有项目。</p>
+        <a className="btn btn--primary" href="#/setup">
+          去创建项目
         </a>
-        <nav className="nav" aria-label="主导航">
-          <a
-            href="#/"
-            className={`nav-link ${activeNav === 'workspace' ? 'nav-link--active' : ''}`}
-          >
-            项目工作台
-          </a>
-          <a
-            href="#/approvals"
-            className={`nav-link ${activeNav === 'approvals' ? 'nav-link--active' : ''}`}
-          >
-            人工审批
-            {pendingCount !== null && pendingCount > 0 && (
-              <span className="nav-badge">{pendingCount}</span>
-            )}
-          </a>
-          <a
-            href="#/setup"
-            className={`nav-link ${activeNav === 'setup' ? 'nav-link--active' : ''}`}
-          >
-            组织与成员
-          </a>
-        </nav>
-        <div className="topbar-right">
-          {orgs.length > 1 && (
-            <select
-              className="select select--compact"
-              aria-label="切换组织"
-              value={orgId}
-              onChange={(event) => {
-                localStorage.setItem('rf.console.org', event.target.value);
-                setOrgId(event.target.value);
-              }}
-            >
-              {orgs.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {projects.length > 1 && (
-            <select
-              className="select select--compact"
-              aria-label="切换项目"
-              value={projectId}
-              onChange={(event) => {
-                localStorage.setItem('rf.console.project', event.target.value);
-                setProjectId(event.target.value);
-              }}
-            >
-              {projects.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <span
-            className="user-chip"
-            title={session.principal.email ?? session.principal.displayName}
-          >
-            {session.principal.displayName}
-            <span className={`kind-tag kind-tag--${session.principal.kind.toLowerCase()}`}>
-              {session.principal.kind === 'HUMAN' ? '人类' : 'Agent'}
-            </span>
-          </span>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => void api.logout()}
-          >
-            退出
-          </button>
-        </div>
-      </header>
-
-      <main className="content">
-        {bootError && (
-          <Notice tone="error" message={bootError} onDismiss={() => setBootError(null)} />
-        )}
-        {booting && !organization && <p className="empty">正在加载工作区…</p>}
-        {!booting && !organization && !bootError && (
-          <section className="card empty-state">
-            <h2>还没有可用组织</h2>
-            <p className="muted">
-              运行 <code>pnpm demo:seed</code> 创建演示组织与项目，或通过 API 创建组织。
-            </p>
-          </section>
-        )}
-        {organization && effectiveRoute.name === 'setup' && (
-          <SetupPage
-            key={organization.id}
-            organization={organization}
-            project={project}
-            projects={projects}
-            currentPrincipalId={session.principal.id}
-            onProjectCreated={handleProjectCreated}
-            onBack={() => {
-              window.location.hash = '#/';
-            }}
-          />
-        )}
-        {organization && !project && !booting && effectiveRoute.name !== 'setup' && (
-          <section className="card empty-state">
-            <h2>组织下还没有项目</h2>
-            <p className="muted">当前组织「{organization.name}」没有项目。</p>
-            <a className="btn btn--primary" href="#/setup">
-              去创建项目
-            </a>
-          </section>
-        )}
-        {organization && project && effectiveRoute.name === 'workspace' && (
-          <WorkspacePage
-            key={project.id}
-            organization={organization}
-            project={project}
-            onPendingCount={handlePendingCount}
-          />
-        )}
-        {organization && project && effectiveRoute.name === 'defect' && (
+      </Card>
+    );
+  } else if (organization && project) {
+    switch (effectiveRoute.name) {
+      case 'defects':
+        body = <DefectsPage key={project.id} {...common} />;
+        break;
+      case 'defect':
+        body = (
           <DefectDetailPage
             key={`${project.id}:${effectiveRoute.id}`}
-            organization={organization}
-            project={project}
+            {...common}
             defectId={effectiveRoute.id}
           />
-        )}
-        {organization && project && effectiveRoute.name === 'approvals' && (
+        );
+        break;
+      case 'approvals':
+        body = (
           <ApprovalsPage
             key={project.id}
-            organization={organization}
-            project={project}
+            {...common}
             currentPrincipalId={session.principal.id}
             selectedId={effectiveRoute.id}
-            onPendingCount={handlePendingCount}
           />
-        )}
-      </main>
+        );
+        break;
+      case 'work-items':
+        body = <WorkItemsPage key={project.id} {...common} selectedId={effectiveRoute.id} />;
+        break;
+      case 'conversations':
+        body = <ConversationsPage key={project.id} {...common} selectedId={effectiveRoute.id} />;
+        break;
+      case 'announcements':
+        body = <AnnouncementsPage key={project.id} {...common} />;
+        break;
+      case 'agents':
+        body = <AgentsPage key={project.id} {...common} />;
+        break;
+      case 'access':
+        body = <AccessPage key={project.id} {...common} />;
+        break;
+      case 'audit':
+        body = <AuditPage {...common} />;
+        break;
+      case 'artifacts':
+        body = <ArtifactsPage key={project.id} {...common} />;
+        break;
+      case 'health':
+        body = <HealthPage />;
+        break;
+      default:
+        body = <OverviewPage key={project.id} {...common} />;
+    }
+  } else {
+    body = <PageFallback />;
+  }
 
-      <footer className="footer">
-        RelayForge · ACK Agent Collaboration Kernel · 控制台（D-03）· 所有权限在服务端校验
-      </footer>
-    </div>
+  return (
+    <AppShell
+      session={session}
+      route={effectiveRoute}
+      orgs={orgs}
+      projects={projects}
+      orgId={orgId}
+      projectId={projectId}
+      pendingCount={pendingQuery.data?.length ?? null}
+      onOrgChange={handleOrgChange}
+      onProjectChange={handleProjectChange}
+      onLogout={handleLogout}
+    >
+      <ErrorBoundary>
+        <Suspense fallback={<PageFallback />}>{body}</Suspense>
+      </ErrorBoundary>
+    </AppShell>
+  );
+}
+
+export function App() {
+  return (
+    <ToastProvider>
+      <Console />
+    </ToastProvider>
   );
 }
