@@ -62,7 +62,14 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => pageErrors.push(String(error)));
 
 const shot = async (name) => {
-  await page.evaluate(() => globalThis.scrollTo(0, 0));
+  await page.evaluate(() => {
+    globalThis.document
+      .querySelectorAll('.toast-stack .notice-close')
+      .forEach((close) => close.click());
+    globalThis.document.activeElement?.blur();
+    globalThis.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(120);
   await page.screenshot({ path: join(shotDir, name), fullPage: true });
   console.log(`[console-smoke] screenshot ${name}`);
 };
