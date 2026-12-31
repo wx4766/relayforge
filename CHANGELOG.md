@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Console — industry-grade frontend rebuild
+
+- **设计系统与双主题**：重建 `src/styles/`（`tokens.css` / `base.css` / `components.css` / `layout.css`），统一色彩层级、间距、排版、阴影与动效 tokens；支持亮/暗主题切换并持久化；引入 `AppShell`（可折叠侧栏、面包屑、顶栏、移动端抽屉）、`PageHeader`、`ErrorBoundary`、`CommandPalette`（`⌘/Ctrl+K` 跳转页面/缺陷/审批）
+- **组件库与数据层**：新增 `components/ui/{Primitives,Forms,Overlays}.tsx`（Button/Badge/Card/KpiCard/Meter/Modal/Drawer/Toast/Skeleton/EmptyState/StatusDot 等）；`lib/query.ts` 提供 stale-while-revalidate 缓存、可见性感知轮询、AbortController 清理与统一变更执行器；`lib/api.ts` 增加可取消请求、401 会话刷新与治理 API；`lib/directory.ts` 将主体 ID 解析为可读名称（Demo Admin / Demo Triage Agent）
+- **核心业务页彻底重构**：`OverviewPage`、`DefectsPage`、`DefectDetailPage`（状态机进度、定性、Evidence 时间线、上传/挂载、协作消息与证据请求、审计流）、`ApprovalsPage`（审批中心与合并授权同步，创建后自动选中新请求）、`ArtifactsPage`、`PatchPanel`，完整保留并增强既有业务闭环
+- **补齐设计文档 §16 治理页面**：`WorkItemsPage`、`ConversationsPage`、`AnnouncementsPage`、`AgentsPage`、`AccessPage`（成员/角色/Team/ACL）、`AuditPage`（筛选/检索/详情抽屉/导出）、`HealthPage`（分层探针）、`SetupPage`（组织与项目）；全部对接真实 API
+- **视觉自验与修复**：`scripts/console-smoke.mjs` 在真实 Chromium 中走通全链路并输出 **19 张截图、0 控制台错误**；基于截图修复移动端表格列溢出与长标题截断、审计动作英文残留、健康页 uptime 显示、通知与页面提示重复断言、审批创建后详情未自动切换等问题
+- **测试**：新增 `lib/directory.test.ts`（3 条）并扩充 `format.test.ts`（审计动作中文映射），前端单测 5 文件 / 15 条；全量 **67 文件 / 350 条 / 0 skipped**，覆盖率 lines 92.92% / statements 91.51% / functions 97.60% / branches 82.13%；`format:check`、`lint`、`typecheck`、`build`、`test:arch`（211 文件 / 7 规则）、`check:secrets`（424 文件）、`check:authz`（137 路由）、`check:api-docs`（137 操作）全部通过
+
 ### Phase 4 — production readiness (RF-015 / RF-016 / RF-017 + deployment package)
 
 - **健康探针与运维接口**：新增 `/health/live`、`/health/ready`（数据库 + 迁移状态，失败 503 摘流量）、`/health/dependencies`（database/objectStorage/github 分开报告，含 bucket versioning；非关键失败降级 200）、`/health/worker`（outbox/delivery 积压、DLQ、inbox 年龄、租约健康、阈值可配），保留 `/health`；OpenAPI 与授权清单同步至 **137 操作 / 102 path / 113 Schema**，**137 路由 = 9 公开 + 128 受保护（117 跨租户）**

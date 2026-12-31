@@ -305,3 +305,184 @@ export interface TokenResponse {
   refreshTokenExpiresIn: number;
   principal: Principal;
 }
+
+/* ---------- Work Items, Executions & Sessions ---------- */
+
+export type WorkItemStatus =
+  'PENDING' | 'IN_PROGRESS' | 'WAITING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export type WorkItemPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+export interface WorkItem {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string | null;
+  status: WorkItemStatus;
+  priority: WorkItemPriority;
+  assigneePrincipalId: string | null;
+  createdByPrincipalId: string;
+  domainRef: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Execution {
+  id: string;
+  projectId: string;
+  workItemId: string;
+  assigneePrincipalId: string;
+  status: string;
+  fencingToken: number;
+  leaseOwner: string | null;
+  leaseExpiresAt: string | null;
+  attempt: number;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CollabSession {
+  id: string;
+  projectId: string;
+  workItemId: string | null;
+  title: string;
+  status: string;
+  createdByPrincipalId: string;
+  context: Record<string, unknown> | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface SessionParticipant {
+  id: string;
+  sessionId: string;
+  principalId: string;
+  role: string;
+  joinedAt: string;
+  leftAt: string | null;
+  principal?: Principal;
+}
+
+/* ---------- Channels & Announcements ---------- */
+
+export interface Channel {
+  id: string;
+  projectId: string;
+  type: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface AnnouncementAudience {
+  messageId: string;
+  scope: string;
+  audienceSnapshot: unknown;
+  recipientCount?: number;
+  createdAt?: string;
+}
+
+/* ---------- Access Control ---------- */
+
+export interface AclEntry {
+  id: string;
+  projectId: string;
+  resourceType: string;
+  resourceId: string;
+  principalId: string;
+  permission: string;
+  effect: string;
+  createdAt: string;
+  principal?: Principal;
+}
+
+export interface Team {
+  id: string;
+  projectId: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface TeamMember {
+  id: string;
+  teamId: string;
+  principalId: string;
+  role: string;
+  createdAt: string;
+  principal?: Principal;
+}
+
+/* ---------- Workflows ---------- */
+
+export interface WorkflowDefinition {
+  key: string;
+  version: string;
+  name?: string;
+  description?: string;
+  steps?: unknown[];
+}
+
+export interface WorkflowInstance {
+  id: string;
+  projectId: string;
+  definitionKey: string;
+  definitionVersion: string;
+  workItemId: string | null;
+  title: string | null;
+  status: string;
+  context: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ---------- Health ---------- */
+
+export interface HealthReport {
+  status: 'ok' | 'degraded' | 'error' | 'unavailable';
+  service?: string;
+  version?: string;
+  timestamp?: string;
+  requestId?: string;
+  uptimeSeconds?: number;
+  detail?: string;
+  checks?: Record<string, { status: string; latencyMs: number; detail?: string }>;
+  thresholds?: { maxOutboxBacklog: number; maxInboxAgeSeconds: number };
+  worker?: WorkerQueues;
+  [key: string]: unknown;
+}
+
+export interface WorkerQueues {
+  outbox: Record<string, unknown>;
+  delivery: Record<string, unknown>;
+  inbox: Record<string, unknown>;
+  leases: { active: number; overdue: number };
+  lastSuccessAt: string | null;
+}
+
+export interface DependencyHealth extends HealthReport {
+  dependencies?: Record<
+    string,
+    { ok: boolean; status?: string; latencyMs?: number; detail?: string; versioning?: string }
+  >;
+}
+
+export interface WorkerHealthReport {
+  status: 'ok' | 'degraded' | 'unavailable';
+  service?: string;
+  version?: string;
+  timestamp?: string;
+  requestId?: string;
+  detail?: string;
+  worker?: WorkerQueues;
+  thresholds?: { maxOutboxBacklog: number; maxInboxAgeSeconds: number };
+}
+
+export type WorkerHealth = WorkerHealthReport;

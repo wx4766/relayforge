@@ -31,7 +31,7 @@ const projectSlug = process.env.DEMO_PROJECT_SLUG ?? 'demo-checkout';
 const projectName = process.env.DEMO_PROJECT_NAME ?? 'Demo · Checkout';
 const conversationTitle = 'Defect triage room';
 const sampleTitle = 'Checkout fails after upgrade';
-const sampleDecisionTitle = '合并授权：修复 checkout 空指针';
+const sampleDecisionTitle = '人工审批：修复 checkout 空指针';
 const credentialsPath = resolve(root, '.demo/credentials.json');
 
 function log(step, message) {
@@ -309,11 +309,11 @@ async function main() {
       token: agent.token,
       idempotencyKey: `demo-decision-${project.id}-${Date.now()}`,
       body: {
-        decisionType: 'relayforge.engineering.merge-authorization',
+        decisionType: 'relayforge.engineering.review.approval',
         title: sampleDecisionTitle,
         resourceType: 'defect_case',
         resourceId: sampleCase.id,
-        action: 'relayforge.engineering.merge.execute',
+        action: 'relayforge.engineering.review.approve',
         reason: '回归已在发布环境复现，补丁准备就绪，请人类审批是否允许合并。',
         payload: { defectCaseId: sampleCase.id, target: 'main' },
         expiresInSeconds: 86400,

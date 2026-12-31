@@ -35,6 +35,13 @@ export const DEFECT_SEVERITY_LABELS: Record<DefectSeverity, string> = {
   CRITICAL: '严重',
 };
 
+export const DEFECT_VERDICTS: DefectVerdict[] = [
+  'CONFIRMED',
+  'NOT_A_DEFECT',
+  'DUPLICATE',
+  'NEED_MORE_EVIDENCE',
+];
+
 export const DEFECT_VERDICT_LABELS: Record<DefectVerdict, string> = {
   CONFIRMED: '确认缺陷',
   NOT_A_DEFECT: '不是缺陷',

@@ -22,6 +22,7 @@
 | M5 Evidence（Artifact 元数据/ACL/Provenance、对象存储、短期访问 URL） | ✅ 已完成并合入 `main` |
 | M6 Engineering Pack — DefectCase（状态机、证据协作、定性、根因分析、领域消息 Schema） | ✅ 已完成并合入 `main` |
 | Phase 2 最小控制台与演示（D-03：工作台 / DefectCase 详情与证据时间线 / 人工审批中心、`pnpm demo:up`、浏览器黄金路径） | ✅ 已完成（`docs/development/console-demo-plan.md`） |
+| 前端行业级重构（设计系统与双主题、组件库、命令面板、错误边界、响应式、§16 全部治理页面、可读主体名） | ✅ 已完成（15 页面 / 19 张 Playwright 截图零控制台错误；`pnpm demo:smoke`） |
 | P2.5 可用性补丁（组织/成员入口、轮询刷新、结构化审计、描述清空、trace 透传） | ✅ 已完成 |
 | M7 Patch / Verification / Merge Authorization（补丁提案、独立验证与报告校验、快照绑定审批、GitHub required status + Webhook） | ✅ 核心闭环 + 真实 GitHub 沙箱 dogfood 通过（`docs/development/p25-m7-implementation-record.md`、`docs/development/dogfood-notes.md` Round 2/3） |
 | 安全加固 Round 1（架构师审视 P0/P1：证据不可变、PR 快照绑定、未授权合并分离、报告语义、租约令牌围栏、双权限审批、关键命令幂等、Inbox SQL 游标、分布式限流、工程 CLI） | ✅ P0 全部 + P1 核心（52 文件 / 289 条测试；10 迁移/42 表；`docs/development/security-hardening-implementation-record.md`） |
@@ -30,7 +31,7 @@
 | Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成；**RF-017 已由非实现方独立复核并签署（2026-12-31，审查提交 `631c045`，15/15 通过，附 5 条非阻断建议）**；详见 `docs/development/rf-017-review-pack.md`、`phase4-production-readiness.md` 与 `production-deployment.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；Phase 5 Incident Pack / Agent Eval 待推进）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
-**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#6 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描。
+**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#7 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描；PR #8（RF-017 文档签署）因 GitHub Actions 排队未分配 runner，已在审查提交 `631c045` 上本地重跑全量门禁通过。
 
 ## 架构概览
 
@@ -105,7 +106,8 @@ pnpm demo:up
 | ![工作台](docs/assets/console/workspace.png) | ![详情](docs/assets/console/defect-detail.png) | ![审批](docs/assets/console/approvals.png) |
 
 - 脚本：`pnpm demo:up`（全栈 + seed）、`pnpm demo:seed`（仅种子，可重复执行）、`pnpm demo:agent`（单独启动 Demo Agent）、`pnpm demo:down`。
-- 浏览器冒烟：`pnpm demo:smoke`（等价 `node scripts/console-smoke.mjs`；需先 `demo:up`，需要 Playwright/Chromium；走完黄金路径并断言 0 控制台错误，截图输出到 `.demo/screenshots/`）。
+- 浏览器冒烟：`pnpm demo:smoke`（等价 `node scripts/console-smoke.mjs`；需先 `demo:up`，需要 Playwright/Chromium；走完黄金路径并断言 0 控制台错误，输出 19 张截图到 `.demo/screenshots/`，覆盖登录、总览、缺陷协作、审批、Agent/权限/审计/公告/健康治理页、亮色主题、命令面板与 390px 移动端）。
+- 前端架构：`src/styles/`（tokens / base / components / layout，亮暗双主题 + 响应式）、`src/components/ui/`（基础组件库）、`src/components/{AppShell,CommandPalette,ErrorBoundary,PageHeader,PatchPanel}.tsx`、`src/lib/{query,theme,toast,directory,router,api}.ts`；`useAsyncData` 提供可见性感知轮询与缓存，`usePrincipalDirectory` 将主体 ID 解析为可读名称。
 - 远程 / NAS 部署要点：`pnpm build` 后运行 `node applications/relayforge-engineering/backend/dist/main.js`，设置 `DATABASE_URL`、`AUTH_JWT_SECRET`、`FRONTEND_DIST_DIR=applications/relayforge-engineering/frontend/dist`、`S3_ENDPOINT=http://<NAS-IP>:9000`（**必须是浏览器可达地址**，否则预签名上传/下载失败）；s3mock 重启即丢对象数据，仅用于演示，长期使用请换持久化 S3 兼容存储。详见 `docs/development/console-demo-plan.md`。
 - 仅启动前端开发服务器：`pnpm dev:frontend`（Vite 5173，代理 `/api` 到 3000）。
 

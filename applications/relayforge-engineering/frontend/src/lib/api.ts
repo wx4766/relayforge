@@ -1,10 +1,14 @@
 import { sha256Hex } from './sha256';
 import type {
+  AclEntry,
   AgentRegistration,
+  AnnouncementAudience,
   Artifact,
   ArtifactDownloadTicket,
   ArtifactUploadTicket,
   AuditEvent,
+  Channel,
+  CollabSession,
   Conversation,
   Decision,
   DefectCaseDetail,
@@ -12,6 +16,9 @@ import type {
   DefectSeverity,
   DefectStatus,
   DefectVerdict,
+  DependencyHealth,
+  Execution,
+  HealthReport,
   Message,
   MessagePage,
   MergeAuthorization,
@@ -23,8 +30,15 @@ import type {
   Principal,
   Project,
   ProjectMember,
+  SessionParticipant,
+  Team,
+  TeamMember,
   TokenResponse,
   VerificationRun,
+  WorkItem,
+  WorkerHealthReport,
+  WorkflowDefinition,
+  WorkflowInstance,
 } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1';
@@ -122,6 +136,13 @@ interface RawOptions {
   body?: unknown;
   token?: string | null;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+let lastTraceId: string | null = null;
+
+export function getLastTraceId(): string | null {
+  return lastTraceId;
 }
 
 async function rawRequest<T>(path: string, options: RawOptions): Promise<T> {
@@ -133,11 +154,15 @@ async function rawRequest<T>(path: string, options: RawOptions): Promise<T> {
     response = await fetch(`${API_BASE}${path}`, {
       method: options.method ?? 'GET',
       headers,
+      signal: options.signal,
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'NETWORK_ERROR', '无法连接后端服务，请确认后端已启动');
   }
+  const traceId = response.headers.get('x-trace-id');
+  if (traceId) lastTraceId = traceId;
   if (!response.ok) throw await parseError(response);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -179,6 +204,7 @@ interface RequestOptions {
   headers?: Record<string, string>;
   auth?: boolean;
   retry?: boolean;
+  signal?: AbortSignal;
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -190,6 +216,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       body: options.body,
       token,
       headers: options.headers,
+      signal: options.signal,
     });
   } catch (error) {
     if (
@@ -487,6 +514,15 @@ export const api = {
 
   listConversations: (projectId: string) =>
     request<Conversation[]>(`/projects/${projectId}/conversations`),
+  createConversation: (
+    projectId: string,
+    body: { type: string; title?: string; memberPrincipalIds: string[] },
+  ) =>
+    request<Conversation>(`/projects/${projectId}/conversations`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
   listMessages: (projectId: string, conversationId: string, limit = 50) =>
     request<MessagePage>(
       `/projects/${projectId}/conversations/${conversationId}/messages?limit=${limit}`,
@@ -509,6 +545,206 @@ export const api = {
     request<{ items: AuditEvent[]; limit: number; offset: number }>(
       `/organizations/${organizationId}/audit-events${queryString(filters)}`,
     ),
+
+  /* ---------- Health & runtime ---------- */
+  getHealth: () => request<HealthReport>('/health', { auth: false }),
+  getLiveness: () =>
+    request<HealthReport & { uptimeSeconds?: number }>('/health/live', { auth: false }),
+  getReadiness: () => request<HealthReport>('/health/ready', { auth: false }),
+  getDependencyHealth: () => request<DependencyHealth>('/health/dependencies', { auth: false }),
+  getWorkerHealth: () => request<WorkerHealthReport>('/health/worker', { auth: false }),
+
+  /* ---------- Work items, executions, sessions, workflows ---------- */
+  listWorkItems: (projectId: string, filters: { status?: string; priority?: string } = {}) =>
+    request<WorkItem[]>(`/projects/${projectId}/work-items${queryString(filters)}`),
+  getWorkItem: (projectId: string, workItemId: string) =>
+    request<WorkItem>(`/projects/${projectId}/work-items/${workItemId}`),
+  createWorkItem: (
+    projectId: string,
+    body: {
+      title: string;
+      description?: string | null;
+      priority?: string;
+      assigneePrincipalId?: string;
+      domainRef?: Record<string, unknown>;
+    },
+  ) =>
+    request<WorkItem>(`/projects/${projectId}/work-items`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  updateWorkItem: (projectId: string, workItemId: string, body: Record<string, unknown>) =>
+    request<WorkItem>(`/projects/${projectId}/work-items/${workItemId}`, {
+      method: 'PATCH',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  getWorkItemHistory: (projectId: string, workItemId: string) =>
+    request<AuditEvent[]>(`/projects/${projectId}/work-items/${workItemId}/history`),
+  listWorkItemExecutions: (projectId: string, workItemId: string) =>
+    request<Execution[]>(`/projects/${projectId}/work-items/${workItemId}/executions`),
+  getExecution: (projectId: string, executionId: string) =>
+    request<Execution>(`/projects/${projectId}/executions/${executionId}`),
+  cancelExecution: (projectId: string, executionId: string) =>
+    request<Execution>(`/projects/${projectId}/executions/${executionId}/cancel`, {
+      method: 'POST',
+      body: {},
+      headers: idempotencyHeaders(),
+    }),
+  listWorkItemSessions: (projectId: string, workItemId: string) =>
+    request<CollabSession[]>(`/projects/${projectId}/work-items/${workItemId}/sessions`),
+  getSession: (projectId: string, sessionId: string) =>
+    request<CollabSession>(`/projects/${projectId}/sessions/${sessionId}`),
+  createSession: (
+    projectId: string,
+    workItemId: string,
+    body: { title: string; participantPrincipalIds: string[]; context?: Record<string, unknown> },
+  ) =>
+    request<CollabSession>(`/projects/${projectId}/work-items/${workItemId}/sessions`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  closeSession: (projectId: string, sessionId: string) =>
+    request<CollabSession>(`/projects/${projectId}/sessions/${sessionId}/close`, {
+      method: 'POST',
+      body: {},
+      headers: idempotencyHeaders(),
+    }),
+  listSessionParticipants: (projectId: string, sessionId: string) =>
+    request<SessionParticipant[]>(`/projects/${projectId}/sessions/${sessionId}/participants`),
+  addSessionParticipant: (projectId: string, sessionId: string, principalId: string) =>
+    request<SessionParticipant>(`/projects/${projectId}/sessions/${sessionId}/participants`, {
+      method: 'POST',
+      body: { principalId },
+      headers: idempotencyHeaders(),
+    }),
+  removeSessionParticipant: (projectId: string, sessionId: string, principalId: string) =>
+    request<void>(`/projects/${projectId}/sessions/${sessionId}/participants/${principalId}`, {
+      method: 'DELETE',
+      headers: idempotencyHeaders(),
+    }),
+  listWorkflowDefinitions: (projectId: string) =>
+    request<WorkflowDefinition[]>(`/projects/${projectId}/workflow-definitions`),
+  listWorkflowInstances: (projectId: string) =>
+    request<WorkflowInstance[]>(`/projects/${projectId}/workflow-instances`),
+
+  /* ---------- Channels & announcements ---------- */
+  listChannels: (projectId: string) => request<Channel[]>(`/projects/${projectId}/channels`),
+  createChannel: (
+    projectId: string,
+    body: { type: string; slug: string; name: string; description?: string },
+  ) => request<Channel>(`/projects/${projectId}/channels`, { method: 'POST', body }),
+  getChannel: (projectId: string, channelId: string) =>
+    request<Channel>(`/projects/${projectId}/channels/${channelId}`),
+  listChannelMessages: (projectId: string, channelId: string, limit = 50) =>
+    request<MessagePage>(`/projects/${projectId}/channels/${channelId}/messages?limit=${limit}`),
+  sendChannelMessage: (projectId: string, channelId: string, body: SendMessageInput) =>
+    request<Message>(`/projects/${projectId}/channels/${channelId}/messages`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  listChannelMembers: (projectId: string, channelId: string) =>
+    request<{ id: string; principalId: string; principal?: Principal }[]>(
+      `/projects/${projectId}/channels/${channelId}/members`,
+    ),
+  publishAnnouncement: (
+    projectId: string,
+    channelId: string,
+    body: {
+      payload: Record<string, unknown>;
+      audience: { scope: string; teamId?: string };
+      schema?: string;
+      artifactRefs?: string[];
+    },
+  ) =>
+    request<Message>(`/projects/${projectId}/channels/${channelId}/announcements`, {
+      method: 'POST',
+      body,
+      headers: idempotencyHeaders(),
+    }),
+  getAnnouncementAudience: (projectId: string, channelId: string, messageId: string) =>
+    request<AnnouncementAudience>(
+      `/projects/${projectId}/channels/${channelId}/announcements/${messageId}/audience`,
+    ),
+  correctAnnouncement: (
+    projectId: string,
+    channelId: string,
+    messageId: string,
+    body: { payload: Record<string, unknown> },
+  ) =>
+    request<Message>(
+      `/projects/${projectId}/channels/${channelId}/announcements/${messageId}/corrections`,
+      { method: 'POST', body, headers: idempotencyHeaders() },
+    ),
+  listMessageReplies: (projectId: string, messageId: string) =>
+    request<Message[]>(`/projects/${projectId}/messages/${messageId}/replies`),
+  listMessageDeliveries: (projectId: string, messageId: string) =>
+    request<unknown[]>(`/projects/${projectId}/messages/${messageId}/deliveries`),
+
+  /* ---------- Agents, ACL, Teams, Principals ---------- */
+  getProjectAgent: (projectId: string, agentId: string) =>
+    request<AgentRegistration>(`/projects/${projectId}/agents/${agentId}`),
+  suspendAgent: (agentId: string) =>
+    request<AgentRegistration>(`/agents/${agentId}/suspend`, { method: 'POST', body: {} }),
+  resumeAgent: (agentId: string) =>
+    request<AgentRegistration>(`/agents/${agentId}/resume`, { method: 'POST', body: {} }),
+  revokeAgent: (agentId: string) =>
+    request<AgentRegistration>(`/agents/${agentId}/revoke`, { method: 'POST', body: {} }),
+  listOrganizationPrincipals: (organizationId: string) =>
+    request<Principal[]>(`/organizations/${organizationId}/principals`),
+  disablePrincipal: (principalId: string) =>
+    request<Principal>(`/principals/${principalId}/disable`, { method: 'POST', body: {} }),
+  rotatePrincipalCredential: (principalId: string) =>
+    request<{ credential?: string; token?: string }>(
+      `/principals/${principalId}/credential-rotations`,
+      { method: 'POST', body: {} },
+    ),
+  createOrganization: (body: { name: string; slug: string; description?: string }) =>
+    request<Organization>('/organizations', { method: 'POST', body }),
+  addOrganizationMember: (organizationId: string, body: { principalId: string; roleKey: string }) =>
+    request<OrganizationMember>(`/organizations/${organizationId}/members`, {
+      method: 'POST',
+      body,
+    }),
+  removeOrganizationMember: (organizationId: string, principalId: string) =>
+    request<void>(`/organizations/${organizationId}/members/${principalId}`, {
+      method: 'DELETE',
+    }),
+  removeProjectMember: (projectId: string, principalId: string) =>
+    request<void>(`/projects/${projectId}/members/${principalId}`, { method: 'DELETE' }),
+  listAclEntries: (
+    projectId: string,
+    filters: { resourceType?: string; resourceId?: string } = {},
+  ) => request<AclEntry[]>(`/projects/${projectId}/acl${queryString(filters)}`),
+  upsertAclEntry: (
+    projectId: string,
+    body: {
+      resourceType: string;
+      resourceId: string;
+      principalId: string;
+      permission: string;
+      effect: string;
+    },
+  ) => request<AclEntry>(`/projects/${projectId}/acl`, { method: 'PUT', body }),
+  deleteAclEntry: (projectId: string, aclId: string) =>
+    request<void>(`/projects/${projectId}/acl/${aclId}`, { method: 'DELETE' }),
+  listTeams: (projectId: string) => request<Team[]>(`/projects/${projectId}/teams`),
+  createTeam: (projectId: string, body: { slug: string; name: string; description?: string }) =>
+    request<Team>(`/projects/${projectId}/teams`, { method: 'POST', body }),
+  listTeamMembers: (projectId: string, teamId: string) =>
+    request<TeamMember[]>(`/projects/${projectId}/teams/${teamId}/members`),
+  addTeamMember: (projectId: string, teamId: string, principalId: string) =>
+    request<TeamMember>(`/projects/${projectId}/teams/${teamId}/members`, {
+      method: 'POST',
+      body: { principalId },
+    }),
+  removeTeamMember: (projectId: string, teamId: string, principalId: string) =>
+    request<void>(`/projects/${projectId}/teams/${teamId}/members/${principalId}`, {
+      method: 'DELETE',
+    }),
 };
 
 /**

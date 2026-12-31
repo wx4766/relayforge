@@ -37,6 +37,13 @@ export function formatTime(iso: string | null | undefined): string {
 }
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'organization.created': '创建组织',
+  'project.created': '创建项目',
+  'principal.created': '创建主体',
+  'project.membership.granted': '授予项目成员权限',
+  'project.member.granted': '授予项目成员权限',
+  'delivery.processed': '投递消息',
+  'delivery.acknowledged': '确认消息投递',
   'work_item.created': '创建关联工作项',
   'work_item.updated': '更新工作项',
   'work_item.status_changed': '工作项状态变更',
@@ -60,6 +67,9 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'decision.cancelled': '审批取消',
   'conversation.created': '创建协作会话',
   'auth.login.succeeded': '登录成功',
+  'auth.login.failed': '登录失败',
+  'auth.agent.exchanged': 'Agent 凭证交换',
+  'auth.agent.exchange_denied': 'Agent 凭证交换被拒绝',
 };
 
 export function humanizeAction(action: string): string {

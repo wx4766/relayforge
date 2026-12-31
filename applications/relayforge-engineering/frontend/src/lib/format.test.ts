@@ -34,6 +34,9 @@ describe('console format helpers', () => {
 
   it('humanizes known audit actions and keeps unknown actions intact', () => {
     expect(humanizeAction('relayforge.engineering.defect.classified')).toBe('记录定性结论');
+    expect(humanizeAction('delivery.processed')).toBe('投递消息');
+    expect(humanizeAction('delivery.acknowledged')).toBe('确认消息投递');
+    expect(humanizeAction('project.membership.granted')).toBe('授予项目成员权限');
     expect(humanizeAction('custom.action')).toBe('custom.action');
   });
 
