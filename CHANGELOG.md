@@ -18,6 +18,7 @@
 - **可信 Runner（P0-2）**：新增 `scripts/trusted-runner.mjs`（`keygen` / `sign` / `run`：运行测试 → Schema 1.1 报告 → 上传不可变工件 → Ed25519 签名 → 提交验证）；`docker-compose.prod.yml` 默认 `VERIFICATION_REQUIRE_ATTESTATION=true` 并透传 `VERIFICATION_TRUSTED_RUNNERS`；新增 `tests/unit/trusted-runner.test.ts` 与 `docs/development/trusted-runner.md`
 - **GitHub 集成定位（P0-4）**：新增 ADR-0021，明确 v0.1 为单租户自托管 fine-grained PAT + 仓库白名单 + 轮换流程，GitHub App 留待 v0.2；补充生产部署文档 token 轮换与安全基线
 - **发布物（P0-5）**：新增 `.github/workflows/release.yml`（tag `v*` → 推送 `ghcr.io/wx4766/relayforge` 镜像 → syft SPDX SBOM → cosign keyless 签名 → GitHub Release）；新增 `docs/releases/v0.1.0.md`
+- **发布结果**：tag `v0.1.0` → `2c6d236`；Release 工作流 run `52990331753` 通过（2m51s）；镜像 `ghcr.io/wx4766/relayforge:0.1.0` digest `sha256:ccd2774ed270813a91164f99b94c903e267c4765ca75c911791cfe9dc8d2b9da`；SBOM `relayforge-v0.1.0-sbom.spdx.json`（SPDX-2.3，547 包 / 4382 关系）；`cosign verify` 本地实测通过；GitHub Release：<https://github.com/wx4766/relayforge/releases/tag/v0.1.0>
 
 ### Console — industry-grade frontend rebuild
 

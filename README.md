@@ -30,7 +30,7 @@
 | RF-014 OpenTelemetry traces & metrics（Span/指标/API↔Worker↔Agent 关联、Collector 与告警规则） | ✅（57 文件 / 319 条测试；11 迁移/42 表不变；`docs/development/rf-014-opentelemetry.md`） |
 | Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成；**RF-017 已由非实现方独立复核并签署（2026-12-31，审查提交 `631c045`，15/15 通过，附 5 条非阻断建议）**；详见 `docs/development/rf-017-review-pack.md`、`phase4-production-readiness.md` 与 `production-deployment.md` |
 | 前后端联调与 BUG 修复（真实 Chromium + REST 15 步 / 78 条断言） | ✅ 修复 10 类真实 BUG（枚举错位、ACL 字段、公告 schema、审计 403 拖垮页面、职责分离提示、总览排序、Agent token 过期、合并审批角色/作者限制等）；`docs/development/testing-strategy.md` |
-| v0.1.0 发布准备（P0） | ✅ 端到端联调纳入 CI（`e2e` job）与镜像构建校验（`image` job）；RF-017 五条尾项全部关闭并配回归测试；可信 Runner `scripts/trusted-runner.mjs` + 生产默认强制 Attestation；ADR-0021；发布工作流（ghcr 镜像 + SBOM + cosign 签名 + Release）；见 `docs/releases/v0.1.0.md` |
+| v0.1.0 发布准备（P0） | ✅ 端到端联调纳入 CI（`e2e` job）与镜像构建校验（`image` job）；RF-017 五条尾项全部关闭并配回归测试；可信 Runner `scripts/trusted-runner.mjs` + 生产默认强制 Attestation；ADR-0021；发布工作流（ghcr 镜像 + SBOM + cosign 签名 + Release）；**`v0.1.0` 已发布**：<https://github.com/wx4766/relayforge/releases/tag/v0.1.0>（镜像 digest `sha256:ccd2774e…`，cosign 验签通过）；见 `docs/releases/v0.1.0.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；下一步：规模基准、Agent Eval、Phase 5 Incident Pack）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
