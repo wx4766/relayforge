@@ -165,5 +165,17 @@ S3_ENDPOINT=<...> S3_BUCKET=<...> S3_ACCESS_KEY=<...> S3_SECRET_KEY=<...> \
 | 真实 Collector/后端联调 | 仅本地 OTLP 桩 + 配置入库 | 生产部署时需联调确认 |
 | 公网 Webhook 穿透 | 沙箱环境通过 smee.io 中继完成真实 GitHub 投递验证；生产由 nginx 直接暴露 HTTPS | 中继路径不是生产路径，但 HMAC 校验与去重逻辑相同 |
 | 备份演练自动化 | 手动/脚本触发，未接入定时任务 | 需在运维平台配置 cron/定时任务与异地归档 |
-| 软件供应链 | 未做 SBOM/镜像签名；依赖由 pnpm lockfile 固定 | 发布门禁（RF-020）再处理 |
+| 软件供应链 | 发布工作流已补齐 SPDX SBOM（syft）与镜像 cosign keyless 签名（`release.yml`）；运行依赖仍由 pnpm lockfile 固定 | v0.1.0 起可校验镜像摘要签名；更完整的发布门禁（RF-020）随开源流程推进 |
 | 自动 instrumentation | 手工 span 覆盖关键路径 | 非安全缺陷，属可观测性完整性 |
+
+---
+
+## 7. §5.2 非阻断建议的处理记录（2026-12-31，v0.1.0 发布准备）
+
+| # | 建议 | 处理 | 证据 |
+|---|---|---|---|
+| 1 | 合并审批策略在决策行锁事务内评估 | 已修复：`resolveDecision` 对决策行 `FOR UPDATE` 并在事务内重读；`DecisionResolutionInput` 携带 `tx`；策略与 `computeCurrentSnapshot` 改走事务客户端并锁补丁行；`completeVerificationRun` 同步锁补丁行；失效路径通过 `DecisionPolicyStaleError` 在回滚后置 `EXPIRED` 并审计 | `decisions.service.ts`、`decision-policy.ts`、`patches.module.ts`、`merge-authorization.service.ts`、`patches.service.ts`；回归测试 `evaluates the merge approval policy under the patch row lock (RF-017 #1)` |
+| 2 | finalize 补偿前复核 DB 状态 | 已修复：仅当行仍非 `AVAILABLE` 或版本不匹配时删除已提升对象；状态不可读时跳过删除（宁留孤儿不删活对象） | `artifacts.service.ts`；回归测试 `does not compensate a promoted final object when the finalize commit actually succeeded (RF-017 #2)` |
+| 3 | restore 侧车缺失 fail-closed | 已修复：缺少 `.sha256` 拒绝恢复，错误信息提示；仅 `--allow-missing-checksum` 显式放行；未知参数拒绝 | `deploy/backup/restore-postgres.sh`；`tests/unit/restore-script.test.ts`（5 条） |
+| 4 | sync 使用实时 PR 值 | 已修复：发布 success 前显式校验 `pr` 仍 open 且 `headSha/baseRef` 与快照一致，并以 `pr.headSha` + 白名单仓库发布与审计 | `merge-authorization.service.ts`；既有 GitHub 同步/失效测试通过 |
+| 5 | S3 生命周期历史版本策略 | 已记录：部署文档 §4 明确非当前版本仅保留 3 个、90 天后回收，长期留存需调整规则并单独归档 | `docs/development/production-deployment.md` §4 |

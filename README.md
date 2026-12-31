@@ -29,9 +29,11 @@
 | 安全加固 Round 2（RF-008 收尾：Session/Workflow 幂等；RF-011 `@relayforge/engineering-sdk`；RF-012 ACK SQLite Outbox；RF-013 Trusted Runner Attestation） | ✅（54 文件 / 303 条测试；11 迁移/42 表；`docs/development/security-hardening-round2.md`） |
 | RF-014 OpenTelemetry traces & metrics（Span/指标/API↔Worker↔Agent 关联、Collector 与告警规则） | ✅（57 文件 / 319 条测试；11 迁移/42 表不变；`docs/development/rf-014-opentelemetry.md`） |
 | Phase 4 生产就绪（RF-015/016/017 + 部署打包：真实 S3/公网 Webhook、健康探针、工件生命周期、备份恢复与故障注入、Docker/Compose/TLS/密文） | ✅ RF-015/016 + 部署包完成；**RF-017 已由非实现方独立复核并签署（2026-12-31，审查提交 `631c045`，15/15 通过，附 5 条非阻断建议）**；详见 `docs/development/rf-017-review-pack.md`、`phase4-production-readiness.md` 与 `production-deployment.md` |
-| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；Phase 5 Incident Pack / Agent Eval 待推进）；M9 未开始；见 `docs/development/milestone-tracker.md` |
+| 前后端联调与 BUG 修复（真实 Chromium + REST 15 步 / 78 条断言） | ✅ 修复 10 类真实 BUG（枚举错位、ACL 字段、公告 schema、审计 403 拖垮页面、职责分离提示、总览排序、Agent token 过期、合并审批角色/作者限制等）；`docs/development/testing-strategy.md` |
+| v0.1.0 发布准备（P0） | ✅ 端到端联调纳入 CI（`e2e` job）与镜像构建校验（`image` job）；RF-017 五条尾项全部关闭并配回归测试；可信 Runner `scripts/trusted-runner.mjs` + 生产默认强制 Attestation；ADR-0021；发布工作流（ghcr 镜像 + SBOM + cosign 签名 + Release）；见 `docs/releases/v0.1.0.md` |
+| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪；下一步：规模基准、Agent Eval、Phase 5 Incident Pack）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
-**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行：PR #1–#7、#9–#10 均 4/4 通过，覆盖质量门禁（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、迁移测试、集成与跨租户安全、依赖漏洞扫描；PR #8（RF-017 文档签署）曾在 Actions 排队，合入后 main run `52807001566` 已 success，且审查提交 `631c045` 本地全量门禁通过。
+**远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
 
 ## 架构概览
 
@@ -107,7 +109,8 @@ pnpm demo:up
 
 - 脚本：`pnpm demo:up`（全栈 + seed）、`pnpm demo:seed`（仅种子，可重复执行）、`pnpm demo:agent`（单独启动 Demo Agent）、`pnpm demo:down`。
 - 浏览器冒烟：`pnpm demo:smoke`（等价 `node scripts/console-smoke.mjs`；需先 `demo:up`，需要 Playwright/Chromium；走完黄金路径并断言 0 控制台错误，输出 19 张截图到 `.demo/screenshots/`，覆盖登录、总览、缺陷协作、审批、Agent/权限/审计/公告/健康治理页、亮色主题、命令面板与 390px 移动端）。
-- 前后端联调：`pnpm console:integration`（等价 `node scripts/console-integration.mjs`；需先 `demo:up`；15 步 / 78 条断言，真实 Chromium + REST 双通道覆盖全部页面、关键写路径、RBAC 与权限拒绝、补丁职责分离与合并授权同步，最后断言 0 未捕获异常、0 非预期 4xx/5xx）。
+- 前后端联调：`pnpm console:integration`（等价 `node scripts/console-integration.mjs`；本地需先 `demo:up`，CI 由 `e2e` job 自动运行；15 步 / 78 条断言，真实 Chromium + REST 双通道覆盖全部页面、关键写路径、RBAC 与权限拒绝、补丁职责分离与合并授权同步，最后断言 0 未捕获异常、0 非预期 4xx/5xx）。
+- 可信验证 Runner：`node scripts/trusted-runner.mjs keygen|sign|run` 生成 Ed25519 密钥、执行测试、产出 Schema 1.1 报告并签名/提交验证；生产 Compose 默认 `VERIFICATION_REQUIRE_ATTESTATION=true`。用法见 `docs/development/trusted-runner.md`。
 - 前端架构：`src/styles/`（tokens / base / components / layout，亮暗双主题 + 响应式）、`src/components/ui/`（基础组件库）、`src/components/{AppShell,CommandPalette,ErrorBoundary,PageHeader,PatchPanel}.tsx`、`src/lib/{query,theme,toast,directory,router,api}.ts`；`useAsyncData` 提供可见性感知轮询与缓存，`usePrincipalDirectory` 将主体 ID 解析为可读名称。
 - 远程 / NAS 部署要点：`pnpm build` 后运行 `node applications/relayforge-engineering/backend/dist/main.js`，设置 `DATABASE_URL`、`AUTH_JWT_SECRET`、`FRONTEND_DIST_DIR=applications/relayforge-engineering/frontend/dist`、`S3_ENDPOINT=http://<NAS-IP>:9000`（**必须是浏览器可达地址**，否则预签名上传/下载失败）；s3mock 重启即丢对象数据，仅用于演示，长期使用请换持久化 S3 兼容存储。详见 `docs/development/console-demo-plan.md`。
 - 仅启动前端开发服务器：`pnpm dev:frontend`（Vite 5173，代理 `/api` 到 3000）。
@@ -117,12 +120,12 @@ pnpm demo:up
 ```bash
 pnpm check          # format + lint + typecheck + architecture + secrets + authz coverage + tests
 pnpm build          # 构建全部包与前后端
-pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（124 条路由）
-pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查
+pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（137 条路由）
+pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查（137 个操作）
 pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
 pnpm test:integration # 认证 / 组织 / 授权 / 协作（Agent Registry、会话、频道、消息）集成测试（需 TEST_DATABASE_URL）
 pnpm test:contract  # OpenAPI 契约测试（M1–M6，需 TEST_DATABASE_URL）
-pnpm test:security  # 跨租户越权测试基线（124 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
+pnpm test:security  # 跨租户越权测试基线（137 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
 pnpm test:coverage  # 全量覆盖率报告并校验阈值（需 TEST_DATABASE_URL）
 pnpm test:ci        # 全量测试 + 覆盖率阈值 + 防跳过门禁（CI quality job 使用，禁止 skipped）
 pnpm check:audit    # 依赖漏洞扫描

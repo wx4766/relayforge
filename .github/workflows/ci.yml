@@ -131,6 +131,107 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_authz
 
+  e2e:
+    name: Console end-to-end integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relayforge
+          POSTGRES_PASSWORD: relayforge
+          POSTGRES_DB: relayforge_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relayforge -d relayforge_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      s3mock:
+        image: adobe/s3mock:latest
+        env:
+          initialBuckets: relayforge-artifacts
+        ports:
+          - 9000:9090
+    env:
+      DATABASE_URL: postgresql://relayforge:relayforge@localhost:5432/relayforge_e2e
+      AUTH_JWT_SECRET: relayforge-ci-e2e-jwt-secret-0123456789abcdef0123456789
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: relayforge-artifacts
+      S3_ACCESS_KEY: relayforge
+      S3_SECRET_KEY: relayforge-ci-test-secret
+      S3_FORCE_PATH_STYLE: 'true'
+      S3_AUTO_CREATE_BUCKET: 'true'
+      PORT: '3000'
+      FRONTEND_DIST_DIR: applications/relayforge-engineering/frontend/dist
+      WORKER_POLL_INTERVAL_MS: '500'
+      DEMO_ADMIN_EMAIL: demo@relayforge.local
+      DEMO_ADMIN_PASSWORD: RelayForge-demo-2026
+      INTEGRATION_SCREENSHOT_DIR: .demo/screenshots/integration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace (backend + console)
+        run: pnpm build
+      - name: Apply migrations
+        run: pnpm --filter @relayforge/engineering-backend run prisma:migrate:deploy
+      - name: Start API, seed, worker and demo agent
+        run: |
+          mkdir -p .demo/logs
+          nohup node applications/relayforge-engineering/backend/dist/main.js > .demo/logs/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/v1/health/ready > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:3000/api/v1/health/ready
+          node scripts/demo-seed.mjs
+          nohup node applications/relayforge-engineering/backend/dist/worker.js > .demo/logs/worker.log 2>&1 &
+          nohup node scripts/demo-agent.mjs > .demo/logs/agent.log 2>&1 &
+          for i in $(seq 1 30); do
+            if grep -q "RelayForge demo agent started" .demo/logs/agent.log 2>/dev/null; then break; fi
+            sleep 1
+          done
+      - name: Install Playwright Chromium
+        run: |
+          npm install -g playwright@1.64.1
+          playwright install --with-deps chromium
+      - name: Run console integration suite (78 assertions)
+        run: node scripts/console-integration.mjs
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: |
+            .demo/screenshots/integration
+            .demo/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  image:
+    name: Container image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production runtime image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   audit:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest

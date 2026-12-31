@@ -9,7 +9,8 @@ import {
   type KeyObject,
 } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Response } from 'supertest';
 import {
   ENGINEERING_PATCH_AUDIT_ACTIONS,
   ENGINEERING_PATCH_PERMISSIONS,
@@ -28,6 +29,7 @@ import { ArtifactsService } from '../../applications/relayforge-engineering/back
 import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
 import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
 import { GITHUB_CONFIG } from '../../applications/relayforge-engineering/backend/src/patches/github/github.config';
+import { MergeAuthorizationService } from '../../applications/relayforge-engineering/backend/src/patches/merge-authorization.service';
 import { PolicyService } from '../../applications/relayforge-engineering/backend/src/policy/policy.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
@@ -1442,6 +1444,66 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     expect(invalidated?.metadata).toMatchObject({
       reason: 'snapshot_changed_before_approval',
     });
+  });
+
+  it('evaluates the merge approval policy under the patch row lock (RF-017 #1)', async () => {
+    const defect = await confirmedCase();
+    const patch = await createPatch(defect);
+    const patchId = patch.body.id as string;
+    await passedVerification(patchId);
+    const request = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({ reason: 'Row lock probe' });
+    expect(request.status).toBe(201);
+
+    const mergeAuthorization = app.get(MergeAuthorizationService);
+    const original = mergeAuthorization.computeCurrentSnapshot.bind(mergeAuthorization);
+    let releaseGate: (() => void) | undefined;
+    let markEntered: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const spy = vi
+      .spyOn(mergeAuthorization, 'computeCurrentSnapshot')
+      .mockImplementation(async (patchRow, client) => {
+        markEntered?.();
+        await gate;
+        return original(patchRow, client);
+      });
+
+    try {
+      // Start the request immediately: supertest only issues it when then() is called.
+      const approvalPromise = new Promise<Response>((resolve, reject) => {
+        void api(app)
+          .post(`${projectPath()}/decisions/${request.body.decision.id}/approve`)
+          .set(bearer(tenant.admin.token))
+          .send({})
+          .then(resolve, reject);
+      });
+      await entered;
+      // Approval is inside the domain policy transaction: the patch row is
+      // locked, so another connection cannot acquire it concurrently.
+      let lockBlocked = false;
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "patch_proposals" WHERE "id" = ${patchId}::uuid FOR UPDATE NOWAIT`;
+        });
+      } catch {
+        lockBlocked = true;
+      }
+      expect(lockBlocked).toBe(true);
+      releaseGate?.();
+      const approval = await approvalPromise;
+      expect(approval.status).toBe(200);
+      expect(approval.body.status).toBe('APPROVED');
+    } finally {
+      releaseGate?.();
+      spy.mockRestore();
+    }
   });
 
   it('verifies trusted-runner attestations and enforces the attestation policy', async () => {

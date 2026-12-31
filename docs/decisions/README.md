@@ -26,6 +26,7 @@
 | ADR-0018 | ACK 运行时代码位置：契约包 + 单体内核模块（Phase 1–4） | Accepted | `ADR-0018-ack-runtime-location.md` |
 | ADR-0019 | 本地开发对象存储改用 s3mock（修订 ADR-0009 本地条款） | Accepted | `ADR-0019-local-object-storage-s3mock.md` |
 | ADR-0020 | Schema 与版本命名约定（D-02 裁决） | Accepted | `ADR-0020-schema-version-naming.md` |
+| ADR-0021 | GitHub 集成认证采用单租户 PAT（v0.1），GitHub App 留待 v0.2 | Accepted | `ADR-0021-github-integration-authentication.md` |
 
 ## 变更流程
 

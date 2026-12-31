@@ -381,7 +381,10 @@ export class ArtifactsService {
     }
 
     const now = new Date();
-    const promotion: { finalKey: string | null } = { finalKey: null };
+    const promotion: { finalKey: string | null; versionId: string | null } = {
+      finalKey: null,
+      versionId: null,
+    };
     let updated: Artifact;
     try {
       updated = await this.prisma.$transaction(async (tx) => {
@@ -411,6 +414,7 @@ export class ArtifactsService {
             );
           }
           promotion.finalKey = locked.storageKey;
+          promotion.versionId = copy.versionId;
           versionId = copy.versionId;
         }
         const changed = await tx.artifact.updateMany({
@@ -449,15 +453,40 @@ export class ArtifactsService {
     } catch (error) {
       // Compensation: if the transaction did not commit after the final object
       // was copied, remove the orphaned final object so a retry starts clean.
+      // Before deleting, re-read the authoritative row: if the commit actually
+      // succeeded but the client observed an error, the artifact is AVAILABLE
+      // and points at this promoted version — deleting it would destroy live
+      // data. When the state cannot be read, prefer an orphan over data loss
+      // (RF-017 #2).
       if (promotion.finalKey) {
+        let committed = false;
         try {
-          await this.storage.deleteObject(promotion.finalKey);
-        } catch (cleanupError) {
+          const current = await this.prisma.artifact.findUnique({
+            where: { id: artifact.id },
+            select: { status: true, storageKey: true, storageVersionId: true },
+          });
+          committed =
+            current?.status === 'AVAILABLE' &&
+            current.storageKey === promotion.finalKey &&
+            (promotion.versionId === null || current.storageVersionId === promotion.versionId);
+        } catch (inspectionError) {
+          committed = true;
           this.logger.warn(
-            `Failed to clean orphaned final object for artifact ${artifact.id}: ${
-              cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-            }`,
+            `Skipped final object compensation for artifact ${artifact.id}: unable to verify committed state (${
+              inspectionError instanceof Error ? inspectionError.message : String(inspectionError)
+            })`,
           );
+        }
+        if (!committed) {
+          try {
+            await this.storage.deleteObject(promotion.finalKey);
+          } catch (cleanupError) {
+            this.logger.warn(
+              `Failed to clean orphaned final object for artifact ${artifact.id}: ${
+                cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+              }`,
+            );
+          }
         }
       }
       throw error;
