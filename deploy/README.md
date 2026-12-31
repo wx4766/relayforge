@@ -141,6 +141,13 @@ Worker health thresholds: `WORKER_HEALTH_MAX_BACKLOG` (default 100) and
   Collector (see `deploy/observability/otel-collector.yaml`); traces, metrics
   and logs are pushed over OTLP/HTTP. Logs are structured single-line JSON with
   `traceId`/`requestId` context and are also exported as OTel log records.
+- **Real Collector + Prometheus overlay**: add
+  `-f deploy/observability/docker-compose.observability.yml` to the compose
+  command to run `otel-collector` (OTLP `:4318/:4317`, Prometheus exporter
+  `:8889`) and `prometheus` (`:9090`, loading `prometheus.yml` +
+  `prometheus-alerts.yml` 10 rules) on the `backend` network. Requires
+  `TRACE_BACKEND_ENDPOINT` (and optionally `TRACE_BACKEND_AUTH_HEADER`); see
+  `deploy/observability/README.md` for verification and troubleshooting.
 - Optionally expose `OTEL_METRICS_PROMETHEUS_PORT` for direct Prometheus
   scraping, and load `deploy/observability/prometheus-alerts.yml`.
 - Without a Collector, the API health probes and structured JSON logs still
@@ -152,6 +159,24 @@ See `deploy/backup/README.md`: PostgreSQL custom-format dumps with SHA-256
 sidecars and retention (`backup-postgres.sh` / `restore-postgres.sh`), artifact
 bucket replication/versioning guidance, `deploy/s3/lifecycle-policy.json`, and
 the automated `scripts/backup-restore-drill.mjs`.
+For unattended operation install `deploy/backup/relayforge-backup.cron` (runs
+`backup-scheduled.sh`, which dumps, archives offsite via `offsite-archive.sh`
+to S3 / rsync-over-SSH / local path and verifies the remote checksum, guarded
+by a non-blocking `flock`).
+
+## Operations (DLQ replay + runbook)
+
+Dead-lettered outbox events and deliveries can be inspected and replayed by a
+human `PROJECT_ADMIN` (`ack.ops.manage`, agent calls return 403
+`HUMAN_REQUIRED`):
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/projects/{projectId}/ops/dead-letters?limit=50` | dead-letter counts + outbox/delivery rows (limit 1..200) |
+| `POST /api/v1/projects/{projectId}/ops/dead-letters/replay` | replay selected ids; `Idempotency-Key` supported; audited per replayed row (`ops.dlq.replayed`) |
+
+See `docs/development/ops-runbook.md` for the alert → diagnose → replay →
+verify procedure, scheduled backup verification and KPI inspection.
 
 ## Local production smoke (without Docker Compose)
 

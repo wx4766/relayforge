@@ -1,0 +1,14 @@
+# RelayForge scheduled PostgreSQL backup (P1-4) — install with:
+#   sudo cp deploy/backup/relayforge-backup.cron /etc/cron.d/relayforge-backup
+#   sudo install -m 600 /dev/null /etc/relayforge/backup.env
+#   # edit /etc/relayforge/backup.env (DATABASE_URL, BACKUP_DIR, OFFSITE_DEST, ...)
+#   sudo systemctl reload cron   # or: service cron reload
+#
+# The script itself takes a non-blocking flock, so overlapping runs exit 0.
+# All output is appended to /var/log/relayforge-backup.log; use logrotate
+# (daily, compress, keep 30) to prevent unbounded growth.
+#
+# m h dom mon dow user command
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 2 * * * root /opt/relayforge/deploy/backup/backup-scheduled.sh >> /var/log/relayforge-backup.log 2>&1

@@ -147,6 +147,7 @@ export const PERMISSIONS = {
   ARTIFACT_READ: 'ack.artifact.read',
   ARTIFACT_CREATE: 'ack.artifact.create',
   ARTIFACT_MANAGE: 'ack.artifact.manage',
+  OPS_MANAGE: 'ack.ops.manage',
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -245,6 +246,7 @@ export const SYSTEM_ROLE_DEFINITIONS: readonly {
       PERMISSIONS.ARTIFACT_READ,
       PERMISSIONS.ARTIFACT_CREATE,
       PERMISSIONS.ARTIFACT_MANAGE,
+      PERMISSIONS.OPS_MANAGE,
     ],
   },
   {
@@ -316,6 +318,7 @@ export const HUMAN_ONLY_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.AGENT_MANAGE,
   PERMISSIONS.CHANNEL_MANAGE,
   PERMISSIONS.DECISION_DECIDE,
+  PERMISSIONS.OPS_MANAGE,
 ];
 
 /** Permissions whose access can be narrowed/granted by resource ACL entries. */
@@ -415,6 +418,7 @@ export const AUDIT_ACTIONS = {
   DELIVERY_RETRY_SCHEDULED: 'delivery.retry_scheduled',
   DELIVERY_DEAD_LETTERED: 'delivery.dead_lettered',
   OUTBOX_EVENT_DEAD_LETTERED: 'outbox.event.dead_lettered',
+  OPS_DLQ_REPLAYED: 'ops.dlq.replayed',
   WORK_ITEM_CREATED: 'work_item.created',
   WORK_ITEM_UPDATED: 'work_item.updated',
   WORK_ITEM_STATUS_CHANGED: 'work_item.status_changed',

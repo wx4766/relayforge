@@ -180,3 +180,15 @@
 | `broadcast-audience`（2） | `tests/eval/broadcast-audience.eval.test.ts` | 暂停 Agent 被排除出 `PROJECT_MEMBERS` 受众与投递；`TEAM`/`CHANNEL_MEMBERS` 解析与快照冻结（成员变化不改写历史快照）；受众计数审计 |
 
 > 截至 M8-04 交付：`tests/eval/` 九套共 **9 文件 / 18 条**，对真实数据库与真实 Dispatcher 运行，已纳入 `vitest.config.ts` 与 `pnpm test:ci`；全量 **78 文件 / 376 条 / 0 skipped**，覆盖率 lines 92.96%（4376/4707）、statements 91.56%（4582/5004）、functions 97.71%（983/1006）、branches 82.31%（3012/3659）。各用例通过 `establishCleanDeliveryBaseline` 从零投递基线开始；`tests/eval/README.md` 记录 pack 明细与运行方式。
+
+## P1 运营与观测测试基线（P1-3 / P1-4）
+
+| 套件 | 位置 | 覆盖 |
+|---|---|---|
+| KPI 报告集成（2） | `tests/integration/kpi-report.integration.test.ts` | 真实运行 `scripts/kpi-report.mjs`：11 项 key 顺序、schema/scope/window、每条含 `definition` 与 `sql`；`no_data` 语义；故障恢复 `attempts>0` 样本；审计覆盖率对夹具中未经 API 创建的 artifact 识别缺口（`numerator === denominator - 1`）；广播/投递 100%；越权拒绝 0 时 `--fail-on-violations` 退出 0、人工插入 `authz.denied` 后退出 1 且 stderr 提示 target 0 |
+| DLQ 运维集成（5） | `tests/integration/ops-dlq.integration.test.ts` | `ack.ops.manage` 人类专属（Agent 403 `HUMAN_REQUIRED` 审计、member 403 `ROLE_PERMISSION_MISSING`、viewer 重放 403）；Outbox 死信与 Delivery 死信重放（字段完整重置、`ops.dlq.replayed` 审计含 `previousAttempts`、`delivery.runOnce` 后 DONE/DELIVERED）；`Idempotency-Key` 重放同响应/异体 409/无 key 再放 `NOT_DEAD_LETTER`；空体与非法 UUID/limit 400；跨项目死信 `skipped NOT_FOUND` 且原行未动无审计；并发两次重放仅一次生效、审计 1 条 |
+| 备份运维脚本（3） | `tests/integration/ops-scripts.test.ts` | 假 `pg_dump`/`pg_restore` 桩下 `backup-scheduled.sh` 全链路（退出 0、dump + sidecar 校验和、异地目录副本字节一致）；`offsite-archive.sh` 侧车缺失/不匹配 fail-closed 且不创建目标目录；持有 `flock` 时 `backup-scheduled.sh` 输出 `another backup is already running` 并 exit 0 |
+| 端点治理与安全 | `tests/contract/endpoint-governance.contract.test.ts`、`tests/security/authorization-manifest.json`、`tests/security/cross-tenant.security.test.ts` | OpenAPI **139 操作**；授权清单 **139 路由 = 9 公开 + 130 受保护（119 跨租户）**；`GET /projects/:projectId/ops/dead-letters` 与 `POST .../ops/dead-letters/replay` 的元数据/权限/跨租户用例 |
+| 迁移门禁 | `scripts/migration-test.mjs` | 13 条迁移（新增 `20261231120000_p1_ops_dlq_replay`）、**51 权限/**5 角色**/104 映射**、幂等重跑 |
+
+> 截至 P1-4 交付：全量 `pnpm test:ci` **81 文件 / 386 条 / 0 skipped**，覆盖率 lines 92.86%（4422/4762）、statements 91.48%（4628/5059）、functions 97.63%（990/1014）、branches 82.25%（3026/3679）；`pnpm check:authz` 139 路由（9 公开 + 130 受保护）、`pnpm check:api-docs` 139 操作；`pnpm test:arch` 215 文件 / 7 规则、`pnpm check:secrets` 491 文件；`docker compose -f docker-compose.prod.yml -f deploy/observability/docker-compose.observability.yml config` 合并校验通过。

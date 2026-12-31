@@ -204,6 +204,13 @@
 | GET | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `listWorkItemExecutions` | any | yes | `ack.execution.read` | project | read-only | — |
 | POST | `/api/v1/projects/{projectId}/work-items/{workItemId}/executions` | `startExecution` | agent | yes | `ack.execution.manage` | project | idempotency-key | `execution.started`, `execution.lease_expired` |
 
+### 运维（DLQ 重放）
+
+| Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
+|---|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/projects/{projectId}/ops/dead-letters` | `listDeadLetters` | human | no | `ack.ops.manage` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/ops/dead-letters/replay` | `replayDeadLetters` | human | no | `ack.ops.manage` | project | idempotency-key | `ops.dlq.replayed` |
+
 ### patches
 
 | Method | Path | Operation | Actor | Agent | Permission | Scope | Idempotency | Audit |
@@ -262,4 +269,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.event_received`, `workflow.completed` |
 
-> 共 137 个操作。
+> 共 139 个操作。

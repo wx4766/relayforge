@@ -88,5 +88,55 @@ Borg, or your backup platform).
    is provided),
 5. prints a signed-off summary and exits non-zero on any mismatch.
 
-See `docs/development/phase4-readiness-record.md` §Backup restore drill for the
-executed evidence and measured row counts.
+See `docs/development/phase4-production-readiness.md` §Backup restore drill for
+the executed evidence and measured row counts.
+
+## 4. Scheduled backup + offsite archive (P1-4)
+
+Two scripts close the cron gap:
+
+- `backup-scheduled.sh` — sources `BACKUP_ENV_FILE` (default
+  `/etc/relayforge/backup.env`), takes a non-blocking `flock` (an overlapping
+  run logs `another backup is already running ... skipping` and exits 0),
+  runs `backup-postgres.sh`, then archives the new dump with
+  `offsite-archive.sh`. Any failure exits non-zero; optional `BACKUP_POST_HOOK`
+  runs after success.
+- `offsite-archive.sh <dump>` — verifies the dump + `.sha256` sidecar locally,
+  uploads both, and re-reads the remote copy to compare SHA-256. Supported
+  `OFFSITE_DEST` forms:
+
+  | Form | Transport | Verification |
+  |---|---|---|
+  | `s3://bucket/prefix` | `aws s3 cp` (SSE default `AES256`; `OFFSITE_S3_SSE=` empty disables; optional `OFFSITE_S3_STORAGE_CLASS`) | `aws s3 cp - \| sha256sum` |
+  | `user@host:/path/` | `rsync -a --partial` over SSH | remote `sha256sum` over SSH |
+  | `/abs/path` or `file:///abs/path` | `cp -p` (local/mounted offsite disk) | local `sha256sum` |
+
+  `OFFSITE_VERIFY=1` (default) fails closed on checksum mismatch. Output:
+  `offsite=<dest> sha256=<hex> bytes=<n> verified=<1|0>`.
+
+Install the cron entry and env file as documented in
+`deploy/backup/relayforge-backup.cron`:
+
+```bash
+sudo cp deploy/backup/relayforge-backup.cron /etc/cron.d/relayforge-backup
+sudo install -m 600 /dev/null /etc/relayforge/backup.env
+# edit /etc/relayforge/backup.env: DATABASE_URL, BACKUP_DIR, OFFSITE_DEST, ...
+sudo systemctl reload cron
+```
+
+Minimal `/etc/relayforge/backup.env`:
+
+```bash
+DATABASE_URL=postgresql://relayforge:PASS@db:5432/relayforge
+BACKUP_DIR=/var/backups/relayforge
+BACKUP_RETENTION_DAYS=14
+BACKUP_RETENTION_COUNT=30
+OFFSITE_DEST=s3://my-backup-bucket/relayforge/db
+OFFSITE_VERIFY=1
+# OFFSITE_S3_SSE=AES256
+# OFFSITE_S3_STORAGE_CLASS=STANDARD_IA
+# BACKUP_POST_HOOK='echo relayforge backup ok | mail -s "backup ok" ops@example.com'
+```
+
+Operational details and failure handling are covered in
+`docs/development/ops-runbook.md` §3.

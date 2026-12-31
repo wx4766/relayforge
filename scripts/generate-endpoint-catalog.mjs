@@ -57,6 +57,7 @@ const groupTitles = {
   sessions: '协作会话',
   workflows: '工作流',
   decisions: '决策',
+  ops: '运维（DLQ 重放）',
 };
 const groups = new Map();
 for (const row of rows) {

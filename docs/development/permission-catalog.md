@@ -2,9 +2,9 @@
 
 > 单一来源：`packages/ack-core/src/index.ts`（`PERMISSIONS`、`SYSTEM_ROLE_DEFINITIONS`、`HUMAN_ONLY_PERMISSIONS`）；数据库种子来自 `prisma/migrations/*/migration.sql`。本文件是面向评审与运维的只读说明，不一致时以代码与迁移为准。
 
-## 当前基线（M6 已合入 `main`）
+## 当前基线（M7 + P1-4 已合入 `main`）
 
-- **权限 43 项**（ACK 39 项 + RelayForge Engineering Pack 领域 4 项），**系统角色 5 个**，**角色权限映射 87 条**。
+- **权限 51 项**（ACK 40 项 + RelayForge Engineering Pack 领域 11 项：Defect 4 + Patch/Verification/Merge 7），**系统角色 5 个**，**角色权限映射 104 条**（ACK 79 + 领域 25）。
 - 授权执行点：`PolicyService`（默认拒绝、六步授权链）；每次拒绝写 `audit_events`（`authz.denied` + 稳定 `reason` 码）。
 - Agent 能力声明（`capabilities`）**不是权限**，任何授权路径都不得读取它。
 
@@ -51,8 +51,9 @@
 | `ack.artifact.read` | 读取 Artifact 元数据、获取短期下载 URL（可被资源 ACL 收窄） | 否 |
 | `ack.artifact.create` | 创建上传请求并 Finalize 自己的上传 | 否 |
 | `ack.artifact.manage` | 软删除 Artifact 与管理保留策略 | 否 |
+| `ack.ops.manage` | 查看并重放项目死信队列（Outbox 事件 / Delivery） | **是** |
 
-### 领域权限（RelayForge Engineering Pack，M6）
+### 领域权限（RelayForge Engineering Pack，M6 + M7）
 
 | 权限 | 说明 | 人类专属 |
 |---|---|---|
@@ -60,8 +61,15 @@
 | `relayforge.engineering.defect.create` | 创建疑似缺陷案件（同事务创建关联 WorkItem） | 否 |
 | `relayforge.engineering.defect.manage` | 更新案件、状态转换、挂载证据 | 否 |
 | `relayforge.engineering.defect.classify` | 记录定性结论（须提供依据与证据引用） | 否 |
+| `relayforge.engineering.patch.read` | 读取 PatchProposal 与补丁信息 | 否 |
+| `relayforge.engineering.patch.manage` | 创建/替代 PatchProposal | 否 |
+| `relayforge.engineering.verification.read` | 读取 VerificationRun 与报告摘要 | 否 |
+| `relayforge.engineering.verification.manage` | 发起验证运行、记录验证结果 | 否 |
+| `relayforge.engineering.merge.read` | 读取合并授权快照与状态 | 否 |
+| `relayforge.engineering.merge.request` | 申请/同步合并授权（GitHub 门禁） | 否 |
+| `relayforge.engineering.merge.approve` | 合并审批领域策略位（仅授 `PROJECT_ADMIN`；实际审批仍走人类专属 `ack.decision.decide`） | 否（受 `ack.decision.decide` 人类专属约束） |
 
-领域权限定义在 `applications/relayforge-engineering/domain/src/defect.ts`（不进入 `ack-core`，ACK 包保持零领域词）；由 `PolicyService.requireProject` 按数据库角色权限映射统一判定，默认拒绝并写 `authz.denied` 审计。
+领域权限定义在 `applications/relayforge-engineering/domain/src/{defect,patch}.ts`（不进入 `ack-core`，ACK 包保持零领域词）；由 `PolicyService.requireProject` 按数据库角色权限映射统一判定，默认拒绝并写 `authz.denied` 审计。
 
 > 注：`ack.channel.publish` 未列入 `HUMAN_ONLY_PERMISSIONS`；发布公告的权限仍受角色与频道类型校验。`ack.agent.manage` 另外在服务层按「共享活跃组织角色」判定，当前仅 `ORG_ADMIN` 实际通过（与 M1 Principal 管理一致）。执行取消另有服务层约束：仅执行所属 Agent 或人类 `PROJECT_ADMIN` 可取消（防止成员级 Agent 取消他人执行）。Artifact Finalize 另有服务层约束：仅上传者（`sourcePrincipalId`）或人类 `PROJECT_ADMIN` 可执行（否则 403 `ARTIFACT_OWNER_REQUIRED`）。`ack.artifact.read` 是 ACL 可控权限，资源类型 `artifact`（`ACL_RESOURCE_TYPES` 已包含）。
 
@@ -71,13 +79,13 @@
 |---|---|---|
 | `ORG_ADMIN` | ORGANIZATION | org.read/update/disable、principal.read/manage、membership.read/manage、project.create、audit.read、agent.read/manage |
 | `ORG_MEMBER` | ORGANIZATION | org.read、membership.read |
-| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request/decide、artifact.read/create/manage、defect.read/create/manage/classify |
-| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request、artifact.read/create、defect.read/create/manage/classify |
-| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read、work_item.read、execution.read、session.read、workflow.read、decision.read、artifact.read、defect.read |
+| `PROJECT_ADMIN` | PROJECT | project.read/update/disable、team.read/manage、membership.read/manage、principal.read、acl.manage、agent.read/manage、conversation.read/manage、channel.read/manage/publish、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request/decide、artifact.read/create/manage、ops.manage、defect.read/create/manage/classify、patch.read/manage、verification.read/manage、merge.read/request/approve |
+| `PROJECT_MEMBER` | PROJECT | project.read、team.read、membership.read、principal.read、agent.read、conversation.read/manage、channel.read、message.read/send、work_item.read/manage、execution.read/manage、session.read/manage、workflow.read/manage、decision.read/request、artifact.read/create、defect.read/create/manage/classify、patch.read/manage、verification.read/manage、merge.read/request |
+| `PROJECT_VIEWER` | PROJECT | project.read、agent.read、conversation.read、channel.read、message.read、work_item.read、execution.read、session.read、workflow.read、decision.read、artifact.read、defect.read、patch.read、verification.read、merge.read |
 
 ## 人类专属权限（`HUMAN_ONLY_PERMISSIONS`）
 
-`ack.org.create`、`ack.org.update`、`ack.org.disable`、`ack.principal.manage`、`ack.membership.manage`、`ack.acl.manage`、`ack.project.create`、`ack.project.disable`、`ack.agent.manage`、`ack.channel.manage`、`ack.decision.decide`。Agent 调用命中时返回 403 `HUMAN_REQUIRED` 并审计。
+`ack.org.create`、`ack.org.update`、`ack.org.disable`、`ack.principal.manage`、`ack.membership.manage`、`ack.acl.manage`、`ack.project.create`、`ack.project.disable`、`ack.agent.manage`、`ack.channel.manage`、`ack.decision.decide`、`ack.ops.manage`。Agent 调用命中时返回 403 `HUMAN_REQUIRED` 并审计。
 
 ## 变更记录
 
@@ -88,6 +96,8 @@
 | M4 | 新增 11 项权限（`ack.work_item.*`、`ack.execution.*`、`ack.session.*`、`ack.workflow.*`、`ack.decision.*`），映射增至 72 条；`ack.decision.decide` 加入人类专属；新增 5 个拒绝码与 24 个审计动作 | 已获批准并合入 `main`（`f835c8d`），详见 `docs/development/m4-implementation-record.md` |
 | M5 | 新增 3 项权限（`ack.artifact.read/create/manage`），映射增至 78 条；均非人类专属；新增拒绝码 `ARTIFACT_OWNER_REQUIRED`、5 个审计动作；资源 ACL 新增类型 `artifact`（`ack.artifact.read` 可控） | 已获批准并合入 `main`（`788a2c2`，2026-12-27），详见 `docs/development/m5-implementation-record.md` |
 | M6 | 新增 4 项领域权限（`relayforge.engineering.defect.read/create/manage/classify`），映射增至 87 条；均非人类专属；新增 5 个领域审计动作（ACL 不适用领域权限） | 已获批准并合入 `main`（2026-12-27，D-06，合并提交 `ff86fd6`），详见 `docs/development/m6-implementation-record.md` |
+| M7 | 新增 7 项领域权限（`relayforge.engineering.{patch,verification,merge}.*`），映射增至 103 条（ACK 78 + 领域 25）；均非人类专属，`merge.approve` 仅授 `PROJECT_ADMIN` 且实际审批仍受人类专属 `ack.decision.decide` 约束；新增拒绝码 `PATCH_AUTHOR_APPROVAL_FORBIDDEN` 与领域审计动作 | 已获批准（D-07，2026-12-28 用户指示“按你推荐执行，高质量的完成这些任务”），随 PR #2 合入 `main`，详见 `docs/development/p25-m7-implementation-record.md` |
+| P1-4 | 新增 1 项 ACK 权限 `ack.ops.manage`（DLQ 查看与重放），映射增至 104 条；加入 `HUMAN_ONLY_PERMISSIONS`，仅授 `PROJECT_ADMIN`；新增审计动作 `ops.dlq.replayed` | 已获批准（D-08：用户批准 P0/P1/P2 推进计划“按你推荐执行”，计划 P1-4 明确包含“DLQ 重放 + 权限/幂等/审计”），随 P1-4 PR 合入 `main`，详见 `docs/development/ops-runbook.md` §2 |
 
 ## 变更流程（必须遵守）
 

@@ -34,7 +34,8 @@
 | 规模基准（M8-03） | ✅ 100 Agents 实测：17/17 正确性检查通过；12,200 投递 0 死信；排空瓶颈在单 Worker（~137 deliveries/s，10,000 条群 fan-out 73s）；读路径/鉴权/连接池均有富余；见 `docs/development/scale-benchmark.md` 与 `docs/development/scale-benchmark-results/` |
 | Agent Eval 九套（M8-04） | ✅ 9 文件 / 18 条全绿：`collaboration` / `handoff` / `evidence` / `decision` / `reliability` / `security` / `multi-agent-isolation` / `delivery` / `broadcast-audience`，对真实 Nest 应用 + PostgreSQL + Dispatcher 运行；已纳入 `pnpm test:ci`（78 文件 / 376 条 / 0 skipped）；见 `tests/eval/README.md` |
 | KPI 指标报告（P1-3） | ✅ `scripts/kpi-report.mjs` 只读 SQL 计算愿景 §11 的 11 项 KPI（分子/分母/`no_data` 语义/JSON 含实际 SQL）；集成测试 2 条纳入 `pnpm test:ci`；基线报告归档 `docs/development/kpi-baseline/`；口径见 `docs/development/kpi-metrics.md` |
-| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告；下一步：Phase 5 Incident Pack / 运维闭环 / 开源门禁）；M9 未开始；见 `docs/development/milestone-tracker.md` |
+| 运维闭环（P1-4） | ✅ DLQ 列表/重放 API（人类专属 `ack.ops.manage`、`Idempotency-Key`、逐条 `ops.dlq.replayed` 审计、迁移 `20261231120000_p1_ops_dlq_replay`，集成测试 5 条）；定时备份 + 异地归档脚本与 cron（`backup-scheduled.sh` / `offsite-archive.sh` / `relayforge-backup.cron`，脚本测试 3 条）；Collector + Prometheus 生产 overlay 与 `prometheus.yml`；运维手册 `docs/development/ops-runbook.md`；全量 `pnpm test:ci` 81 文件 / 386 条 |
+| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告 + 运维闭环；下一步：P1-5 真实主机部署演练、P2 Incident Pack / 开源门禁）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
 
@@ -117,6 +118,7 @@ pnpm demo:up
 - 规模基准（M8-03）：`pnpm bench:scale --agents 100`（等价 `node scripts/scale-benchmark.mjs`；需按 `docs/development/scale-benchmark.md` §3 准备独立基准库与 API/Worker）输出 Markdown + JSON 报告到 `.demo/benchmarks/`，覆盖并发心跳、消息发送与 fan-out 排空、Inbox 游标翻页、多会话分页、公告受众与权限开销，并执行 17 项正确性断言。
 - Agent Eval（M8-04）：`TEST_DATABASE_URL=… npx vitest run tests/eval` 单独跑九套 pack（也可随 `pnpm test:ci` 全量执行）；覆盖协作、交接、证据、决策、可靠性、安全、多 Agent 隔离、投递与公告受众；详见 `tests/eval/README.md`。
 - KPI 报告（P1-3）：`KPI_DATABASE_URL=… pnpm kpi:report -- --since 2026-12-01T00:00:00Z --until 2027-01-01T00:00:00Z [--project <uuid>] [--fail-on-violations]` 以只读 SQL 计算 11 项产品指标，输出 Markdown + JSON 到 `.demo/kpi/`；分母为 0 时给 `no_data` 不虚构数值；口径与基线见 `docs/development/kpi-metrics.md`。
+- 运维闭环（P1-4）：死信排查与重放（`GET/POST /api/v1/projects/{projectId}/ops/dead-letters[/replay]`，人类 `PROJECT_ADMIN` + `ack.ops.manage`）、定时备份 + 异地归档（`deploy/backup/{backup-scheduled.sh,offsite-archive.sh,relayforge-backup.cron}`，校验 `OFFSITE_VERIFY=1` 失败即非 0）、Collector + Prometheus overlay（`docker compose -f docker-compose.prod.yml -f deploy/observability/docker-compose.observability.yml up -d`）；告警→诊断→处置步骤见 `docs/development/ops-runbook.md`。
 - 前端架构：`src/styles/`（tokens / base / components / layout，亮暗双主题 + 响应式）、`src/components/ui/`（基础组件库）、`src/components/{AppShell,CommandPalette,ErrorBoundary,PageHeader,PatchPanel}.tsx`、`src/lib/{query,theme,toast,directory,router,api}.ts`；`useAsyncData` 提供可见性感知轮询与缓存，`usePrincipalDirectory` 将主体 ID 解析为可读名称。
 - 远程 / NAS 部署要点：`pnpm build` 后运行 `node applications/relayforge-engineering/backend/dist/main.js`，设置 `DATABASE_URL`、`AUTH_JWT_SECRET`、`FRONTEND_DIST_DIR=applications/relayforge-engineering/frontend/dist`、`S3_ENDPOINT=http://<NAS-IP>:9000`（**必须是浏览器可达地址**，否则预签名上传/下载失败）；s3mock 重启即丢对象数据，仅用于演示，长期使用请换持久化 S3 兼容存储。详见 `docs/development/console-demo-plan.md`。
 - 仅启动前端开发服务器：`pnpm dev:frontend`（Vite 5173，代理 `/api` 到 3000）。
@@ -126,12 +128,12 @@ pnpm demo:up
 ```bash
 pnpm check          # format + lint + typecheck + architecture + secrets + authz coverage + tests
 pnpm build          # 构建全部包与前后端
-pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（137 条路由）
-pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查（137 个操作）
+pnpm check:authz    # 授权清单与控制器路由双向覆盖检查（139 条路由）
+pnpm check:api-docs # OpenAPI 端点治理目录与契约元数据同步检查（139 个操作）
 pnpm test:migration # 在干净 PostgreSQL 容器上验证迁移与幂等重跑
 pnpm test:integration # 认证 / 组织 / 授权 / 协作（Agent Registry、会话、频道、消息）集成测试（需 TEST_DATABASE_URL）
-pnpm test:contract  # OpenAPI 契约测试（M1–M6，需 TEST_DATABASE_URL）
-pnpm test:security  # 跨租户越权测试基线（137 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
+pnpm test:contract  # OpenAPI 契约测试（M1–M7，需 TEST_DATABASE_URL）
+pnpm test:security  # 跨租户越权测试基线（139 条路由清单，需 TEST_DATABASE_URL，CI 必需门禁）
 pnpm test:coverage  # 全量覆盖率报告并校验阈值（需 TEST_DATABASE_URL）
 pnpm test:ci        # 全量测试 + 覆盖率阈值 + 防跳过门禁（CI quality job 使用，禁止 skipped）
 pnpm check:audit    # 依赖漏洞扫描
@@ -149,7 +151,7 @@ scripts/     门禁脚本（架构检查、密钥扫描、迁移测试）+ 演�
 examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 ```
 
-可观测性：默认关闭；设置 `OTEL_ENABLED=true` 后 API/Worker 通过 OTLP/HTTP 推送 traces+metrics+logs（可选 `OTEL_METRICS_PROMETHEUS_PORT` 暴露 `/metrics`），采集与告警配置见 `deploy/observability/`，详见 `docs/development/rf-014-opentelemetry.md`。生产部署见 `docs/development/production-deployment.md`。
+可观测性：默认关闭；设置 `OTEL_ENABLED=true` 后 API/Worker 通过 OTLP/HTTP 推送 traces+metrics+logs（可选 `OTEL_METRICS_PROMETHEUS_PORT` 暴露 `/metrics`），采集与告警配置见 `deploy/observability/`（含生产 `docker-compose.observability.yml` overlay），详见 `docs/development/rf-014-opentelemetry.md`。生产部署见 `docs/development/production-deployment.md`，日常运维见 `docs/development/ops-runbook.md`。
 
 ## 文档索引
 
@@ -167,6 +169,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - 端点治理目录：`docs/api/endpoint-catalog.md`
 - 测试策略：`docs/development/testing-strategy.md`
 - KPI 指标口径与报告：`docs/development/kpi-metrics.md`
+- 运维手册（DLQ 重放 / 定时备份 / Collector / KPI 巡检）：`docs/development/ops-runbook.md`
 - 迁移策略：`docs/development/migration-policy.md`
 - M1 实施记录：`docs/development/m1-implementation-record.md`
 - M1 评审记录：`docs/development/m1-review.md`

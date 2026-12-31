@@ -991,6 +991,19 @@
       "path": "/api/v1/projects/:projectId/patch-proposals/:patchProposalId/merge-authorizations/:decisionId/sync",
       "permission": "relayforge.engineering.merge.request",
       "crossTenant": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/:projectId/ops/dead-letters",
+      "permission": "ack.ops.manage",
+      "crossTenant": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/:projectId/ops/dead-letters/replay",
+      "permission": "ack.ops.manage",
+      "crossTenant": true,
+      "body": {}
     }
   ]
 }
