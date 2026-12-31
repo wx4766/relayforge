@@ -691,6 +691,10 @@ export class PatchesService {
       );
     }
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Serialize with merge-authorization approval, which locks the patch row
+      // before recomputing the merge snapshot (RF-017 #1): a verification run
+      // cannot complete between snapshot validation and the approval write.
+      await tx.$queryRaw`SELECT "id" FROM "patch_proposals" WHERE "id" = ${patch.id}::uuid FOR UPDATE`;
       const changed = await tx.verificationRun.updateMany({
         where: { id: run.id, status: 'PENDING' },
         data: {

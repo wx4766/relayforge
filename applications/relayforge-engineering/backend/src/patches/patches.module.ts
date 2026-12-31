@@ -8,14 +8,16 @@ import {
   mergeSnapshotHash,
   type EngineeringMessageSchema,
 } from '@relayforge/engineering-domain';
-import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
-import { DecisionPolicyRegistry, type DecisionResolutionInput } from '../common/decision-policy';
+import {
+  DecisionPolicyRegistry,
+  DecisionPolicyStaleError,
+  type DecisionResolutionInput,
+} from '../common/decision-policy';
 import { DeliveryModule } from '../delivery/delivery.module';
 import { MessageSchemaRegistry } from '../messaging/schema-registry.service';
 import { MessagingModule } from '../messaging/messaging.module';
 import { PolicyService } from '../policy/policy.service';
-import { PrismaService } from '../prisma/prisma.service';
 import { StorageModule } from '../artifacts/storage/storage.module';
 import { GitHubWebhookController } from './github-webhook.controller';
 import { GithubWebhookService } from './github-webhook.service';
@@ -30,9 +32,7 @@ export class EngineeringPatchSchemaRegistrar implements OnModuleInit {
   constructor(
     private readonly registry: MessageSchemaRegistry,
     private readonly decisionPolicies: DecisionPolicyRegistry,
-    private readonly prisma: PrismaService,
     private readonly policy: PolicyService,
-    private readonly audit: AuditService,
     private readonly mergeAuthorization: MergeAuthorizationService,
   ) {}
 
@@ -56,7 +56,7 @@ export class EngineeringPatchSchemaRegistrar implements OnModuleInit {
    * snapshot must still match the current patch/verification/artifact state.
    */
   private async assertMergeApprovalAllowed(input: DecisionResolutionInput): Promise<void> {
-    const { actor, scope, decision, ctx } = input;
+    const { actor, scope, decision, ctx, tx } = input;
     const permission = ENGINEERING_PATCH_PERMISSIONS.MERGE_APPROVE;
     const base = {
       organizationId: scope.organization.id,
@@ -81,7 +81,12 @@ export class EngineeringPatchSchemaRegistrar implements OnModuleInit {
         resourceId: decision.id,
       });
     }
-    const patch = await this.prisma.patchProposal.findFirst({
+    // Serialize against concurrent verification completion / patch updates:
+    // this lock and the one taken by `completeVerificationRun` order both
+    // transactions, so the snapshot validated here cannot change before the
+    // approval commits (RF-017 #1).
+    await tx.$queryRaw`SELECT "id" FROM "patch_proposals" WHERE "id"::text = ${decision.resourceId} FOR UPDATE`;
+    const patch = await tx.patchProposal.findFirst({
       where: { id: decision.resourceId, projectId: decision.projectId },
     });
     if (!patch) {
@@ -112,46 +117,30 @@ export class EngineeringPatchSchemaRegistrar implements OnModuleInit {
         'Merge authorization snapshot payload is missing or corrupted',
       );
     }
-    const current = await this.mergeAuthorization.computeCurrentSnapshot(patch);
+    const current = await this.mergeAuthorization.computeCurrentSnapshot(patch, tx);
     if (!current || current.snapshotHash !== stored.snapshotHash) {
-      // The resources moved after the request was created: expire the stale
-      // pending decision and force a fresh request instead of approving it.
-      const expired = await this.prisma.decision.updateMany({
-        where: { id: decision.id, status: 'PENDING' },
-        data: {
-          status: 'EXPIRED',
-          resolutionNote: 'Merge authorization snapshot changed before approval',
-        },
-      });
-      if (expired.count === 1) {
-        await this.audit.record({
-          organizationId: scope.organization.id,
-          projectId: decision.projectId,
-          actorPrincipalId: actor.principalId,
-          actorKind: actor.kind,
+      // The resources moved after the request was created: refuse the approval
+      // and let the decision runtime expire the stale pending decision.
+      throw new DecisionPolicyStaleError({
+        message: 'Merge authorization snapshot is stale; request a new authorization',
+        note: 'Merge authorization snapshot changed before approval',
+        audit: {
           action: ENGINEERING_PATCH_AUDIT_ACTIONS.MERGE_INVALIDATED,
           resourceType: 'patch_proposal',
           resourceId: patch.id,
-          outcome: 'SUCCESS',
-          requestId: ctx.requestId,
           metadata: {
             decisionId: decision.id,
             reason: 'snapshot_changed_before_approval',
             storedSnapshotHash: stored.snapshotHash,
             currentSnapshotHash: current?.snapshotHash ?? null,
           },
-        });
-      }
-      throw apiError(
-        HttpStatus.CONFLICT,
-        ERROR_CODES.CONFLICT,
-        'Merge authorization snapshot is stale; request a new authorization',
-        {
+        },
+        details: {
           decisionId: decision.id,
           storedSnapshotHash: stored.snapshotHash,
           currentSnapshotHash: current?.snapshotHash ?? null,
         },
-      );
+      });
     }
   }
 }

@@ -574,14 +574,30 @@ export class MergeAuthorizationService {
         };
       }
       if (githubEnabled) {
-        if (!this.github.allowed(stored.snapshot.repository)) {
+        const repository = patch.repository;
+        if (!this.github.allowed(repository)) {
           throw apiError(
             HttpStatus.FORBIDDEN,
             ERROR_CODES.FORBIDDEN,
             'Repository is not allowed for the GitHub merge gate',
           );
         }
-        await this.github.setCommitStatus(stored.snapshot.repository, stored.snapshot.headSha, {
+        // Publish against the live pull request values read and verified in
+        // this call, so the invariant is local to the publish site (RF-017 #4).
+        if (
+          !pr ||
+          pr.state !== 'open' ||
+          pr.merged ||
+          pr.headSha !== stored.snapshot.headSha ||
+          pr.baseRef !== stored.snapshot.targetBranch
+        ) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ERROR_CODES.CONFLICT,
+            'Pull request state changed before merge authorization could be published',
+          );
+        }
+        await this.github.setCommitStatus(repository, pr.headSha, {
           state: 'success',
           description: `Merge authorized by decision ${decision.id.slice(0, 8)}`,
         });
@@ -598,8 +614,8 @@ export class MergeAuthorizationService {
           metadata: {
             decisionId: decision.id,
             snapshotHash: stored.snapshotHash,
-            headSha: stored.snapshot.headSha,
-            repository: stored.snapshot.repository,
+            headSha: pr.headSha,
+            repository,
             githubStatus: 'success',
             context: this.github.statusContext(),
           },
@@ -615,7 +631,7 @@ export class MergeAuthorizationService {
           github: {
             enabled: true,
             status: 'success',
-            detail: `${this.github.statusContext()} = success on ${stored.snapshot.headSha.slice(0, 12)}`,
+            detail: `${this.github.statusContext()} = success on ${pr.headSha.slice(0, 12)}`,
           },
         };
       }
@@ -716,19 +732,20 @@ export class MergeAuthorizationService {
    */
   async computeCurrentSnapshot(
     patch: PatchProposal,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<{ snapshot: MergeSnapshot; snapshotHash: string } | null> {
     if (patch.status !== 'PROPOSED') return null;
     const [patchArtifact, latest] = await Promise.all([
-      this.prisma.artifact.findFirst({
+      client.artifact.findFirst({
         where: { id: patch.patchArtifactId, projectId: patch.projectId, status: 'AVAILABLE' },
       }),
-      this.prisma.verificationRun.findFirst({
+      client.verificationRun.findFirst({
         where: { projectId: patch.projectId, patchProposalId: patch.id },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
     if (!patchArtifact) return null;
-    const verification = await this.validVerification(patch, latest);
+    const verification = await this.validVerification(patch, latest, client);
     if (!verification) return null;
     const snapshot = buildMergeSnapshot({
       projectId: patch.projectId,
@@ -750,6 +767,7 @@ export class MergeAuthorizationService {
   private async validVerification(
     patch: PatchProposal,
     run: VerificationRun | null,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<MergeSnapshot['verification'] | null> {
     if (!run || run.status !== 'PASSED' || run.verifierPrincipalId === patch.authorPrincipalId) {
       return null;
@@ -757,7 +775,7 @@ export class MergeAuthorizationService {
     if (attestationRequired() && !run.attestationVerifiedAt) return null;
     if (run.headSha !== patch.headSha) return null;
     if (!run.reportArtifactId || !run.completedAt) return null;
-    const artifact: Artifact | null = await this.prisma.artifact.findFirst({
+    const artifact: Artifact | null = await client.artifact.findFirst({
       where: { id: run.reportArtifactId, projectId: patch.projectId, status: 'AVAILABLE' },
     });
     if (!artifact) return null;

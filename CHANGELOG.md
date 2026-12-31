@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-31
+
+### Release engineering — v0.1.0（端到端 CI、RF-017 尾项、可信 Runner、发布物）
+
+- **端到端联调纳入 CI**：`.github/workflows/ci.yml` 新增 `e2e` job（postgres + s3mock 服务容器 → migrate → build → API → seed → worker + demo agent → 无头 Chromium 运行 `scripts/console-integration.mjs` 78 条断言），并上传截图与日志作为证据；新增 `image` job 在每个 PR 上校验生产运行时镜像可构建
+- **RF-017 独立审查 5 条非阻断建议全部关闭**：
+  - #1 合并审批领域策略（`patches.module.ts`）改为在决策行 `FOR UPDATE` 事务内评估，并锁补丁行；`completeVerificationRun` 同步加锁，消除审批与验证完成的 TOCTOU；过期/失效路径由 `DecisionPolicyStaleError` 在事务回滚后置 `EXPIRED` 并审计（行为与既有测试一致），新增行锁回归测试
+  - #2 `finalizeArtifact` 补偿删除前复核数据库状态（`AVAILABLE` 且 `storageVersionId` 匹配则跳过；读不到状态时宁留孤儿不删活对象），新增「提交成功但连接报错」回归测试
+  - #3 `deploy/backup/restore-postgres.sh` 校验侧车缺失默认 fail-closed，仅 `--allow-missing-checksum` 显式放行；新增 5 条脚本测试
+  - #4 合并门禁发布 success 直接使用本轮实时读取并校验的 `pr.headSha` 与白名单仓库（`patch.repository`），不再依赖多处相等推导
+  - #5 `deploy/s3/lifecycle-policy.json` 的非当前版本保留/回收语义写入 `production-deployment.md` §4
+- **可信 Runner（P0-2）**：新增 `scripts/trusted-runner.mjs`（`keygen` / `sign` / `run`：运行测试 → Schema 1.1 报告 → 上传不可变工件 → Ed25519 签名 → 提交验证）；`docker-compose.prod.yml` 默认 `VERIFICATION_REQUIRE_ATTESTATION=true` 并透传 `VERIFICATION_TRUSTED_RUNNERS`；新增 `tests/unit/trusted-runner.test.ts` 与 `docs/development/trusted-runner.md`
+- **GitHub 集成定位（P0-4）**：新增 ADR-0021，明确 v0.1 为单租户自托管 fine-grained PAT + 仓库白名单 + 轮换流程，GitHub App 留待 v0.2；补充生产部署文档 token 轮换与安全基线
+- **发布物（P0-5）**：新增 `.github/workflows/release.yml`（tag `v*` → 推送 `ghcr.io/wx4766/relayforge` 镜像 → syft SPDX SBOM → cosign keyless 签名 → GitHub Release）；新增 `docs/releases/v0.1.0.md`
+
 ### Console — industry-grade frontend rebuild
 
 - **设计系统与双主题**：重建 `src/styles/`（`tokens.css` / `base.css` / `components.css` / `layout.css`），统一色彩层级、间距、排版、阴影与动效 tokens；支持亮/暗主题切换并持久化；引入 `AppShell`（可折叠侧栏、面包屑、顶栏、移动端抽屉）、`PageHeader`、`ErrorBoundary`、`CommandPalette`（`⌘/Ctrl+K` 跳转页面/缺陷/审批）

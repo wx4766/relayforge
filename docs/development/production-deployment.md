@@ -142,6 +142,20 @@ Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<
 
 日志统一为单行 JSON（`timestamp`、`level`、`service`、`context`、`message`，以及存在时的 `traceId` / `params` / `stack`），可直接被 Docker/ Loki / ELK 采集。审计事件在 `metadata.traceId` 中携带关联 ID。
 
+### 3.5 验证策略与可信 Runner
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VERIFICATION_REQUIRE_ATTESTATION` | **`true`**（生产 compose） | 强制 PASSED/FAILED 结果携带已验证的可信 Runner 证明；无证明或签名无效一律 400 |
+| `VERIFICATION_TRUSTED_RUNNERS` | 空（fail-closed） | `{"<issuer>":"<base64 DER SPKI Ed25519 公钥>"}`；未配置任何公钥时不信任任何签发者 |
+| `VERIFICATION_MAX_SKIPPED_RATIO` | `0` | PASSED 报告允许的最大 skipped 比例 |
+
+使用 `scripts/trusted-runner.mjs` 生成密钥、执行测试、生成 Schema 1.1 报告、签名并提交，完整步骤见 `docs/development/trusted-runner.md`。要点：
+
+- 私钥只保存在 Runner 主机/CI secret（`runner-private.pem`，0600）；API 只配置公钥。
+- 生产升级前必须完成 `keygen` 并把 `VERIFICATION_TRUSTED_RUNNERS` 写入环境，否则独立验证会被拒绝（这是预期的 fail-closed 行为）。
+- 证明绑定 `verificationRunId`、`headSha`、`reportSha256`、`repository`，默认 24h 内有效。
+
 ---
 
 ## 4. 备份与恢复
@@ -161,8 +175,8 @@ Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<
    DATABASE_URL=postgresql://relayforge:PASS@new-db:5432/relayforge_restore \
      node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
    ```
-   `restore-postgres.sh` 先校验 `.sha256`，再以 `--clean --if-exists --single-transaction` 恢复。
-4. **S3**：启用版本控制 + 跨桶/跨区域复制；在应用生命周期策略前先备份；恢复后抽查 AVAILABLE 工件对象存在且 SHA-256 匹配。
+   `restore-postgres.sh` 先校验 `.sha256`，再以 `--clean --if-exists --single-transaction` 恢复。校验侧车缺失默认**拒绝恢复**（fail-closed）；仅当明确处理无侧车的历史备份时才加 `--allow-missing-checksum`。
+4. **S3**：启用版本控制 + 跨桶/跨区域复制；在应用生命周期策略前先备份；恢复后抽查 AVAILABLE 工件对象存在且 SHA-256 匹配。注意 `deploy/s3/lifecycle-policy.json` 只保留最近 3 个非当前版本、90 天后回收非当前版本——当前对象不可变不受影响，但**超期历史版本不可再取**；若合规要求长期留存历史版本，需调整规则并单独归档。
 5. **演练**：`node scripts/backup-restore-drill.mjs` 自动完成「备份 → 恢复到新库 → 对比每表行数 → 启动构建后的 API → 业务读写 + 工件（真实 S3）下载校验 → 清理」。建议每月至少执行一次并归档输出（见 `phase4-production-readiness.md` §3 的实测记录）。
 
 ---
@@ -201,6 +215,7 @@ docker compose -f docker-compose.prod.yml ps
 | `auth_jwt_secret` | 更新文件 → `docker compose up -d api worker`；旧 token 立即失效（用户需重新登录） |
 | `s3_access_key` / `s3_secret_key` | 先在存储端创建新密钥 → 更新文件 → 滚动重启 API/Worker → 撤销旧密钥 |
 | `github_webhook_secret` | 在 GitHub 仓库 Webhook 设置中同步更新 → 更新文件 → 重启 API（期间投递会验签失败并记录 `github.webhook.invalid_signature`） |
+| `github_token` | v0.1 为单租户 fine-grained PAT（见 ADR-0021）：GitHub 端新建最小权限 token（Contents/Pull requests/Commit statuses 按需，Metadata Read）→ 更新 `github_token` secret → 滚动重启 API → 撤销旧 token；建议 ≤ 90 天轮换，人员变动或疑似泄露立即轮换 |
 | `database_url` / `postgres_password` | 先在 PostgreSQL 改密 → 更新 `database_url` 与 `postgres_password` → 重启 API/Worker；或使用连接池时按变更窗口处理 |
 
 ### 6.3 故障处置速查
@@ -223,3 +238,5 @@ docker compose -f docker-compose.prod.yml ps
 - 应用：`TRUST_PROXY=1` 仅信任 nginx；登录/Agent 认证/公告均有限流；所有受保护路由强制认证与授权（137 路由 = 9 公开 + 128 受保护，含 117 跨租户防护）；Webhook 强制 HMAC 校验与 delivery 去重；分支保护要求 `relayforge/merge-authorization`。
 - 审计：所有敏感操作落 `audit_events`，含 `traceId`、actor、outcome；密文不进入审计/日志/错误响应（由 `tests/security/phase4-security.security.test.ts` 覆盖）。
 - 独立审查：RF-017 审查包见 `docs/development/rf-017-review-pack.md`。
+- GitHub 集成：v0.1 采用单租户 fine-grained PAT + 仓库白名单 + `<NAME>_FILE` 注入，支持范围与轮换见 `docs/decisions/ADR-0021-github-integration-authentication.md`。
+- 验证可信：生产默认 `VERIFICATION_REQUIRE_ATTESTATION=true`，独立验证必须由已配置公钥的可信 Runner 签名（`docs/development/trusted-runner.md`）。

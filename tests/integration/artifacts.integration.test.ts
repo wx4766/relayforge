@@ -6,6 +6,7 @@ import { ARTIFACT_DEFAULTS, AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
 import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
 import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+import { PrismaService } from '../../applications/relayforge-engineering/backend/src/prisma/prisma.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {
@@ -769,6 +770,55 @@ describe.skipIf(!testDatabaseUrl)('M5 Evidence (artifact metadata, upload, downl
       pending.bytes,
     );
   });
+  it('does not compensate a promoted final object when the finalize commit actually succeeded (RF-017 #2)', async () => {
+    const pending = await createPending(tenant.member.token, { name: 'commit-lost.txt' });
+    const artifactId = pending.response.body.artifact.id as string;
+    storage.putObject(pending.key!, pending.bytes, 'text/plain');
+    const appPrisma = app.get(PrismaService);
+    const originalTransaction = appPrisma.$transaction.bind(appPrisma);
+    let injected = false;
+    // Simulate a commit that succeeds server-side while the client observes a
+    // connection error: the finalize catch path runs after the row is AVAILABLE.
+    const transactionSpy = vi.spyOn(appPrisma, '$transaction').mockImplementation(((
+      ...args: unknown[]
+    ) => {
+      const result = (originalTransaction as (...a: unknown[]) => Promise<unknown>)(...args);
+      return result.then((value) => {
+        if (
+          !injected &&
+          value &&
+          typeof value === 'object' &&
+          (value as { id?: string }).id === artifactId &&
+          (value as { status?: string }).status === 'AVAILABLE'
+        ) {
+          injected = true;
+          throw new Error('simulated connection loss after commit');
+        }
+        return value;
+      });
+    }) as typeof appPrisma.$transaction);
+    const deleteSpy = vi.spyOn(storage, 'deleteObject');
+    let status = 0;
+    try {
+      const response = await api(app)
+        .post(`${artifactsPath()}/${artifactId}/finalize`)
+        .set(bearer(tenant.member.token));
+      status = response.status;
+    } finally {
+      transactionSpy.mockRestore();
+    }
+    expect(injected).toBe(true);
+    expect(status).toBe(500);
+    // The committed artifact stays AVAILABLE and the promoted object is intact.
+    const stored = await prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } });
+    expect(stored.status).toBe('AVAILABLE');
+    expect(stored.storageVersionId).toBeTruthy();
+    const finalKey = ArtifactsService.storageKeyFor(tenant.projectId, artifactId);
+    expect(storage.getObject(finalKey)).toEqual(pending.bytes);
+    expect(deleteSpy).not.toHaveBeenCalledWith(finalKey);
+    deleteSpy.mockRestore();
+  });
+
   it('survives staging cleanup failures, remove failures and legacy rows without staging keys', async () => {
     // Staging cleanup failure after a successful promotion must not fail finalize.
     const pending = await createPending(tenant.admin.token, { name: 'cleanup.txt' });

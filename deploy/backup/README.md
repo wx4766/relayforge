@@ -27,6 +27,9 @@ BACKUP_DIR=/var/backups/relayforge BACKUP_RETENTION_DAYS=14 BACKUP_RETENTION_COU
 # Restore into a NEW database (verifies checksum + single transaction)
 ./deploy/backup/restore-postgres.sh /var/backups/relayforge/relayforge-<stamp>.dump \
   postgresql://relayforge:PASS@new-db:5432/relayforge_restore
+# The `<dump>.sha256` sidecar is mandatory: a missing sidecar fails closed
+# (integrity verification cannot be skipped silently). Only for deliberate
+# recovery of a legacy dump without a sidecar, pass --allow-missing-checksum.
 
 # Apply migrations against the restored DB; a current dump is already at head
 # ("No pending migrations to apply") and older dumps roll forward idempotently.
