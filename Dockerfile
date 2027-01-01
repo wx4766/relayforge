@@ -4,8 +4,9 @@
 #   build   — installs the workspace, builds all libraries/backend/frontend
 #             and produces a pruned production deployment under /out.
 #   runtime — the API + worker + migrate image (single artifact); the worker
-#             runs `node dist/worker.js`, migrations run the bundled Prisma CLI
-#             (`node node_modules/prisma/build/index.js migrate deploy`).
+#             runs `node dist/worker.js`, migrations run `scripts/migrate-all.mjs`
+#             over the split ACK Core / Domain Pack directories with the bundled
+#             Prisma CLI.
 #
 # The console is built in the build stage and served by the API through
 # FRONTEND_DIST_DIR (single-origin deployment behind the TLS reverse proxy).
@@ -44,6 +45,8 @@ WORKDIR /app
 
 COPY --from=build --chown=node:node /out ./
 COPY --from=build --chown=node:node /app/applications/relayforge-engineering/frontend/dist ./frontend-dist
+COPY --from=build --chown=node:node /app/scripts/migrate-all.mjs ./scripts/migrate-all.mjs
+COPY --from=build --chown=node:node /app/domain-packs ./domain-packs
 
 USER node
 EXPOSE 3000

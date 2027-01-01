@@ -1,0 +1,19 @@
+{
+  "name": "@relayforge/ack-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ACK (Agent Collaboration Kernel) reusable runtime primitives and Domain Pack registry — domain-agnostic",
+  "license": "Apache-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

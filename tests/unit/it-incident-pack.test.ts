@@ -103,7 +103,7 @@ describe('RF-018 — IT Incident Pack manifest and ACK Core boundary', () => {
     );
 
     const forbidden = /\b(incident|defect|patch|pullRequest|commit|testReport|codeReview|bug)\b/i;
-    for (const pkg of ['ack-core', 'ack-api', 'ack-adapters', 'ack-sdk']) {
+    for (const pkg of ['ack-core', 'ack-runtime', 'ack-api', 'ack-adapters', 'ack-sdk']) {
       const source = join(ROOT, 'packages', pkg, 'src/index.ts');
       const code = stripComments(readFileSync(source, 'utf8'));
       expect(code, `domain vocabulary leaked into ${pkg}`).not.toMatch(forbidden);

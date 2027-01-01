@@ -7,6 +7,11 @@ import {
   type AuthorizationDenyReason,
 } from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
+import {
+  evaluateRolePermission,
+  isAclControllablePermission,
+  isHumanOnlyPermission,
+} from '@relayforge/ack-runtime';
 import type {
   AgentRegistration,
   Artifact,
@@ -74,8 +79,8 @@ export interface OutOfScopeInput {
   requestId?: string;
 }
 
-const HUMAN_ONLY = new Set<string>(HUMAN_ONLY_PERMISSIONS);
-const ACL_CONTROLLABLE = new Set<string>(ACL_CONTROLLABLE_PERMISSIONS);
+const HUMAN_ONLY: readonly string[] = HUMAN_ONLY_PERMISSIONS;
+const ACL_CONTROLLABLE: readonly string[] = ACL_CONTROLLABLE_PERMISSIONS;
 
 /**
  * Central server-side policy decision point (ADR-0008).
@@ -112,7 +117,7 @@ export class PolicyService {
 
   async roleHasPermission(roleKey: string, permission: string): Promise<boolean> {
     const map = await this.loadRolePermissions();
-    return map.get(roleKey)?.has(permission) ?? false;
+    return evaluateRolePermission(map.get(roleKey), permission);
   }
 
   /** Records an authorization denial and throws the corresponding HTTP error. */
@@ -167,7 +172,7 @@ export class PolicyService {
   }
 
   private assertHumanAllowed(actor: AuthenticatedPrincipal, permission: string): boolean {
-    return actor.kind === 'AGENT' && HUMAN_ONLY.has(permission);
+    return actor.kind === 'AGENT' && isHumanOnlyPermission(permission, HUMAN_ONLY);
   }
 
   async requireOrganization(
@@ -353,7 +358,7 @@ export class PolicyService {
   }
 
   private isAclControllable(permission: string): boolean {
-    return ACL_CONTROLLABLE.has(permission);
+    return isAclControllablePermission(permission, ACL_CONTROLLABLE);
   }
 
   /**

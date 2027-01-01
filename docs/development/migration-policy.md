@@ -4,9 +4,9 @@
 
 ## 规则
 
-1. **单一事实源**：`applications/relayforge-engineering/backend/prisma/schema.prisma`。迁移 SQL 位于同目录 `prisma/migrations/<timestamp>_<name>/migration.sql` 并入库。
+1. **单一事实源**：`applications/relayforge-engineering/backend/prisma/schema.prisma`。ACK Core 迁移 SQL 位于同目录 `prisma/migrations/<timestamp>_<name>/migration.sql`，Domain Pack 迁移 SQL 位于 `domain-packs/<pack-id>/migrations/<timestamp>_<name>/migration.sql`（Q-08 已关闭）。
 2. **只追加**：已合入 `main` 的 Migration 不得原地修改；修正必须新增 Migration。
-3. **可重复执行**：在环境与 CI 中只使用 `prisma migrate deploy`（幂等）。`prisma migrate dev` 仅用于本地生成迁移。
+3. **可重复执行**：在环境与 CI 中统一使用 `pnpm migrate:all` / `backend#prisma:migrate:deploy`（`scripts/migrate-all.mjs`：校验核心/领域表边界后按全局时间序合并并调用原生 `prisma migrate deploy`，幂等）。`prisma migrate dev` 仅用于本地生成迁移。
 4. **干净库验证**：每个 Migration 合入前必须通过 `pnpm test:migration`（真实 PostgreSQL 16，应用两次 deploy 并校验迁移历史不变）。
 5. **归属边界**：ACK 通用表与 Domain Pack 领域表分目录管理；ACK Core 不得创建或修改领域表（05 §3.4）。
 6. **手工 SQL**：Prisma Schema 无法表达的 RLS 策略、`SKIP LOCKED` 索引、部分索引等写入手工 Migration SQL，并在 SQL 顶部注释用途与回滚方式。
@@ -103,7 +103,7 @@ TEST_DATABASE_URL=postgresql://relayforge:relayforge@localhost:5432/relayforge_t
   - 新增枚举 `DefectCaseStatus`（`SUSPECTED`、`EVIDENCE_COLLECTION`、`INVESTIGATING`、`NEED_MORE_EVIDENCE`、`CONFIRMED`、`NOT_A_DEFECT`、`DUPLICATE`）。
   - 新增领域表 2 张（RelayForge Engineering Pack 拥有）：`defect_cases`（`project_id NOT NULL`、FK→`projects` CASCADE、`work_item_id` 唯一逻辑引用、定性字段、`(project_id, status, created_at)` 等索引）与 `defect_case_evidence`（唯一 `(defect_case_id, artifact_id)`，索引 `(project_id, defect_case_id)`、`(artifact_id)`）。
   - 幂等种子：4 项领域权限、9 条角色权限（`ON CONFLICT DO NOTHING`），累计 43 权限 / 5 角色 / 87 条角色权限映射（权限扩展待人类批准后随合并生效）。
-  - **已知偏离（Q-08 / doc-errata #13）**：领域表暂与 ACK 通用表共用 `prisma/migrations` 目录（以迁移名前缀与文件头标注归属）；05 §3.4 / AGENTS §5 的“分目录管理”顺延到 M9 抽取时执行。
+  - **Q-08 / doc-errata #13 已关闭（RF-019）**：3 条领域迁移物理拆至 `domain-packs/relayforge-engineering/migrations/`，核心目录保留 10 条；`scripts/migrate-all.mjs` 自动校验双向表边界与全局时间序，见 `docs/development/rf-019-ack-runtime-extraction.md`。
   - 仅新增表/枚举/索引/外键（`defect_cases.project_id`），不修改 ACK 既有表、不删列、不回填数据。
 - 不引入破坏性变更；`pnpm test:migration` 校验 38 张表、43/5/87 种子、`messages_immutable` 触发器、`message_artifacts_artifact_id_fkey`、七条迁移记录与幂等重跑。
 - 回滚策略：forward-fix 新迁移；本迁移无 DROP/类型收窄/数据回填。

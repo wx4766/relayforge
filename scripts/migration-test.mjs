@@ -6,7 +6,7 @@
  *   1. Prisma schema is valid.
  *   2. `prisma migrate deploy` applies all migrations on a clean database.
  *   3. The expected table exists and `_prisma_migrations` records the migration.
- *   4. Re-running `prisma migrate deploy` is a no-op (idempotent, safe re-deploy).
+ *   4. Re-running `prisma:migrate:deploy` is a no-op (idempotent, safe re-deploy).
  *
  * Uses TEST_DATABASE_URL when provided (CI service container); otherwise starts
  * the docker-compose PostgreSQL service under an isolated project name.
@@ -122,10 +122,16 @@ async function main() {
   }
 
   const backendFilter = ['--filter', '@relayforge/engineering-backend', 'exec'];
+  const migrateScript = [
+    '--filter',
+    '@relayforge/engineering-backend',
+    'run',
+    'prisma:migrate:deploy',
+  ];
   const validateOut = run('pnpm', [...backendFilter, 'prisma', 'validate']);
   assert(validateOut.includes('The schema'), 'prisma schema is valid');
 
-  const firstDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
+  const firstDeploy = run('pnpm', migrateScript);
   assert(
     /migrations? found|Applying migration|No pending migrations/.test(firstDeploy),
     'prisma migrate deploy completed',
@@ -286,7 +292,7 @@ async function main() {
       'Phase 4 health/lifecycle indexes exist on inbox_entries and artifacts',
     );
 
-    const secondDeploy = run('pnpm', [...backendFilter, 'prisma', 'migrate', 'deploy']);
+    const secondDeploy = run('pnpm', migrateScript);
     assert(
       secondDeploy.includes('No pending migrations to apply'),
       're-running migrate deploy is a no-op (idempotent)',

@@ -13,7 +13,7 @@
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
-    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:deploy": "node ../../../scripts/migrate-all.mjs",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:status": "prisma migrate status",
     "bootstrap": "tsx src/cli/bootstrap.ts"
@@ -39,6 +39,7 @@
     "@prisma/client": "6.19.3",
     "@relayforge/ack-api": "workspace:*",
     "@relayforge/ack-core": "workspace:*",
+    "@relayforge/ack-runtime": "workspace:*",
     "@relayforge/engineering-domain": "workspace:*",
     "@relayforge/engineering-integrations": "workspace:*",
     "class-transformer": "0.5.1",

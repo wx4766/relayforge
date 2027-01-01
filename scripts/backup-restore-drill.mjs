@@ -388,7 +388,7 @@ async function main() {
     // the backup is at the current schema head.
     const migrate = spawnSync(
       'pnpm',
-      ['--filter', '@relayforge/engineering-backend', 'exec', 'prisma', 'migrate', 'deploy'],
+      ['--filter', '@relayforge/engineering-backend', 'run', 'prisma:migrate:deploy'],
       {
         cwd: repoRoot,
         encoding: 'utf8',

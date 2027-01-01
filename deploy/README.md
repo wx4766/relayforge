@@ -26,7 +26,7 @@ and backup/restore tooling.
        optional OTel Collector (traces/metrics/logs) → backends
 ```
 
-`relayforge-migrate` runs `prisma migrate deploy` once per deployment before API
+`relayforge-migrate` runs `scripts/migrate-all.mjs` (split ACK Core / Domain Pack directories, native `prisma migrate deploy`) once per deployment before API
 and worker start (`depends_on: service_completed_successfully`).
 
 ## Image
@@ -44,7 +44,7 @@ and worker start (`depends_on: service_completed_successfully`).
   inherited check because it does not serve HTTP; worker health is observed via
   the API at `/api/v1/health/worker`). Runs as API (`node dist/main.js`), worker
   (`node dist/worker.js`) or migrations
-  (`node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma`).
+  (`node scripts/migrate-all.mjs`).
 
 ```bash
 # Build (override the npm registry when needed)

@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### RF-019 ACK Runtime 抽取与 Q-08 迁移分目录
+
+- 新增 `@relayforge/ack-runtime`：通用 `SchemaRegistry`、策略/退避/租约纯函数、`DomainPackManifest` 校验、`DomainPackRegistry`（兼容性与契约冲突检测，ACK 通用契约可共享）、分目录迁移计划；新包 7 条单测，lines 98.48%
+- 宿主真实消费：`MessageSchemaRegistry extends SchemaRegistry`、`PolicyService` 三个策略纯函数、`deliveryRetryDelaySeconds` 委托 `computeBackoffSeconds`
+- 新增 `domain-packs/relayforge-engineering/domain-pack.yaml`（10 消息契约 / 4 Artifact 类型 / 2 决策类型 / 5 领域表），与 RF-018 的 `it-incident` 包共同由 Registry 注册
+- 关闭 **Q-08**：3 条领域迁移（`m6_defect_case_domain`、`m7_patch_verification_merge`、`p1_runner_attestation`）物理迁入 `domain-packs/relayforge-engineering/migrations/`，核心目录保留 10 条；`scripts/migrate-all.mjs` 双向边界校验 + 全局时间序执行原生 `prisma migrate deploy`，CI、备份演练与生产镜像入口统一切换，并兼容工作区/生产镜像目录布局
+- 全量 `pnpm test:ci`：**86 文件 / 408 条 / 0 skipped**（+2 / +10）；覆盖率 lines 93.01%（+0.09pp）/ stmts 91.65% / funcs 97.69% / branches 82.71%；`pnpm test:migration` 13 迁移 / 44 表 / 51 权限 + 幂等通过；记录见 `docs/development/rf-019-ack-runtime-extraction.md`
+
 ### RF-018 IT Incident Pack（Phase 5）
 
 - 新增 `domain-packs/it-incident/`（`domain-pack.yaml`、`schemas/messages.ts`、`README.md`）：以 `ack.domain/v1` Manifest 声明 4 个版本化消息 Schema、2 个通用 Workflow、1 个通用 Decision Type、3 个 Artifact 类型；`migrations.namespace: none`，零 ACK/后端代码修改、零新增表

@@ -12,6 +12,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@relayforge/ack-core': fromRoot('./packages/ack-core/src/index.ts'),
+      '@relayforge/ack-runtime': fromRoot('./packages/ack-runtime/src/index.ts'),
       '@relayforge/ack-api': fromRoot('./packages/ack-api/src/index.ts'),
       '@relayforge/ack-sdk': fromRoot('./packages/ack-sdk/src/index.ts'),
       '@relayforge/ack-adapters': fromRoot('./packages/ack-adapters/src/index.ts'),
