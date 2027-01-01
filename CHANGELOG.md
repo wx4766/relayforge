@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### RF-018 IT Incident Pack（Phase 5）
+
+- 新增 `domain-packs/it-incident/`（`domain-pack.yaml`、`schemas/messages.ts`、`README.md`）：以 `ack.domain/v1` Manifest 声明 4 个版本化消息 Schema、2 个通用 Workflow、1 个通用 Decision Type、3 个 Artifact 类型；`migrations.namespace: none`，零 ACK/后端代码修改、零新增表
+- 新增 `tests/eval/it-incident-pack.eval.test.ts` 5 条真实事故场景（SEV1 检测分诊与闭合 Schema 校验、诊断证据不可变、缓解执行租约 fencing、独立人类审批门、跨团队隔离与 DLQ 恢复）与 `tests/unit/it-incident-pack.test.ts` 3 条契约/边界校验
+- 全量 `pnpm test:ci`：**84 文件 / 398 条 / 0 skipped**（+2 文件 / +8 条）；覆盖率维持 lines 92.92% / stmts 91.53% / funcs 97.73% / branches 82.33%；记录见 `docs/development/rf-018-incident-pack.md`
+
 ### P1-5 真实生产 Compose 部署演练
 
 - **演练结论**：自建生产镜像 `relayforge:prod-drill`（552 MB）起真实生产栈（postgres + 一次性 migrate 13 条 + api + worker + TLS nginx + Docker secrets），完成 TLS 1.2/1.3 握手与 TLS 1.1 拒绝、HTTP→HTTPS 301、HSTS/安全头、`/health/{ready,dependencies,worker}`、控制台静态页；经 TLS 执行 `demo-seed` 与浏览器黄金路径（20 张截图、0 控制台错误）；DLQ 列表端点 200；对生产库 `backup-restore-drill` **DRILL PASSED**（44 表 / 13 迁移 / 261 行，dump 173,615 字节 / sha256 `1488c39c…6278` / tocEntries 388，恢复后逐表一致、迁移幂等、WorkItem 读写、`demo-checkout-error.log` 工件下载摘要匹配）；真实 dump 异地归档 `verified=1`。记录见 `docs/development/p1-5-production-compose-drill.md`
