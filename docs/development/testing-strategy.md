@@ -193,4 +193,6 @@
 
 > 截至 P1-4 交付：全量 `pnpm test:ci` **81 文件 / 386 条 / 0 skipped**，覆盖率 lines 92.86%（4422/4762）、statements 91.48%（4628/5059）、functions 97.63%（990/1014）、branches 82.25%（3026/3679）；`pnpm check:authz` 139 路由（9 公开 + 130 受保护）、`pnpm check:api-docs` 139 操作；`pnpm test:arch` 215 文件 / 7 规则、`pnpm check:secrets` 491 文件；`docker compose -f docker-compose.prod.yml -f deploy/observability/docker-compose.observability.yml config` 合并校验通过。
 
-> 截至 P1-5 交付：全量 `pnpm test:ci` **82 文件 / 390 条 / 0 skipped**，覆盖率 lines 92.92%（4425/4762）、statements 91.53%（4631/5059）、functions 97.73%（991/1014）、branches 82.33%（3029/3679）；新增 `tests/unit/check-secrets.test.ts` 4 条；`pnpm check:secrets` 扫描 466 文件 / 5 规则通过（忽略 gitignored 运行时目录）；真实生产 Compose 部署演练见 `docs/development/p1-5-production-compose-drill.md`。
+> 截至 RF-018 交付：全量 `pnpm test:ci` **84 文件 / 398 条 / 0 skipped**（含 IT Incident Pack 5 条 Eval + 3 条契约单测）
+>
+> P1-5 交付基线：全量 `pnpm test:ci` **82 文件 / 390 条 / 0 skipped**，覆盖率 lines 92.92%（4425/4762）、statements 91.53%（4631/5059）、functions 97.73%（991/1014）、branches 82.33%（3029/3679）；新增 `tests/unit/check-secrets.test.ts` 4 条；`pnpm check:secrets` 扫描 466 文件 / 5 规则通过（忽略 gitignored 运行时目录）；真实生产 Compose 部署演练见 `docs/development/p1-5-production-compose-drill.md`。

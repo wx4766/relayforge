@@ -128,7 +128,7 @@ PROPOSED --(合并 + 无有效批准 / SHA / Base / 过期 / 证据失效)--> ME
 | P1 | RF-015 | 真实 S3 + 公网 Webhook Dogfood | 4 | ⬜ |
 | P1 | RF-016 | 备份恢复与故障注入 | 4 | ⬜ |
 | P1 | RF-017 | 独立安全审查 | 4 | ⬜ |
-| P2 | RF-018 | Incident Pack 验证 ACK 通用性 | 5 | ⬜ |
+| P2 | RF-018 | Incident Pack 验证 ACK 通用性 | 5 | ✅ 见 `docs/development/rf-018-incident-pack.md` |
 | P2 | RF-019 | ACK Runtime 抽取 | 6 | ⬜ |
 | P2 | RF-020 | 开源 v0.1 发布门禁 | 6 | ⬜ |
 

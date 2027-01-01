@@ -1,0 +1,42 @@
+apiVersion: ack.domain/v1
+kind: DomainPack
+metadata:
+  id: relayforge-it-incident
+  name: IT Incident Collaboration
+  version: 0.1.0
+  description: >-
+    Lightweight IT incident triage, diagnostic evidence, mitigation and closure
+    pack implemented exclusively with ACK Core primitives (RF-018 generality proof).
+compatibility:
+  ackCore: '>=0.1.0 <0.2.0'
+
+contracts:
+  # Registry keys in `schema@version` form (MessageSchemaRegistry.key).
+  messageSchemas:
+    - relayforge.it-incident.incident.detected@1.0
+    - relayforge.it-incident.diagnostic.submitted@1.0
+    - relayforge.it-incident.mitigation.proposed@1.0
+    - relayforge.it-incident.resolution.approved@1.0
+  eventSchemas: []
+  workflows:
+    - ack.workflow.approval-gate
+    - ack.workflow.event-gate
+  decisionTypes:
+    - ack.decision.generic
+  artifactTypes:
+    - relayforge.it-incident.log
+    - relayforge.it-incident.metric-snapshot
+    - relayforge.it-incident.postmortem
+  # No domain-specific permissions: all authorization is enforced by ACK Policy.
+  policies: []
+  migrations:
+    namespace: none
+    baseline: null
+    ownedTables: []
+  domainReferences:
+    - incident:<severity>:<service>
+
+extensibility:
+  ackCoreChanges: 0
+  newDomainTables: 0
+  backendChanges: 0
