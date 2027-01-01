@@ -2,7 +2,7 @@
 
 > **适用版本**：主分支 `main`（Phase 4 生产就绪包，RF-015 / RF-016 / RF-017）
 > **交付物**：根 `Dockerfile`、`.dockerignore`、`docker-compose.prod.yml`、`deploy/`（nginx / secrets / s3 / backup / observability）
-> **配套文档**：`deploy/README.md`（包结构说明）、`deploy/secrets/README.md`（密文清单）、`deploy/backup/README.md`（备份恢复）、`docs/development/ops-runbook.md`（运维闭环：DLQ 重放 / 定时备份 / Collector / KPI 巡检）、`docs/development/phase4-production-readiness.md`（实施与验证记录）
+> **配套文档**：`deploy/README.md`（包结构说明）、`deploy/secrets/README.md`（密文清单）、`deploy/backup/README.md`（备份恢复）、`docs/development/ops-runbook.md`（运维闭环：DLQ 重放 / 定时备份 / Collector / KPI 巡检）、`docs/development/phase4-production-readiness.md`（实施与验证记录）、`docs/development/p1-5-production-compose-drill.md`（P1-5 真实生产 Compose 部署演练记录）
 
 ---
 
@@ -14,7 +14,7 @@
 | 域名与证书 | 解析到部署主机；`deploy/certs/fullchain.pem` 与 `privkey.pem` 就位 | `openssl x509 -in deploy/certs/fullchain.pem -noout -dates` |
 | PostgreSQL | 容器内 `postgres:16-alpine`（compose 自带，数据卷 `relayforge_pgdata`） | `docker compose ps` 中 healthy |
 | S3 兼容存储 | 已启用 **Bucket Versioning**；桶策略最小权限（Get/Put/Delete/List/GetBucketVersioning/GetBucketLocation）；已应用 `deploy/s3/lifecycle-policy.json` | 部署后 `GET /api/v1/health/dependencies` 显示 `objectStorage.versioning = "Enabled"` |
-| 密文文件 | 按 `deploy/secrets/README.md` 写入 `deploy/secrets/*`（gitignored，权限 600） | 文件存在且非空；数据库 URL 中的密码与 `postgres_password` 一致 |
+| 密文文件 | 按 `deploy/secrets/README.md` 写入 `deploy/secrets/*`（gitignored；**`chown 1000:1000` + `chmod 440`**——容器以非 root `node`（uid 1000）运行，Compose `file:` secrets 按宿主属主/权限绑定，`root:root 0600` 会在容器内 `EACCES` 阻止启动） | 文件存在且非空；`ls -ln deploy/secrets` 显示 `1000 1000`；数据库 URL 中的密码与 `postgres_password` 一致 |
 | 环境变量 | 主机 `.env` 或编排平台提供 `S3_ENDPOINT`、`S3_BUCKET`、`CONSOLE_BASE_URL`、`GITHUB_ALLOWED_REPOSITORIES` 等（见 `docker-compose.prod.yml`） | `docker compose config` 无未解析变量 |
 | 出站网络 | API/Worker 可访问 GitHub API（若启用 GitHub 集成）与 OTLP 端点（若启用 OTel） | `/health/dependencies` 的 `github.status = "ok"` |
 
@@ -30,7 +30,8 @@ mkdir -p deploy/secrets deploy/certs
 # 按 deploy/secrets/README.md 逐个写入：
 #   postgres_password, database_url, auth_jwt_secret,
 #   s3_access_key, s3_secret_key, github_token, github_webhook_secret
-chmod 600 deploy/secrets/*
+chown 1000:1000 deploy/secrets/*
+chmod 440 deploy/secrets/*   # 只读 440：容器内以 uid/gid 1000 读取
 
 # 2) 放置 TLS 证书
 #   deploy/certs/fullchain.pem, deploy/certs/privkey.pem
@@ -56,7 +57,7 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f migrate api worker nginx
 ```
 
-启动顺序由 Compose 保证：`postgres`（healthy）→ `migrate`（`prisma migrate deploy`，退出码 0）→ `api` / `worker`（healthy 后 `nginx` 启动）。
+启动顺序由 Compose 保证：`postgres`（healthy）→ `migrate`（`prisma migrate deploy`，退出码 0）→ `api` / `worker`（`worker` 不监听端口，Compose 已 `healthcheck: disable`，镜像继承的 3000 端口探测不适用于它；Worker 健康通过 API 的 `/api/v1/health/worker` 观测）→ `nginx` 在 `api` healthy 后启动。
 
 ### 2.1 初始化首个管理员
 
@@ -189,7 +190,7 @@ Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<
 2. 加载 `deploy/observability/prometheus-alerts.yml`（10 条规则）：outbox 积压、PROCESSING 卡住、DLQ 增长、未授权合并、inbox 年龄、Agent 心跳过期、Artifact finalize 失败、Verification 失败、越权拒绝尖峰、GitHub 限流。
 3. 健康探针接入编排：
    - Kubernetes：`livenessProbe=/api/v1/health/live`，`readinessProbe=/api/v1/health/ready`（失败摘流量），`/health/worker` 仅告警。
-   - Compose：已内置 API healthcheck（`node -e fetch(.../health/ready)`），避免依赖镜像内的 curl。
+   - Compose：已内置 API healthcheck（`node -e fetch(.../health/ready)`），避免依赖镜像内的 curl；`worker` 服务显式 `healthcheck: disable`（镜像级 `HEALTHCHECK` 探测的是 API 的 3000 端口，Worker 不监听 HTTP），其健康由 `/api/v1/health/worker` 与告警覆盖。
 4. 日志中 `traceId` 与 OTel span、审计 `metadata.traceId` 可双向定位（请求 → outbox → worker → GitHub）。
 
 ---

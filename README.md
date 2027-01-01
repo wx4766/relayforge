@@ -34,8 +34,9 @@
 | 规模基准（M8-03） | ✅ 100 Agents 实测：17/17 正确性检查通过；12,200 投递 0 死信；排空瓶颈在单 Worker（~137 deliveries/s，10,000 条群 fan-out 73s）；读路径/鉴权/连接池均有富余；见 `docs/development/scale-benchmark.md` 与 `docs/development/scale-benchmark-results/` |
 | Agent Eval 九套（M8-04） | ✅ 9 文件 / 18 条全绿：`collaboration` / `handoff` / `evidence` / `decision` / `reliability` / `security` / `multi-agent-isolation` / `delivery` / `broadcast-audience`，对真实 Nest 应用 + PostgreSQL + Dispatcher 运行；已纳入 `pnpm test:ci`（78 文件 / 376 条 / 0 skipped）；见 `tests/eval/README.md` |
 | KPI 指标报告（P1-3） | ✅ `scripts/kpi-report.mjs` 只读 SQL 计算愿景 §11 的 11 项 KPI（分子/分母/`no_data` 语义/JSON 含实际 SQL）；集成测试 2 条纳入 `pnpm test:ci`；基线报告归档 `docs/development/kpi-baseline/`；口径见 `docs/development/kpi-metrics.md` |
+| 真实生产 Compose 部署演练（P1-5） | ✅ 自建生产镜像（552 MB）起完整栈（postgres / 一次性 migrate / api / worker / TLS nginx / Docker secrets）：TLS 1.2/1.3 与 1.1 拒绝、安全头、健康探针、TLS 下 dogfood 种子与浏览器黄金路径（20 张截图、0 控制台错误）、DLQ 端点、备份→恢复→工件下载 `DRILL PASSED`（44 表 / 13 迁移 / 261 行，dump 173,615 字节）、异地归档校验；演练发现并修复密文属主/权限（容器 uid 1000）、Worker 继承 API 健康检查与密钥扫描脚本死循环 OOM 三处缺陷；全量 `pnpm test:ci` 82 文件 / 390 条；见 `docs/development/p1-5-production-compose-drill.md` |
 | 运维闭环（P1-4） | ✅ DLQ 列表/重放 API（人类专属 `ack.ops.manage`、`Idempotency-Key`、逐条 `ops.dlq.replayed` 审计、迁移 `20261231120000_p1_ops_dlq_replay`，集成测试 5 条）；定时备份 + 异地归档脚本与 cron（`backup-scheduled.sh` / `offsite-archive.sh` / `relayforge-backup.cron`，脚本测试 3 条）；Collector + Prometheus 生产 overlay 与 `prometheus.yml`；运维手册 `docs/development/ops-runbook.md`；全量 `pnpm test:ci` 81 文件 / 386 条 |
-| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告 + 运维闭环；下一步：P1-5 真实主机部署演练、P2 Incident Pack / 开源门禁）；M9 未开始；见 `docs/development/milestone-tracker.md` |
+| M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告 + 运维闭环 + P1-5 真实生产 Compose 部署演练）；下一步 P2（RF-018 Incident Pack → RF-019 ACK 运行时抽取 → RF-020 开源 v0.1 门禁）；M9 未开始；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
 
@@ -188,6 +189,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - 可观测性（RF-014）：`docs/development/rf-014-opentelemetry.md`
 - Phase 4 生产就绪实施记录：`docs/development/phase4-production-readiness.md`
 - 生产部署与运维手册：`docs/development/production-deployment.md`
+- P1-5 生产 Compose 部署演练记录（TLS / dogfood / 备份恢复留证与两处部署缺陷修复）：`docs/development/p1-5-production-compose-drill.md`
 - RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 

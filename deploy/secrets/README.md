@@ -12,8 +12,16 @@ variables ending in `_FILE`, such as IDE integration settings, are ignored):
 `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `VERIFICATION_TRUSTED_RUNNERS`,
 `POSTGRES_PASSWORD`.
 
-Create the directory and files once on the deployment host (owner-readable
-only). `deploy/secrets/*` and `deploy/certs/*` are gitignored.
+Create the directory and files once on the deployment host. `deploy/secrets/*`
+and `deploy/certs/*` are gitignored.
+
+> **Ownership matters.** Compose `file:` secrets are bind-mounted into the
+> container with the host file's owner and mode, and the production image runs
+> as the non-root `node` user (uid/gid `1000`). A `root:root 0600` file is
+> unreadable inside the container and the API/worker/migrate fail fast at
+> startup with `EACCES ... /run/secrets/...`. After writing the files, make
+> them owned by `1000:1000` and readable only by that owner/group
+> (`0400` or `0440`).
 
 | File | Required | Purpose |
 |---|---|---|
@@ -34,8 +42,14 @@ printf '%s\n' "<s3-access-key>"  > deploy/secrets/s3_access_key
 printf '%s\n' "<s3-secret-key>"  > deploy/secrets/s3_secret_key
 : > deploy/secrets/github_token               # or write a real token
 : > deploy/secrets/github_webhook_secret      # or write the webhook secret
-chmod 600 deploy/secrets/*
+# Container runtime user is uid/gid 1000 (`node`); Compose bind-mounts these
+# files with their host owner/mode, so root-only 0600 files cause EACCES.
+chown 1000:1000 deploy/secrets/*
+chmod 440 deploy/secrets/*
 ```
+
+Verify with `ls -ln deploy/secrets`: every secret file should show
+`-r--r----- 1 1000 1000` (the README itself is not mounted).
 
 For external secret managers (Vault, AWS/GCP Secrets Manager, systemd
 credentials, Kubernetes secrets), mount each secret as a file and keep using
