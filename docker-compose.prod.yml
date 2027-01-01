@@ -145,6 +145,11 @@ services:
       WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
       WORKER_ID: ${WORKER_ID:-relayforge-worker}
     secrets: *app-secrets
+    # The image HEALTHCHECK probes the API port (3000); the worker process does
+    # not serve HTTP, so the inherited check would always report unhealthy.
+    # Worker health is exposed by the API at /api/v1/health/worker instead.
+    healthcheck:
+      disable: true
     networks:
       - backend
 

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### P1-5 真实生产 Compose 部署演练
+
+- **演练结论**：自建生产镜像 `relayforge:prod-drill`（552 MB）起真实生产栈（postgres + 一次性 migrate 13 条 + api + worker + TLS nginx + Docker secrets），完成 TLS 1.2/1.3 握手与 TLS 1.1 拒绝、HTTP→HTTPS 301、HSTS/安全头、`/health/{ready,dependencies,worker}`、控制台静态页；经 TLS 执行 `demo-seed` 与浏览器黄金路径（20 张截图、0 控制台错误）；DLQ 列表端点 200；对生产库 `backup-restore-drill` **DRILL PASSED**（44 表 / 13 迁移 / 261 行，dump 173,615 字节 / sha256 `1488c39c…6278` / tocEntries 388，恢复后逐表一致、迁移幂等、WorkItem 读写、`demo-checkout-error.log` 工件下载摘要匹配）；真实 dump 异地归档 `verified=1`。记录见 `docs/development/p1-5-production-compose-drill.md`
+- **修复演练发现的部署缺陷**：
+  - **F1 密文属主/权限**：Compose `file:` secrets 按宿主权限绑定，镜像以非 root `node`（uid 1000）运行，原文档 `chmod 600`（root:root）导致 `api`/`worker`/`migrate` 启动 `EACCES`；`deploy/secrets/README.md`、`production-deployment.md`、`deploy/README.md` 改为 `chown 1000:1000` + `chmod 440` 并说明原因
+  - **F2 Worker 健康检查**：`worker` 继承镜像级 API `HEALTHCHECK`（探测 3000 端口）导致永远 `unhealthy`；`docker-compose.prod.yml` 为 `worker` 设置 `healthcheck: disable: true`（Worker 健康由 API `/api/v1/health/worker` 与告警覆盖）
+  - **F3 冒烟工具**：`scripts/console-smoke.mjs` 支持 `SMOKE_IGNORE_HTTPS=1` 与 `SMOKE_CHROMIUM_ARGS`（opt-in，用于 TLS/沙箱演练，默认行为不变）
+  - **F4 密钥扫描**：`scripts/check-secrets.mjs` 对无 `g` 标志的 `private-key` 规则在 `while (exec)` 中死循环直至 OOM（本地存在 `deploy/certs/privkey.pem` 即触发）；改为统一提升全局正则、忽略 gitignored 运行时目录，并新增 `tests/unit/check-secrets.test.ts` 4 条
+
 ### P1 运维闭环与规模/评测基线（P1-1 – P1-4）
 
 - **P1-4 运维闭环**：

@@ -40,7 +40,9 @@ and worker start (`depends_on: service_completed_successfully`).
   migrations at deploy time).
 - **runtime**: `node:22-bookworm-slim`, non-root `node` user, production
   dependencies only, console static assets at `/app/frontend-dist`, health check
-  against `/api/v1/health/ready`. Runs as API (`node dist/main.js`), worker
+  against `/api/v1/health/ready` (the compose `worker` service disables this
+  inherited check because it does not serve HTTP; worker health is observed via
+  the API at `/api/v1/health/worker`). Runs as API (`node dist/main.js`), worker
   (`node dist/worker.js`) or migrations
   (`node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma`).
 
@@ -56,7 +58,10 @@ time (environment + `_FILE` secrets).
 
 1. **Prepare secrets** — follow `deploy/secrets/README.md` to write the files
    under `deploy/secrets/` (gitignored). The `database_url` secret must embed
-   the same password as `postgres_password`.
+   the same password as `postgres_password`. Compose `file:` secrets keep the
+   host owner/mode and the container runs as uid 1000, so `chown 1000:1000`
+   and `chmod 440` every secret file (a root-only 0600 file fails at startup
+   with EACCES).
 2. **TLS certificates** — place `fullchain.pem` and `privkey.pem` in
    `deploy/certs/` (gitignored). Point your DNS/DDNS name at the host and allow
    inbound 80/443. HTTP-01 challenges are served from `/var/www/certbot`.
@@ -106,7 +111,10 @@ time (environment + `_FILE` secrets).
 - Secrets are Docker secrets mounted under `/run/secrets/*` and resolved by the
   backend through the allowlisted `<NAME>_FILE` convention. Explicit environment
   variables win; unreadable files fail startup; empty files leave optional
-  values unset (e.g. GitHub integration stays disabled).
+  values unset (e.g. GitHub integration stays disabled). Because `file:`
+  secrets are bind-mounted with their host permissions and the runtime image
+  runs as the non-root `node` user (uid/gid 1000), secret files must be owned
+  by `1000:1000` and readable by that user (`0440`).
 - For an external secret manager, mount each secret as a file and keep the same
   `_FILE` variables (no code change required).
 - `deploy/nginx/relayforge.conf` terminates TLS 1.2/1.3 with HSTS,

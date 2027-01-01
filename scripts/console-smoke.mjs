@@ -50,10 +50,17 @@ if (process.env.SMOKE_SKIP_SEED !== '1') {
 
 const consoleErrors = [];
 const pageErrors = [];
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const extraChromiumArgs = (process.env.SMOKE_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean);
+const browser = await chromium.launch({
+  headless: true,
+  args: ['--no-sandbox', ...extraChromiumArgs],
+});
 const context = await browser.newContext({
   viewport: { width: 1440, height: 940 },
   locale: 'zh-CN',
+  // Production TLS drill (self-signed certificate in deploy/certs): opt in with
+  // SMOKE_IGNORE_HTTPS=1 so the golden path can run through the nginx TLS proxy.
+  ignoreHTTPSErrors: process.env.SMOKE_IGNORE_HTTPS === '1',
 });
 const page = await context.newPage();
 page.on('console', (message) => {
