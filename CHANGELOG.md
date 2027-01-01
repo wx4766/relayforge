@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Phase 7 本地替代试点（Pilot-D）
+
+- 新增 `scripts/pilot/` 本地替代试点工具链：`stack.mjs`（PostgreSQL 16 / adobe/s3mock / OTel Collector / Prometheus / nginx 生产 TLS 配置与自签证书）、`setup.mjs`（幂等创建组织/项目/人类/3 个异构 Agent/群组/频道/git 夹具/PR）、`agents/`（`python-stdlib` / `typescript-sdk` / `node-cli`）、`stubs.mjs`（GitHub REST/commit status/HMAC 签名 webhook/`__admin` 429/503 注入 + OTLP sink）、`run.mjs`（setup/baseline/probes/pilot/observability/consistency/report 七阶段）、`browser-check.py`（Playwright 15 视图与截图）
+- 执行结果：7 个端到端案件全部闭环（4 合并含 1 返工 + 1 补证、1 审批拒绝、2 非缺陷/重复）；7/7 安全负向探针；Worker SIGKILL / Agent 离线 / S3 中断 / GitHub 429、503 / 告警演练全部按预期降级并恢复；11 项 KPI 对比基线（越权事件 0，人工介入 100%→41.38%）；审计 527 条 8/8 关键动作；备份恢复演练 44 表 / 13 迁移 / 1976 行一致 + 业务读写 + 工件 sha256；浏览器 15/15 视图 0 控制台错误
+- 修复试点暴露的 2 个真实缺陷：(1) 3 条告警规则引用的 ObservableGauge 指标名缺少 `_ratio` 后缀（`deploy/observability/prometheus-alerts.yml`、`rf-014-opentelemetry.md`、`phase7-pilot-plan.md` 同步修正）；(2) `relayforge.inbox.pending` / `oldest_pending_age_seconds` 与 `/health/worker` 把人类收件箱计入 PENDING 导致永久 degraded/告警，且空闲 Worker 因指标懒注册不导出 gauge——限定 `recipient.kind = 'AGENT'` 并在 `ObservabilityService` 启动即注册全部指标，单测/集成测试固化过滤条件
+- `scripts/backup-restore-drill.mjs` 新增可选 `DRILL_VERIFY_ARTIFACT_ID`（默认仍取最早 AVAILABLE 制品）
+- 方案与证据：`docs/development/pilot-test-plan.md`、`docs/development/pilot/pilot-report-local.md`、`pilot-kpi.md/.json`、`baseline-kpi.json`、`inbox-metric-defect-evidence.json`、`docs/assets/pilot/*.png`
+
 ### Phase 7 试点就绪（P7-0）
 
 - **OBS-02 收口**：新增 `relayforge.agent.online`、`relayforge.work_items{status}`、`relayforge.executions{status}` 三个 ObservableGauge 与 `relayforge.work_item.closures{outcome}`、`relayforge.execution.completions{outcome}` 两个 Counter；在 `work-items.service.ts`（终态转换）与 `executions.service.ts`（complete / fail / cancel / lease 过期）埋点；在线判定复用 API 的 `presence.online` 规则（`heartbeatIntervalSeconds × 2`）

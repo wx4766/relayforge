@@ -33,6 +33,8 @@
 | `development/` | `rf-020-open-source-release-gate.md` | — | RF-020 开源 v0.1 发布门禁（发布清单、SBOM/cosign 工作流、社区文件与一致性门禁） |
 | `development/` | `phase4-production-readiness.md` | — | Phase 4 生产就绪实施与验证记录（RF-015/016/017、真实 S3/公网 Webhook、备份恢复演练、故障注入、部署包） |
 | `development/` | `phase7-pilot-plan.md` | — | Phase 7 小范围真实试点与价值度量计划（OBS-02 收口、KPI `--baseline` 基线对比、外部条件 E1–E7、成功/终止标准与报告模板） |
+| `development/` | `pilot-test-plan.md` | — | Phase 7 本地替代试点测试方案（Pilot-D：E1–E7 本地映射、7 案件、受控故障、安全探针、可观测性、一致性、浏览器端到端与复跑步骤） |
+| `development/` | `pilot/pilot-report-local.md` | — | Pilot-D 执行报告与证据（案件/故障/探针/KPI/可观测性/一致性/浏览器截图 `docs/assets/pilot/`） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |

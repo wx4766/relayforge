@@ -282,6 +282,14 @@ describe('HealthService', () => {
       inbox: { pending: 4 },
       leases: { active: 2, overdue: 1 },
     });
+    expect(busy.prisma.inboxEntry.count).toHaveBeenCalledWith({
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+    });
+    expect(busy.prisma.inboxEntry.findFirst).toHaveBeenCalledWith({
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { createdAt: true },
+    });
     expect(busyResult.worker?.inbox.oldestPendingAgeSeconds).toBeGreaterThanOrEqual(3599);
     expect(busyResult.worker?.outbox.oldestOpenAgeSeconds).toBeGreaterThanOrEqual(9);
     expect(busyResult.worker?.outbox.lastProcessedAt).not.toBeNull();

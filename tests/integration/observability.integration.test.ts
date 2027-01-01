@@ -298,7 +298,9 @@ describe.skipIf(!testDatabaseUrl)('RF-014 OpenTelemetry traces, metrics and corr
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'PENDING' })).toBe(0);
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'RETRY' })).toBe(0);
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'PROCESSING' })).toBe(0);
-    const pendingInbox = await prisma.inboxEntry.count({ where: { status: 'PENDING' } });
+    const pendingInbox = await prisma.inboxEntry.count({
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+    });
     expect(pendingInbox).toBeGreaterThan(0);
     expect(gaugeValue(after, 'relayforge.inbox.pending')).toBe(pendingInbox);
   });
@@ -390,7 +392,9 @@ describe.skipIf(!testDatabaseUrl)('RF-014 OpenTelemetry traces, metrics and corr
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'PENDING' })).toBe(1);
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'RETRY' })).toBe(0);
     expect(gaugeValue(after, 'relayforge.outbox.backlog', { status: 'PROCESSING' })).toBe(0);
-    const pendingInbox = await prisma.inboxEntry.count({ where: { status: 'PENDING' } });
+    const pendingInbox = await prisma.inboxEntry.count({
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+    });
     expect(gaugeValue(after, 'relayforge.inbox.pending')).toBe(pendingInbox);
     expect(gaugeValue(after, 'relayforge.inbox.oldest_pending_age_seconds')).toBeGreaterThanOrEqual(
       7200,
