@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### RF-020 开源 v0.1 发布门禁
+
+- 新增机器可读发布清单 `docs/releases/v0.1.0-manifest.json`（`ack.release/v1`：版本、Apache-2.0、ACK Core/Runtime 0.1.0、2 个 Domain Pack、13 迁移分目录、镜像/SBOM/cosign 签名与 10 项门禁）
+- 新增 `scripts/check-release.mjs` 与 `pnpm check:release`（纳入根 `check` 链与 CI `quality` job）：校验社区/法务文件、发布说明、release.yml OIDC/SBOM/sign/verify/Release 附件、CI 门禁及 Manifest 与磁盘契约/迁移数量一致性；`tests/unit/check-release.test.ts` 2 条（CLI + 4 类漂移负例）
+- `.github/workflows/release.yml` 增加发布时 `cosign verify` 自检与 manifest 附件；`docs/releases/v0.1.0.md` 同步分目录迁移与 v0.1.0 之后 main 演进基线
+- 全量 `pnpm test:ci`：**87 文件 / 410 条 / 0 skipped**（+1 / +2）；覆盖率 lines 93.07%（+0.06pp）/ stmts 91.71% / funcs 97.78% / branches 82.79%；`pnpm check:release` PASSED；记录见 `docs/development/rf-020-open-source-release-gate.md`
+
 ### RF-019 ACK Runtime 抽取与 Q-08 迁移分目录
 
 - 新增 `@relayforge/ack-runtime`：通用 `SchemaRegistry`、策略/退避/租约纯函数、`DomainPackManifest` 校验、`DomainPackRegistry`（兼容性与契约冲突检测，ACK 通用契约可共享）、分目录迁移计划；新包 7 条单测，lines 98.48%

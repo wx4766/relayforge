@@ -160,8 +160,8 @@ node scripts/backup-restore-drill.mjs
 |---|---|---|
 | **RF-017 非实现方独立安全审查** | ✅ 已完成：独立复核人按 `rf-017-review-pack.md` 逐条复核并签署 §5（提交 `631c045`，结论「通过」+ 5 条非阻断建议） | 已关闭；建议项纳入后续加固 |
 | RF-018 Incident Pack | Phase 5：用事故场景验证 ACK 通用性 | 下一阶段 |
-| RF-019 ACK Runtime 抽取 / RF-020 开源 v0.1 门禁 | Phase 6（M9）：ACK 运行时抽出、Manifest/Registry、SBOM/镜像签名、发布清单 | 下一阶段 |
+| RF-019 ACK Runtime 抽取 / RF-020 开源 v0.1 门禁 | Phase 6（M9）：ACK 运行时抽出、Manifest/Registry、SBOM/镜像签名、发布清单 | ✅ 已完成（见 `rf-019-ack-runtime-extraction.md`、`rf-020-open-source-release-gate.md`） |
 | 真实云厂商 S3 复测 | 本轮用 VersityGW 验证 Versioning/Copy 语义 | 生产部署时执行 `scripts/s3-real-smoke.mjs` 并留档 |
 | 真实 Collector/后端联调 | Collector 与告警配置已交付，未在集群中联调 | 部署时按 `production-deployment.md` §5 执行 |
 | 备份定时任务与异地归档 | 脚本与演练完成，未配置 cron/systemd timer 与异地加密归档 | 运维接入后按 `deploy/backup/README.md` 配置 |
-| 镜像签名/SBOM | 未做（属 RF-020 发布门禁） | Phase 6 |
+| 镜像签名/SBOM | ✅ v0.1.0 Release 已实测 SBOM + cosign keyless 签名验签；RF-020 新增发布时 `cosign verify` 自检与 `check:release` 门禁 | 已关闭 |

@@ -30,7 +30,7 @@
 | P1 | RF-017 | 独立安全审查 | ⬜ | — | 未实施；本轮为实现方自审 + 自动化反例测试，仍建议非实现方复核 |
 | P2 | RF-018 | IT Incident Pack 验证 ACK 通用性 | ✅ | `domain-packs/it-incident/` + 5 条 Eval / 3 条单测；零 ACK/后端/迁移改动；`docs/development/rf-018-incident-pack.md` |
 | P2 | RF-019 | ACK Runtime 抽取 + Domain Pack Registry + Q-08 分目录 | ✅ | `@relayforge/ack-runtime` + 2 个 Manifest + `scripts/migrate-all.mjs` + 单测 10 条；全量 86 文件 / 408 条；`docs/development/rf-019-ack-runtime-extraction.md` |
-| P2 | RF-020 | 开源门禁 | ⬜ | — | 按路线图后置 |
+| P2 | RF-020 | 开源 v0.1 发布门禁 | ✅ | `docs/releases/v0.1.0-manifest.json` + `pnpm check:release` + release.yml cosign verify 自检 + 单测 2 条；`docs/development/rf-020-open-source-release-gate.md` |
 
 ---
 
@@ -140,7 +140,7 @@
 | Phase 3 | RF-012 Connector 本地持久化发送队列（SQLite）；RF-013 Trusted Runner/Attestation（优先 GitHub Actions OIDC / Artifact Attestation，或自托管 Runner 公钥验签）；更多固定 Agent Eval 场景（含 5 个攻击/失败场景） | Phase 3 |
 | Phase 4 | RF-014 OTel traces/metrics/logs + 健康/就绪/Worker 健康；RF-015 真实 S3（Versioning/Copy 语义）+ 公网 Webhook；生产 Dockerfile/compose/TLS/Secret；RF-016 备份恢复演练与故障注入（Backend/Worker/DB/S3/GitHub）；RF-017 独立红队审查；S3 上传中断恢复 | M8 |
 | Phase 5 | RF-018 轻量 IT Incident Pack 验证 ACK 通用性（不改 ACK 核心） | ✅ 已完成（2027-01-01，见 `docs/development/rf-018-incident-pack.md`） |
-| Phase 6 | RF-019 ACK Runtime 抽取 + Domain Pack Manifest/Registry + 迁移分目录（Q-08） ✅ 已完成；RF-020 开源 v0.1 门禁（SBOM/License/SECURITY/示例/版本策略） | 条件触发 |
+| Phase 6 | RF-019 ACK Runtime 抽取 + Domain Pack Manifest/Registry + 迁移分目录（Q-08） ✅ 已完成；RF-020 开源 v0.1 门禁（SBOM/License/SECURITY/示例/版本策略） ✅ 已完成 | 条件触发 |
 | Phase 7 | 小范围真实试点（1 项目 / 2–5 人类 / 2–4 Agent / 1 缺陷类型 / 1 受控沙箱仓库）与价值度量 | 持续 |
 
 **M7 状态口径修正**（路线图 §12）：
