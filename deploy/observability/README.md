@@ -9,7 +9,7 @@ Collector + Prometheus next to the production Compose stack.
 | `otel-collector.yaml` | Collector pipeline: OTLP HTTP `:4318` / gRPC `:4317` in, batch, Prometheus exporter `:8889`, traces to `TRACE_BACKEND_ENDPOINT` |
 | `docker-compose.observability.yml` | Optional Compose overlay adding `otel-collector` + `prometheus` on the production `backend` network |
 | `prometheus.yml` | Prometheus scrape config (`otel-collector:8889`) + alert rule file |
-| `prometheus-alerts.yml` | 10 alert rules (outbox backlog, stuck PROCESSING, DLQ, unauthorized merge, inbox age, agent heartbeat, artifact finalize, verification failure, authz deny spike, GitHub rate limit) |
+| `prometheus-alerts.yml` | 13 alert rules (outbox backlog, stuck PROCESSING, DLQ, unauthorized merge, inbox age, agent heartbeat, artifact finalize, verification failure, authz deny spike, GitHub rate limit, execution failure rate, no agents online, work item completion degraded) |
 
 ## 1. Start the production stack with observability
 

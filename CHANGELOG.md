@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Phase 7 试点就绪（P7-0）
+
+- **OBS-02 收口**：新增 `relayforge.agent.online`、`relayforge.work_items{status}`、`relayforge.executions{status}` 三个 ObservableGauge 与 `relayforge.work_item.closures{outcome}`、`relayforge.execution.completions{outcome}` 两个 Counter；在 `work-items.service.ts`（终态转换）与 `executions.service.ts`（complete / fail / cancel / lease 过期）埋点；在线判定复用 API 的 `presence.online` 规则（`heartbeatIntervalSeconds × 2`）
+- `deploy/observability/prometheus-alerts.yml` 告警规则 10 → 13：新增 Execution 失败率（30 分钟 > 20%）、无在线 Agent（15 分钟）、WorkItem 取消比例异常（24h > 50% 且至少 5 条）
+- **价值度量**：`scripts/kpi-report.mjs` 新增 `--baseline <report.json>`，输出每项指标的 `baselineValue` / `baselineStatus` / `delta`，Markdown 增加「基线对比」表，stdout 增加 `Δ` 列；`no_data` 或缺失基线时为 `null`，文件不可读退出码 2
+- **试点计划**：新增 `docs/development/phase7-pilot-plan.md`（范围、E1–E7 外部条件、10 步端到端场景、样本量下限、11 项 KPI 与运行时指标、成功/提前终止标准、风险与缓解、报告模板）
+- 测试：`observability.integration.test.ts` 新增 OBS-02 用例（gauge 与数据库一致、计数增量、心跳过期后在线数回落），`kpi-report.integration.test.ts` 新增 `--baseline` 用例；全量 `pnpm test:ci` **87 文件 / 412 条 / 0 skipped**（+2 条）；覆盖率 lines 93.11% / stmts 91.75% / funcs 97.8% / branches 82.84%
+- 文档同步：`rf-014-opentelemetry.md` 指标/告警清单、`kpi-metrics.md`、`deploy/observability/README.md`、`testing-strategy.md`、`security-hardening-implementation-record.md`、`milestone-tracker.md`（OBS-02 → ✅）、`README.md`、`docs/README.md`
+
 ### RF-020 开源 v0.1 发布门禁
 
 - 新增机器可读发布清单 `docs/releases/v0.1.0-manifest.json`（`ack.release/v1`：版本、Apache-2.0、ACK Core/Runtime 0.1.0、2 个 Domain Pack、13 迁移分目录、镜像/SBOM/cosign 签名与 10 项门禁）

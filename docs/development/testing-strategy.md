@@ -193,6 +193,8 @@
 
 > 截至 P1-4 交付：全量 `pnpm test:ci` **81 文件 / 386 条 / 0 skipped**，覆盖率 lines 92.86%（4422/4762）、statements 91.48%（4628/5059）、functions 97.63%（990/1014）、branches 82.25%（3026/3679）；`pnpm check:authz` 139 路由（9 公开 + 130 受保护）、`pnpm check:api-docs` 139 操作；`pnpm test:arch` 215 文件 / 7 规则、`pnpm check:secrets` 491 文件；`docker compose -f docker-compose.prod.yml -f deploy/observability/docker-compose.observability.yml config` 合并校验通过。
 
+> 截至 P7-0 交付：全量 `pnpm test:ci` **87 文件 / 412 条 / 0 skipped**（+2 条：OBS-02 gauge/计数集成、KPI `--baseline` 集成）；覆盖率 lines 93.11% / stmts 91.75% / funcs 97.8% / branches 82.84%；`check:secrets` 489 文件 / 5 规则；`test:arch` 221 文件 / 7 规则；告警规则 13 条；见 `docs/development/phase7-pilot-plan.md`。
+>
 > 截至 RF-020 交付：全量 `pnpm test:ci` **87 文件 / 410 条 / 0 skipped**（含 `check-release` CLI 与 4 类漂移负例）；覆盖率 lines 93.07% / stmts 91.71% / funcs 97.78% / branches 82.79%；`pnpm check:release` PASSED；见 `docs/development/rf-020-open-source-release-gate.md`
 >
 > RF-019 交付基线：全量 `pnpm test:ci` **86 文件 / 408 条 / 0 skipped**（含 `@relayforge/ack-runtime` 7 条与 Domain Pack Registry / Q-08 3 条）；覆盖率 lines 93.01% / stmts 91.65% / funcs 97.69% / branches 82.71%；`pnpm test:migration` 13 迁移 / 44 表 / 51 权限 + 幂等通过；见 `docs/development/rf-019-ack-runtime-extraction.md`

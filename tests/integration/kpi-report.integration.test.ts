@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -42,6 +42,9 @@ interface ReportMetric {
   definition: string;
   sql: string;
   detail?: Record<string, unknown>;
+  baselineValue?: number | null;
+  baselineStatus?: string | null;
+  delta?: number | null;
 }
 
 interface KpiReport {
@@ -49,6 +52,11 @@ interface KpiReport {
   generatedAt: string;
   window: { since: string; until: string };
   scope: { kind: string; id: string | null };
+  baseline?: {
+    path: string;
+    generatedAt: string | null;
+    window: { since: string; until: string } | null;
+  } | null;
   metrics: ReportMetric[];
   summary: {
     totalMetrics: number;
@@ -240,5 +248,81 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
     expect((violations?.detail as { byReason?: Record<string, number> })?.byReason).toEqual({
       RESOURCE_OUT_OF_SCOPE: 1,
     });
+  });
+
+  it('compares against a baseline report and reports per-metric deltas', async () => {
+    const now = Date.now();
+    const windowArgs = [
+      '--project',
+      tenant.projectId,
+      '--since',
+      new Date(now - 3600_000).toISOString(),
+      '--until',
+      new Date(now + 3600_000).toISOString(),
+    ];
+    const current = runReport(windowArgs);
+    expect(current.status).toBe(0);
+
+    const baselineDir = mkdtempSync(path.join(os.tmpdir(), 'relayforge-kpi-baseline-'));
+    try {
+      // Fabricate a baseline from the current report: one metric lower, one no_data.
+      const baseline = JSON.parse(JSON.stringify(current.report)) as KpiReport;
+      const delivery = baseline.metrics.find(
+        (metric) => metric.key === 'delivery_processing_success_rate',
+      );
+      expect(delivery).toBeDefined();
+      delivery!.value = 50;
+      const accuracy = baseline.metrics.find(
+        (metric) => metric.key === 'defect_classification_accuracy',
+      );
+      expect(accuracy).toBeDefined();
+      accuracy!.status = 'no_data';
+      accuracy!.value = null;
+      baseline.generatedAt = '2026-12-01T00:00:00.000Z';
+      baseline.window = { since: '2026-11-01T00:00:00.000Z', until: '2026-12-01T00:00:00.000Z' };
+      const baselineFile = path.join(baselineDir, 'baseline.json');
+      writeFileSync(baselineFile, JSON.stringify(baseline), 'utf8');
+
+      const compared = runReport([...windowArgs, '--baseline', baselineFile]);
+      expect(compared.status).toBe(0);
+      expect(compared.report.baseline).toMatchObject({
+        path: baselineFile,
+        generatedAt: '2026-12-01T00:00:00.000Z',
+      });
+      const deliveryMetric = compared.report.metrics.find(
+        (metric) => metric.key === 'delivery_processing_success_rate',
+      );
+      expect(deliveryMetric?.status).toBe('ok');
+      expect(deliveryMetric?.value).toBe(100);
+      expect(deliveryMetric?.baselineValue).toBe(50);
+      expect(deliveryMetric?.delta).toBe(50);
+      const accuracyMetric = compared.report.metrics.find(
+        (metric) => metric.key === 'defect_classification_accuracy',
+      );
+      expect(accuracyMetric?.baselineValue).toBeNull();
+      expect(accuracyMetric?.delta).toBeNull();
+      expect(compared.markdown).toContain('## 基线对比');
+      expect(compared.markdown).toContain('| 指标 | 基线 | 当前 | 变化 |');
+      expect(compared.markdown).toContain('+50 pp');
+      expect(compared.stdout).toContain('Δ +50 pp');
+
+      // A missing baseline file is rejected with exit code 2.
+      const missing = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          '--database-url',
+          testDatabaseUrl,
+          ...windowArgs,
+          '--baseline',
+          path.join(baselineDir, 'nope.json'),
+        ],
+        { encoding: 'utf8', env: process.env },
+      );
+      expect(missing.status).toBe(2);
+      expect(missing.stderr).toContain('Cannot read baseline report');
+    } finally {
+      rmSync(baselineDir, { recursive: true, force: true });
+    }
   });
 });

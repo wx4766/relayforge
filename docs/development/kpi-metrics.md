@@ -17,6 +17,13 @@ node scripts/kpi-report.mjs \
 
 # 或使用 pnpm 脚本（等价，参数需通过 -- 传递）
 KPI_DATABASE_URL=… pnpm kpi:report -- --since 2026-12-01T00:00:00Z --until 2027-01-01T00:00:00Z
+
+# 与基线对比（价值度量：基线 / 当前 / 变化）
+node scripts/kpi-report.mjs \
+  --database-url <url> --project <project-uuid> \
+  --since 2027-01-15T00:00:00Z --until 2027-01-29T00:00:00Z \
+  --baseline docs/development/pilot/baseline/kpi-report-<stamp>.json \
+  --out-dir docs/development/pilot/endline
 ```
 
 | 参数 | 说明 |
@@ -26,8 +33,18 @@ KPI_DATABASE_URL=… pnpm kpi:report -- --since 2026-12-01T00:00:00Z --until 202
 | `--since <iso>` / `--until <iso>` | 统计窗口，UTC；默认 `until = now`、`since = until - 30 天` |
 | `--out-dir <dir>` | 报告输出目录，默认 `.demo/kpi/`，文件名 `kpi-report-<UTC 时间戳>.{json,md}` |
 | `--fail-on-violations` | 跨项目越权拒绝事件 > 0 时退出码为 1（可用于定时巡检） |
+| `--baseline <path>` | 读取此前的 KPI JSON 报告（保留基线窗口与作用域元数据），为每条指标输出 `baselineValue` / `baselineStatus` / `delta`；Markdown 增加「基线对比」表，stdout 增加 `Δ` 列 |
 
 脚本在 `BEGIN TRANSACTION READ ONLY` 中执行，设置本地 `statement_timeout = 60s`，不写入任何业务数据；审计过滤参数全部参数化，作用域通过 `$3`/`$4` 注入。
+
+## 基线对比（`--baseline`）
+
+试点或迭代前后各运行一次报告，把**基线报告的 JSON 文件**传给终期报告的 `--baseline`：
+
+- 仅当基线与当前该指标的 `status` 均为 `ok` 时计算 `delta = round2(current - baseline)`；任一为 `no_data` 时 `delta = null`，不虚构变化。
+- 变化单位跟随指标：百分比为百分点（`pp`），耗时为小时（`h`），事件数为 `次`。
+- JSON 保留 `baseline: { path, generatedAt, window, scope, database }`，每条指标新增 `baselineValue` / `baselineStatus` / `delta`；Markdown 与 stdout 呈现同一组数值。
+- 报告生成时间与基线窗口必须分别记录在试点报告中，不能只引用 `delta` 而省略窗口。
 
 ## 11 项指标口径
 
@@ -75,7 +92,7 @@ KPI_DATABASE_URL=… pnpm kpi:report -- --since 2026-12-01T00:00:00Z --until 202
 | 审计覆盖率 | 100%（21 / 21） | 100%（321 / 321） | 基准库覆盖消息/投递/审计等真实路径 |
 | 跨项目越权事件 | 1 次（`PROJECT_MEMBERSHIP_MISSING`） | 240 次（`PROJECT_MEMBERSHIP_MISSING`） | 均为测试/压测故意发起的非成员探测被拒绝，**成功越权为 0**；目标值 0 仅在生产真实流量下应达成 |
 
-> 集成测试 `tests/integration/kpi-report.integration.test.ts` 在每次 `pnpm test:ci` 中真实执行脚本：断言 11 项 key 与 SQL、`no_data` 语义、审计覆盖率对未审计夹具工件的识别、投递/广播/恢复读数的分子分母、以及 `--fail-on-violations` 在写入越权拒绝事件后退出码为 1。
+> 集成测试 `tests/integration/kpi-report.integration.test.ts` 在每次 `pnpm test:ci` 中真实执行脚本：断言 11 项 key 与 SQL、`no_data` 语义、审计覆盖率对未审计夹具工件的识别、投递/广播/恢复读数的分子分母、`--fail-on-violations` 在写入越权拒绝事件后退出码为 1，以及 `--baseline` 的差值/`no_data` 基线/缺失文件退出码 2。
 
 ## 复现与校验
 

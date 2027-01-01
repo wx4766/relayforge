@@ -7,6 +7,7 @@ import {
   type ObservableGauge,
   type ObservableResult,
 } from '@opentelemetry/api';
+import { AGENT_ONLINE_WINDOW_MULTIPLIER } from '@relayforge/ack-core';
 import type { PrismaService } from '../prisma/prisma.service';
 
 export const METER_NAME = 'relayforge';
@@ -17,6 +18,18 @@ export const DURATION_BUCKET_BOUNDARIES = [
 ];
 
 const OUTBOX_OPEN_STATUSES = ['PENDING', 'RETRY', 'PROCESSING'] as const;
+const WORK_ITEM_STATUSES = ['OPEN', 'IN_PROGRESS', 'WAITING', 'DONE', 'CANCELLED'] as const;
+const EXECUTION_STATUSES = [
+  'RUNNING',
+  'WAITING',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+] as const;
+
+export type WorkItemClosureOutcome = 'done' | 'cancelled';
+export type ExecutionCompletionOutcome = 'succeeded' | 'failed' | 'cancelled' | 'expired';
 
 export interface RelayForgeInstruments {
   httpRequests: Counter;
@@ -27,6 +40,8 @@ export interface RelayForgeInstruments {
   deliveryDeadLetters: Counter;
   leaseExpirations: Counter;
   staleCompletions: Counter;
+  executionCompletions: Counter;
+  workItemClosures: Counter;
   artifactFinalize: Counter;
   artifactFinalizeDuration: Histogram;
   verificationRuns: Counter;
@@ -41,6 +56,9 @@ export interface RelayForgeInstruments {
   inboxPending: ObservableGauge;
   inboxOldestPendingAge: ObservableGauge;
   agentHeartbeatAge: ObservableGauge;
+  agentOnline: ObservableGauge;
+  workItems: ObservableGauge;
+  executions: ObservableGauge;
 }
 
 let instruments: RelayForgeInstruments | undefined;
@@ -131,6 +149,64 @@ async function observeAgentHeartbeatAge(result: ObservableResult): Promise<void>
   }
 }
 
+/**
+ * ACTIVE agent registrations whose latest heartbeat falls inside their online
+ * window (`heartbeatIntervalSeconds * AGENT_ONLINE_WINDOW_MULTIPLIER`), the
+ * same rule the API uses for `presence.online`.
+ */
+async function observeAgentOnline(result: ObservableResult): Promise<void> {
+  const prisma = currentPrisma();
+  if (!prisma) return;
+  try {
+    const registrations = await prisma.agentRegistration.findMany({
+      where: { status: 'ACTIVE', lastHeartbeatAt: { not: null } },
+      select: { heartbeatIntervalSeconds: true, lastHeartbeatAt: true },
+    });
+    const now = Date.now();
+    const online = registrations.filter((registration) => {
+      const last = registration.lastHeartbeatAt?.getTime();
+      if (last === undefined) return false;
+      const windowSeconds = registration.heartbeatIntervalSeconds * AGENT_ONLINE_WINDOW_MULTIPLIER;
+      return now - last <= windowSeconds * 1000;
+    }).length;
+    result.observe(online);
+  } catch {
+    // ignore
+  }
+}
+
+async function observeWorkItemStatus(result: ObservableResult): Promise<void> {
+  const prisma = currentPrisma();
+  if (!prisma) return;
+  try {
+    const groups = await prisma.workItem.groupBy({ by: ['status'], _count: true });
+    const counts = new Map<string, number>(
+      groups.map((group) => [String(group.status), group._count]),
+    );
+    for (const status of WORK_ITEM_STATUSES) {
+      result.observe(counts.get(status) ?? 0, { status });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function observeExecutionStatus(result: ObservableResult): Promise<void> {
+  const prisma = currentPrisma();
+  if (!prisma) return;
+  try {
+    const groups = await prisma.execution.groupBy({ by: ['status'], _count: true });
+    const counts = new Map<string, number>(
+      groups.map((group) => [String(group.status), group._count]),
+    );
+    for (const status of EXECUTION_STATUSES) {
+      result.observe(counts.get(status) ?? 0, { status });
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function createInstruments(meter: Meter): RelayForgeInstruments {
   const buckets = DURATION_BUCKET_BOUNDARIES;
   const outboxBacklog = meter.createObservableGauge('relayforge.outbox.backlog', {
@@ -160,11 +236,34 @@ function createInstruments(meter: Meter): RelayForgeInstruments {
   });
   agentHeartbeatAge.addCallback(observeAgentHeartbeatAge);
 
+  const agentOnline = meter.createObservableGauge('relayforge.agent.online', {
+    description: 'ACTIVE agent registrations whose latest heartbeat is inside their online window',
+    unit: '1',
+  });
+  agentOnline.addCallback(observeAgentOnline);
+
+  const workItems = meter.createObservableGauge('relayforge.work_items', {
+    description:
+      'Work items by status (OPEN/IN_PROGRESS/WAITING/DONE/CANCELLED); completion rate is DONE/(DONE+CANCELLED) over a window',
+    unit: '1',
+  });
+  workItems.addCallback(observeWorkItemStatus);
+
+  const executions = meter.createObservableGauge('relayforge.executions', {
+    description:
+      'Executions by status (RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED/EXPIRED); failure rate is FAILED over terminal executions',
+    unit: '1',
+  });
+  executions.addCallback(observeExecutionStatus);
+
   return {
     outboxBacklog,
     inboxPending,
     inboxOldestPendingAge,
     agentHeartbeatAge,
+    agentOnline,
+    workItems,
+    executions,
     httpRequests: meter.createCounter('relayforge.http.server.requests', {
       description: 'HTTP requests handled by the API, by method/route/status',
       unit: '1',
@@ -196,6 +295,15 @@ function createInstruments(meter: Meter): RelayForgeInstruments {
     }),
     staleCompletions: meter.createCounter('relayforge.execution.stale_completions', {
       description: 'Execution mutations rejected because the lease fencing token was stale',
+      unit: '1',
+    }),
+    executionCompletions: meter.createCounter('relayforge.execution.completions', {
+      description:
+        'Executions reaching a terminal state, by outcome (succeeded/failed/cancelled/expired)',
+      unit: '1',
+    }),
+    workItemClosures: meter.createCounter('relayforge.work_item.closures', {
+      description: 'Work items closed, by outcome (done/cancelled)',
       unit: '1',
     }),
     artifactFinalize: meter.createCounter('relayforge.artifact.finalize', {
@@ -297,6 +405,14 @@ export function recordLeaseExpiration(): void {
 
 export function recordStaleCompletion(): void {
   getInstruments().staleCompletions.add(1);
+}
+
+export function recordExecutionCompletion(outcome: ExecutionCompletionOutcome): void {
+  getInstruments().executionCompletions.add(1, { outcome });
+}
+
+export function recordWorkItemClosure(outcome: WorkItemClosureOutcome): void {
+  getInstruments().workItemClosures.add(1, { outcome });
 }
 
 export function recordArtifactFinalize(

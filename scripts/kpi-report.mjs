@@ -19,6 +19,7 @@
  *   --until <iso>          window end (default: now)
  *   --out-dir <dir>        report directory (default: .demo/kpi)
  *   --fail-on-violations   exit 1 when cross-project/tenant denied events > 0
+ *   --baseline <path>      compare against a previous KPI JSON report (value deltas)
  *
  * Outputs:
  *   <out-dir>/kpi-report-<stamp>.json
@@ -26,7 +27,7 @@
  *
  * Metric definitions and baseline readings: docs/development/kpi-metrics.md.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -65,6 +66,7 @@ if (flags.help) {
       '  --until <iso>          window end (default: now)',
       '  --out-dir <dir>        output directory (default: .demo/kpi)',
       '  --fail-on-violations   exit 1 if cross-project/tenant denials > 0',
+      '  --baseline <path>      compare against a previous KPI JSON report',
     ].join('\n'),
   );
   process.exit(0);
@@ -106,6 +108,45 @@ const sinceIso = parseDate(
 if (new Date(sinceIso).getTime() >= new Date(untilIso).getTime()) {
   console.error('--since must be earlier than --until.');
   process.exit(2);
+}
+
+let baselineReport = null;
+let baselinePath = null;
+if (flags.baseline !== undefined) {
+  if (flags.baseline === 'true') {
+    console.error('--baseline requires a path to a previous KPI JSON report.');
+    process.exit(2);
+  }
+  baselinePath = resolve(process.cwd(), String(flags.baseline));
+  try {
+    baselineReport = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  } catch (error) {
+    console.error(
+      `Cannot read baseline report ${baselinePath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(2);
+  }
+  if (!baselineReport || !Array.isArray(baselineReport.metrics)) {
+    console.error(`Baseline report ${baselinePath} does not contain a metrics array.`);
+    process.exit(2);
+  }
+}
+
+function attachBaseline(metrics, baseline) {
+  const byKey = new Map(baseline.metrics.map((metric) => [metric.key, metric]));
+  for (const metric of metrics) {
+    const base = byKey.get(metric.key) ?? null;
+    const baseOk = base?.status === 'ok' && typeof base.value === 'number';
+    metric.baselineValue = baseOk ? base.value : null;
+    metric.baselineStatus = base ? base.status : null;
+    metric.delta =
+      metric.status === 'ok' &&
+      typeof metric.value === 'number' &&
+      metric.baselineValue !== null &&
+      metric.value !== null
+        ? round2(metric.value - metric.baselineValue)
+        : null;
+  }
 }
 
 const outDir = resolve(root, flags['out-dir'] ?? process.env.KPI_OUT_DIR ?? '.demo/kpi');
@@ -809,6 +850,20 @@ function formatRatio(metric) {
   return `${metric.numerator} / ${metric.denominator}`;
 }
 
+function formatDelta(metric) {
+  if (metric.delta === null || metric.delta === undefined) return '—';
+  const sign = metric.delta > 0 ? '+' : '';
+  const unit =
+    metric.unit === '%'
+      ? ' pp'
+      : metric.unit === 'hours'
+        ? ' h'
+        : metric.unit === 'events'
+          ? ' 次'
+          : '';
+  return `${sign}${metric.delta}${unit}`;
+}
+
 function renderMarkdown(report) {
   const lines = [];
   lines.push(`# RelayForge KPI 报告（${report.generatedAt}）`);
@@ -821,6 +876,11 @@ function renderMarkdown(report) {
   lines.push(
     `- 指标口径：见 \`docs/development/kpi-metrics.md\`（报告 JSON 含每条指标实际执行的 SQL）`,
   );
+  if (report.baseline) {
+    lines.push(
+      `- 基线报告：\`${report.baseline.path}\`（生成于 ${report.baseline.generatedAt ?? '未知'}；窗口 ${report.baseline.window?.since ?? '?'} → ${report.baseline.window?.until ?? '?'}）`,
+    );
+  }
   lines.push('');
   lines.push('| 指标 | 读数 | 分子 / 分母 | 状态 | 口径 |');
   lines.push('|---|---|---|---|---|');
@@ -831,6 +891,28 @@ function renderMarkdown(report) {
     );
   }
   lines.push('');
+  if (report.baseline) {
+    lines.push('## 基线对比');
+    lines.push('');
+    lines.push('| 指标 | 基线 | 当前 | 变化 |');
+    lines.push('|---|---|---|---|');
+    for (const metric of report.metrics) {
+      const baselineValue =
+        metric.baselineValue === null || metric.baselineValue === undefined
+          ? '无数据'
+          : metric.unit === '%'
+            ? `${metric.baselineValue}%`
+            : metric.unit === 'hours'
+              ? `${metric.baselineValue} h`
+              : metric.unit === 'events'
+                ? `${metric.baselineValue} 次`
+                : String(metric.baselineValue);
+      lines.push(
+        `| ${metric.name} | ${baselineValue} | ${formatMetricValue(metric)} | ${formatDelta(metric)} |`,
+      );
+    }
+    lines.push('');
+  }
   lines.push('## 指标明细');
   for (const metric of report.metrics) {
     lines.push('');
@@ -867,8 +949,9 @@ function printSummary(report) {
   const nameWidth = Math.max(...report.metrics.map((metric) => metric.name.length)) + 2;
   for (const metric of report.metrics) {
     const name = metric.name.padEnd(nameWidth, ' ');
+    const delta = report.baseline ? `  Δ ${formatDelta(metric)}` : '';
     console.log(
-      `${name} ${formatMetricValue(metric).padStart(10, ' ')}  ${formatRatio(metric)}  [${metric.status}]`,
+      `${name} ${formatMetricValue(metric).padStart(10, ' ')}  ${formatRatio(metric)}  [${metric.status}]${delta}`,
     );
   }
 }
@@ -885,6 +968,7 @@ try {
   await client.query("SET LOCAL statement_timeout = '60s'");
   const metrics = await collectMetrics(client);
   await client.query('COMMIT');
+  if (baselineReport) attachBaseline(metrics, baselineReport);
 
   const report = {
     schemaVersion: '1.0',
@@ -892,6 +976,15 @@ try {
     window: { since: sinceIso, until: untilIso },
     scope,
     database: databaseLabel(databaseUrl),
+    baseline: baselineReport
+      ? {
+          path: baselinePath,
+          generatedAt: baselineReport.generatedAt ?? null,
+          window: baselineReport.window ?? null,
+          scope: baselineReport.scope ?? null,
+          database: baselineReport.database ?? null,
+        }
+      : null,
     metrics,
     summary: {
       totalMetrics: metrics.length,

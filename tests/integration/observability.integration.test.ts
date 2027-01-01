@@ -1064,4 +1064,118 @@ describe.skipIf(!testDatabaseUrl)('RF-014 OpenTelemetry traces, metrics and corr
         counterTotal(baseline, 'relayforge.execution.lease_expirations'),
     ).toBeGreaterThanOrEqual(1);
   });
+
+  it('exposes agent online, work item and execution status gauges and closure counters (OBS-02)', async () => {
+    const baseline = await harness.collectMetrics();
+
+    const doneItem = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items`)
+      .set(bearer(tenant.admin.token))
+      .send({ title: 'OBS closure done' });
+    expect(doneItem.status).toBe(201);
+    await api(app)
+      .patch(`/api/v1/projects/${tenant.projectId}/work-items/${doneItem.body.id}`)
+      .set(bearer(tenant.admin.token))
+      .send({ status: 'DONE' })
+      .expect(200);
+
+    const cancelledItem = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items`)
+      .set(bearer(tenant.admin.token))
+      .send({ title: 'OBS closure cancelled' });
+    expect(cancelledItem.status).toBe(201);
+    await api(app)
+      .patch(`/api/v1/projects/${tenant.projectId}/work-items/${cancelledItem.body.id}`)
+      .set(bearer(tenant.admin.token))
+      .send({ status: 'CANCELLED' })
+      .expect(200);
+
+    const succeededItem = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items`)
+      .set(bearer(tenant.admin.token))
+      .send({ title: 'OBS execution succeeded' });
+    const succeededExecution = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items/${succeededItem.body.id}/executions`)
+      .set(bearer(tenant.agent.token))
+      .send({ leaseTtlSeconds: 600 });
+    expect(succeededExecution.status).toBe(201);
+    await api(app)
+      .post(
+        `/api/v1/projects/${tenant.projectId}/executions/${succeededExecution.body.id}/complete`,
+      )
+      .set(bearer(tenant.agent.token))
+      .send({ fencingToken: 1, result: { ok: true } })
+      .expect(200);
+
+    const failedItem = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items`)
+      .set(bearer(tenant.admin.token))
+      .send({ title: 'OBS execution failed' });
+    const failedExecution = await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/work-items/${failedItem.body.id}/executions`)
+      .set(bearer(tenant.agent.token))
+      .send({ leaseTtlSeconds: 600 });
+    expect(failedExecution.status).toBe(201);
+    await api(app)
+      .post(`/api/v1/projects/${tenant.projectId}/executions/${failedExecution.body.id}/fail`)
+      .set(bearer(tenant.agent.token))
+      .send({ fencingToken: 1, error: 'OBS simulated agent failure' })
+      .expect(200);
+
+    await prisma.agentRegistration.updateMany({
+      where: { principalId: tenant.agent.principalId },
+      data: { lastHeartbeatAt: new Date() },
+    });
+    await settle();
+    const after = await harness.collectMetrics();
+
+    const activeRegistrations = await prisma.agentRegistration.findMany({
+      where: { status: 'ACTIVE', lastHeartbeatAt: { not: null } },
+      select: { heartbeatIntervalSeconds: true, lastHeartbeatAt: true },
+    });
+    const expectedOnline = activeRegistrations.filter((registration) => {
+      const last = registration.lastHeartbeatAt?.getTime() ?? 0;
+      return Date.now() - last <= registration.heartbeatIntervalSeconds * 2 * 1000;
+    }).length;
+    expect(expectedOnline).toBeGreaterThanOrEqual(1);
+    expect(gaugeValue(after, 'relayforge.agent.online')).toBe(expectedOnline);
+
+    expect(gaugeValue(after, 'relayforge.work_items', { status: 'DONE' })).toBe(
+      await prisma.workItem.count({ where: { status: 'DONE' } }),
+    );
+    expect(gaugeValue(after, 'relayforge.work_items', { status: 'CANCELLED' })).toBe(
+      await prisma.workItem.count({ where: { status: 'CANCELLED' } }),
+    );
+    expect(gaugeValue(after, 'relayforge.executions', { status: 'SUCCEEDED' })).toBe(
+      await prisma.execution.count({ where: { status: 'SUCCEEDED' } }),
+    );
+    expect(gaugeValue(after, 'relayforge.executions', { status: 'FAILED' })).toBe(
+      await prisma.execution.count({ where: { status: 'FAILED' } }),
+    );
+
+    expect(
+      counterTotal(after, 'relayforge.work_item.closures', { outcome: 'done' }) -
+        counterTotal(baseline, 'relayforge.work_item.closures', { outcome: 'done' }),
+    ).toBe(1);
+    expect(
+      counterTotal(after, 'relayforge.work_item.closures', { outcome: 'cancelled' }) -
+        counterTotal(baseline, 'relayforge.work_item.closures', { outcome: 'cancelled' }),
+    ).toBe(1);
+    expect(
+      counterTotal(after, 'relayforge.execution.completions', { outcome: 'succeeded' }) -
+        counterTotal(baseline, 'relayforge.execution.completions', { outcome: 'succeeded' }),
+    ).toBe(1);
+    expect(
+      counterTotal(after, 'relayforge.execution.completions', { outcome: 'failed' }) -
+        counterTotal(baseline, 'relayforge.execution.completions', { outcome: 'failed' }),
+    ).toBe(1);
+
+    // A stale heartbeat removes the agent from the online gauge.
+    await prisma.agentRegistration.updateMany({
+      where: { principalId: tenant.agent.principalId },
+      data: { lastHeartbeatAt: new Date(Date.now() - 3_600_000) },
+    });
+    const stale = await harness.collectMetrics();
+    expect(gaugeValue(stale, 'relayforge.agent.online')).toBe(expectedOnline - 1);
+  });
 });
