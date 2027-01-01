@@ -1,0 +1,63 @@
+apiVersion: ack.domain/v1
+kind: DomainPack
+metadata:
+  id: relayforge-engineering
+  name: Software Engineering Collaboration
+  version: 0.1.0
+  description: >-
+    Defect collaboration, patch proposal, verification and merge authorization
+    domain pack built on ACK Core primitives.
+compatibility:
+  ackCore: '>=0.1.0 <0.2.0'
+
+contracts:
+  # Registry keys in `schema@version` form (MessageSchemaRegistry.key).
+  messageSchemas:
+    - relayforge.engineering.defect.suspected@1.0
+    - relayforge.engineering.defect.evidence.request@1.0
+    - relayforge.engineering.defect.evidence.submitted@1.0
+    - relayforge.engineering.defect.challenge@1.0
+    - relayforge.engineering.defect.clarification@1.0
+    - relayforge.engineering.defect.verdict.proposed@1.0
+    - relayforge.engineering.patch.proposed@1.0
+    - relayforge.engineering.patch.verification.requested@1.0
+    - relayforge.engineering.patch.verification.submitted@1.0
+    - relayforge.engineering.patch.merge.authorized@1.0
+  eventSchemas:
+    - relayforge.engineering.defect.created
+    - relayforge.engineering.defect.classified
+    - relayforge.engineering.patch.proposed
+    - relayforge.engineering.verification.completed
+  workflows:
+    - ack.workflow.approval-gate
+    - ack.workflow.event-gate
+  decisionTypes:
+    - relayforge.engineering.merge-authorization
+    - relayforge.engineering.production-change-approval
+  artifactTypes:
+    - relayforge.engineering.log
+    - relayforge.engineering.screenshot
+    - relayforge.engineering.test-report
+    - relayforge.engineering.patch
+  policies:
+    - relayforge.engineering.defect.read
+    - relayforge.engineering.defect.create
+    - relayforge.engineering.defect.manage
+    - relayforge.engineering.defect.classify
+  migrations:
+    namespace: relayforge_engineering
+    baseline: '20261227060000_m6_defect_case_domain'
+    ownedTables:
+      - defect_cases
+      - defect_case_evidence
+      - patch_proposals
+      - verification_runs
+      - github_webhook_deliveries
+  domainReferences:
+    - defect_case:<id>
+    - patch_proposal:<id>
+
+extensibility:
+  ackCoreChanges: 0
+  newDomainTables: 5
+  backendChanges: 0

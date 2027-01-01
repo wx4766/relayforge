@@ -57,7 +57,7 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f migrate api worker nginx
 ```
 
-启动顺序由 Compose 保证：`postgres`（healthy）→ `migrate`（`prisma migrate deploy`，退出码 0）→ `api` / `worker`（`worker` 不监听端口，Compose 已 `healthcheck: disable`，镜像继承的 3000 端口探测不适用于它；Worker 健康通过 API 的 `/api/v1/health/worker` 观测）→ `nginx` 在 `api` healthy 后启动。
+启动顺序由 Compose 保证：`postgres`（healthy）→ `migrate`（`node scripts/migrate-all.mjs`，分目录边界校验 + 全局时间序调用原生 `prisma migrate deploy`，退出码 0）→ `api` / `worker`（`worker` 不监听端口，Compose 已 `healthcheck: disable`，镜像继承的 3000 端口探测不适用于它；Worker 健康通过 API 的 `/api/v1/health/worker` 观测）→ `nginx` 在 `api` healthy 后启动。
 
 ### 2.1 初始化首个管理员
 
@@ -174,7 +174,7 @@ Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<
    ```bash
    ./deploy/backup/restore-postgres.sh <dump> postgresql://relayforge:PASS@new-db:5432/relayforge_restore
    DATABASE_URL=postgresql://relayforge:PASS@new-db:5432/relayforge_restore \
-     node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
+     node scripts/migrate-all.mjs
    ```
    `restore-postgres.sh` 先校验 `.sha256`，再以 `--clean --if-exists --single-transaction` 恢复。校验侧车缺失默认**拒绝恢复**（fail-closed）；仅当明确处理无侧车的历史备份时才加 `--allow-missing-checksum`。
 4. **S3**：启用版本控制 + 跨桶/跨区域复制；在应用生命周期策略前先备份；恢复后抽查 AVAILABLE 工件对象存在且 SHA-256 匹配。注意 `deploy/s3/lifecycle-policy.json` 只保留最近 3 个非当前版本、90 天后回收非当前版本——当前对象不可变不受影响，但**超期历史版本不可再取**；若合规要求长期留存历史版本，需调整规则并单独归档。

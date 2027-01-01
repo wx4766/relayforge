@@ -92,7 +92,7 @@ services:
     command:
       - >-
         export DATABASE_URL="$$(cat /run/secrets/database_url)" &&
-        node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
+        node scripts/migrate-all.mjs
     secrets:
       - database_url
     networks:

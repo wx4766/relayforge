@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ACK_MESSAGE_SCHEMA_DEFAULT_VERSION, ACK_MESSAGE_SCHEMAS } from '@relayforge/ack-core';
+import { SchemaRegistry } from '@relayforge/ack-runtime';
 
 export interface MessageSchemaSummary {
   schema: string;
@@ -27,7 +28,7 @@ export function validateTextPayload(payload: Record<string, unknown>): string[] 
 }
 
 /**
- * Message Schema Registry (M2-04, docs/architecture/05 §5).
+ * Message Schema Registry (M2-04, docs/architecture/05 §5; RF-019 runtime extraction).
  *
  * ACK ships only generic schemas; domain packs register versioned payload
  * validators at build/deploy time via `register()`. Persisted messages keep
@@ -36,47 +37,19 @@ export function validateTextPayload(payload: Record<string, unknown>): string[] 
  * `schemaRegistered=false`, audit `message.schema.unrecognized`) or rejected,
  * depending on `MESSAGE_UNKNOWN_SCHEMA_POLICY` — it never triggers an
  * unregistered domain handler.
+ *
+ * Registry mechanics come from `@relayforge/ack-runtime`; this class installs
+ * the built-in generic text schema.
  */
 @Injectable()
-export class MessageSchemaRegistry {
-  private readonly definitions = new Map<string, MessageSchemaDefinition>();
-
+export class MessageSchemaRegistry extends SchemaRegistry<MessageSchemaDefinition> {
   constructor() {
+    super();
     this.register({
       schema: ACK_MESSAGE_SCHEMAS.TEXT,
       version: ACK_MESSAGE_SCHEMA_DEFAULT_VERSION,
       description: 'Free-text collaboration message carrying payload.text.',
       validate: validateTextPayload,
     });
-  }
-
-  private static key(schema: string, version: string): string {
-    return `${schema}@${version}`;
-  }
-
-  register(definition: MessageSchemaDefinition): void {
-    const key = MessageSchemaRegistry.key(definition.schema, definition.version);
-    if (this.definitions.has(key)) {
-      throw new Error(`Message schema already registered: ${key}`);
-    }
-    this.definitions.set(key, definition);
-  }
-
-  resolve(schema: string, version: string): MessageSchemaDefinition | null {
-    return this.definitions.get(MessageSchemaRegistry.key(schema, version)) ?? null;
-  }
-
-  has(schema: string, version: string): boolean {
-    return this.definitions.has(MessageSchemaRegistry.key(schema, version));
-  }
-
-  list(): MessageSchemaSummary[] {
-    return [...this.definitions.values()]
-      .map(({ schema, version, description }) => ({ schema, version, description }))
-      .sort((left, right) =>
-        left.schema === right.schema
-          ? left.version.localeCompare(right.version)
-          : left.schema.localeCompare(right.schema),
-      );
   }
 }

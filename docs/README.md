@@ -29,6 +29,7 @@
 | `development/` | `production-deployment.md` | — | 生产部署与运维手册（镜像、Compose、TLS、密文、健康探针、备份、监控、升级与故障处置） |
 | `development/` | `p1-5-production-compose-drill.md` | — | P1-5 真实生产 Compose 部署演练记录（镜像构建、TLS/安全头、dogfood 浏览器黄金路径、备份恢复与异地归档留证、F1/F2 部署缺陷修复） |
 | `development/` | `rf-018-incident-pack.md` | — | RF-018 轻量 IT Incident Pack：第二领域验证 ACK 通用性（Manifest、领域 Schema、5 条事故 Eval、零核心改动） |
+| `development/` | `rf-019-ack-runtime-extraction.md` | — | RF-019 ACK Runtime 独立包、Domain Pack Registry 与 Q-08 迁移分目录（含生产镜像验证） |
 | `development/` | `phase4-production-readiness.md` | — | Phase 4 生产就绪实施与验证记录（RF-015/016/017、真实 S3/公网 Webhook、备份恢复演练、故障注入、部署包） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |

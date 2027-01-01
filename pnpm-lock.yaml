@@ -323,6 +323,9 @@ importers:
       '@relayforge/ack-core':
         specifier: workspace:*
         version: link:../../../packages/ack-core
+      '@relayforge/ack-runtime':
+        specifier: workspace:*
+        version: link:../../../packages/ack-runtime
       '@relayforge/engineering-domain':
         specifier: workspace:*
         version: link:../domain
@@ -419,6 +422,12 @@ importers:
         version: 5.9.3
 
   packages/ack-core:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/ack-runtime:
     devDependencies:
       typescript:
         specifier: 5.9.3

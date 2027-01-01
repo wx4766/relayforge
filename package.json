@@ -25,6 +25,7 @@
     "test:integration": "vitest run tests/integration",
     "test:security": "vitest run tests/security",
     "test:migration": "node scripts/migration-test.mjs",
+    "migrate:all": "node scripts/migrate-all.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:authz": "node scripts/check-authz-coverage.mjs",
     "check:audit": "pnpm audit --audit-level high",
