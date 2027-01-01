@@ -18,6 +18,8 @@
  *   DRILL_VERIFY_EMAIL / DRILL_VERIFY_PASSWORD  admin login for the restored API
  *   DRILL_VERIFY_PROJECT_ID    project used for the write check (default: first project)
  *   DRILL_VERIFY_ARTIFACT      "false" to skip the artifact download check
+ *   DRILL_VERIFY_ARTIFACT_ID   specific AVAILABLE artifact id to download
+ *                              (default: earliest AVAILABLE artifact)
  *   DRILL_KEEP_DATABASE        "true" to keep the restored database for inspection
  *
  * The restored API is started from the built backend (`dist/main.js`) with the
@@ -453,10 +455,16 @@ async function main() {
         console.log(`[drill] business read/write on restored API: ${apiVerification}`);
 
         if (process.env.DRILL_VERIFY_ARTIFACT !== 'false') {
+          const requestedArtifactId = process.env.DRILL_VERIFY_ARTIFACT_ID;
           const artifact = (
-            await targetClient.query(
-              `select id, project_id, sha256, name from artifacts where status = 'AVAILABLE' order by created_at asc limit 1`,
-            )
+            requestedArtifactId
+              ? await targetClient.query(
+                  `select id, project_id, sha256, name from artifacts where status = 'AVAILABLE' and id = $1 limit 1`,
+                  [requestedArtifactId],
+                )
+              : await targetClient.query(
+                  `select id, project_id, sha256, name from artifacts where status = 'AVAILABLE' order by created_at asc limit 1`,
+                )
           ).rows[0];
           if (!artifact) {
             console.log(

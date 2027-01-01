@@ -172,7 +172,9 @@ describe.skipIf(!testDatabaseUrl)('Phase 4 health probes', () => {
 
     const afterDispatch = await api(app).get('/api/v1/health/worker');
     expect(afterDispatch.status).toBe(200);
-    const pendingInbox = await prisma.inboxEntry.count({ where: { status: 'PENDING' } });
+    const pendingInbox = await prisma.inboxEntry.count({
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+    });
     expect(afterDispatch.body.worker).toMatchObject({
       outbox: { pending: 0, deadLetter: 0 },
       inbox: { pending: pendingInbox },

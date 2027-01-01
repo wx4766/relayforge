@@ -11,7 +11,7 @@ groups:
   - name: relayforge-platform
     rules:
       - alert: RelayForgeOutboxBacklogHigh
-        expr: sum by (job) (relayforge_outbox_backlog{status=~"PENDING|RETRY"}) > 100
+        expr: sum by (job) (relayforge_outbox_backlog_ratio{status=~"PENDING|RETRY"}) > 100
         for: 5m
         labels:
           severity: warning
@@ -22,7 +22,7 @@ groups:
             health, database connectivity and claim/lease failures.
 
       - alert: RelayForgeOutboxProcessingStuck
-        expr: max(relayforge_outbox_backlog{status="PROCESSING"}) > 0
+        expr: max(relayforge_outbox_backlog_ratio{status="PROCESSING"}) > 0
         for: 10m
         labels:
           severity: warning
@@ -137,7 +137,7 @@ groups:
             executions' audit events and agent connectivity.
 
       - alert: RelayForgeNoAgentsOnline
-        expr: relayforge_agent_online == 0
+        expr: relayforge_agent_online_ratio == 0
         for: 15m
         labels:
           severity: warning

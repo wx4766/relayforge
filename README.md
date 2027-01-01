@@ -198,6 +198,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - RF-019 ACK Runtime 抽取与 Q-08 迁移分目录记录：`docs/development/rf-019-ack-runtime-extraction.md`
 - RF-020 开源 v0.1 发布门禁记录：`docs/development/rf-020-open-source-release-gate.md`（发布清单 `docs/releases/v0.1.0-manifest.json`）
 - Phase 7 试点就绪与计划（OBS-02 收口、KPI `--baseline`、外部条件 E1–E7、成功/终止标准与报告模板）：`docs/development/phase7-pilot-plan.md`
+- Phase 7 本地替代试点 Pilot-D（方案与执行报告）：`docs/development/pilot-test-plan.md`、`docs/development/pilot/pilot-report-local.md`
 - RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 

@@ -251,9 +251,14 @@ export class HealthService {
         this.prisma.outboxEvent.aggregate({ _max: { processedAt: true } }),
         this.prisma.delivery.groupBy({ by: ['status'], _count: true }),
         this.prisma.delivery.aggregate({ _max: { deliveredAt: true } }),
-        this.prisma.inboxEntry.count({ where: { status: 'PENDING' } }),
+        // Agent inboxes are the durable delivery queue (ack/process require an
+        // AGENT actor). Human inbox rows are never acknowledged, so counting
+        // them would mark the worker degraded forever.
+        this.prisma.inboxEntry.count({
+          where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
+        }),
         this.prisma.inboxEntry.findFirst({
-          where: { status: 'PENDING' },
+          where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: { createdAt: true },
         }),

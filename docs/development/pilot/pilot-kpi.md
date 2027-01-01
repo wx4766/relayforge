@@ -1,0 +1,111 @@
+# RelayForge KPI 报告（2027-01-01T10:38:22.936Z）
+
+- 统计窗口（UTC）：`2027-01-01T10:18:07.350Z` → `2027-01-01T10:18:38.920Z`
+- 作用域：project `35296912-1b57-4759-85cf-6c05de868335`
+- 数据库：`127.0.0.1:55432/relayforge_pilot`
+- 指标口径：见 `docs/development/kpi-metrics.md`（报告 JSON 含每条指标实际执行的 SQL）
+- 基线报告：`/workspace/RelayForge/docs/development/pilot/baseline-kpi.json`（生成于 2027-01-01T10:18:06.907Z；窗口 2027-01-01T10:18:04.392Z → 2027-01-01T10:18:06.806Z）
+
+| 指标 | 读数 | 分子 / 分母 | 状态 | 口径 |
+|---|---|---|---|---|
+| 缺陷定性准确率 | 100% | 7 / 7 | 正常 | 窗口内到达终态定性（CONFIRMED / NOT_A_DEFECT / DUPLICATE）的缺陷案中，引用了至少一个证据且全部引用证据都属于该案证据集、对应工件仍为 AVAILABLE 未删除的占比。系统无外部真值标注，以“证据可验证的定性”作为准确率的可审计代理口径。 |
+| 证据溯源率 | 100% | 15 / 15 | 正常 | 窗口内挂载到缺陷案的证据记录中，指向的工件仍为 AVAILABLE、未删除、具备 64 位 SHA-256 与最终 storage key、且来源主体存在的占比；满足即证据可由结论回溯到不可变字节与提交者。 |
+| Agent 交接成功率 | 100% | 7 / 7 | 正常 | 窗口内由 Agent 发出、且至少有一名 Agent 收件人的 HANDOFF 消息中，全部 Agent 收件人的 Inbox 条目均已 PROCESSED 且无 DEAD_LETTER 投递的占比；另附在线程中收到回复的交接数量。 |
+| 任务完成率 | 57.14% | 4 / 7 | 正常 | 窗口内关闭（closed_at 落在窗口）的 WorkItem 中状态为 DONE 的占比（分母为 DONE + CANCELLED）；另附窗口内创建任务的积压与完成计数。 |
+| 平均协作耗时 | 0 h | 分母 7 | 正常 | 窗口内完成终态定性的缺陷案从创建到定性的平均耗时（小时，含 p50/p95）；若无定性样本则退化为窗口内关闭 WorkItem 从创建到关闭的平均耗时，并在 detail.basis 标明口径；两类样本均为 0 时报 no_data。 |
+| 人工介入比例 | 41.38% | 12 / 29 | 正常 | 窗口内关键治理动作（决策批准/拒绝、缺陷定性、缺陷状态推进）中由 HUMAN 主体执行的占比；另附人类发送消息占全部消息的比例作为协作侧参考。 |
+| 消息投递/处理成功率 | 100% | 335 / 335 | 正常 | 主读数：窗口内创建的 Delivery 中已送达（delivered_at 非空）的占比；detail 同时给出 Inbox 条目 PROCESSED 占比（处理成功率）与 Outbox 事件 DONE/DEAD_LETTER 计数。窗口边缘尚未投递/处理的记录按未成功计入分母。 |
+| 广播受众正确率 | 100% | 1 / 1 | 正常 | 窗口内解析的公告受众快照中，member_count 与快照成员数一致、发布者即受众解析人、投递集合恰好等于快照成员（排除发布者）而无额外或缺失投递的占比。 |
+| 故障恢复率 | 无数据 | 0 / 0 | 无数据 | 窗口内经历过重试的事件中最终恢复成功的占比：Outbox 以 attempts > 0 为重试样本（成功首投 attempts 保持 0），Delivery 以 attempt_count > 1 为至少一次失败后重试成功的样本（attempt_count 为总尝试次数）；优先以 Outbox 重试样本为读数，无样本时退化到 Delivery 重试样本，二者均为 0 时报 no_data。 |
+| 审计覆盖率 | 100% | 127 / 127 | 正常 | 窗口内创建的核心资源（message / defect_case / decision / work_item / artifact / patch_proposal / verification_run）中，存在至少一条 resource_type + resource_id 精确匹配的审计事件的占比。 |
+| 跨项目越权事件 | 0 次 | —（0） | 正常 | 窗口内审计为 authz.denied 且 reason 属于项目/租户/会话/频道/ACL 越界族的事件数（target = 0）。被拒绝的越权尝试如实计入；成功越权由授权测试基线与硬性安全门禁保证为 0，无法仅凭审计事件计数。 |
+
+## 基线对比
+
+| 指标 | 基线 | 当前 | 变化 |
+|---|---|---|---|
+| 缺陷定性准确率 | 100% | 100% | 0 pp |
+| 证据溯源率 | 100% | 100% | 0 pp |
+| Agent 交接成功率 | 无数据 | 100% | — |
+| 任务完成率 | 50% | 57.14% | +7.14 pp |
+| 平均协作耗时 | 0 h | 0 h | 0 h |
+| 人工介入比例 | 100% | 41.38% | -58.62 pp |
+| 消息投递/处理成功率 | 100% | 100% | 0 pp |
+| 广播受众正确率 | 100% | 100% | 0 pp |
+| 故障恢复率 | 无数据 | 无数据 | — |
+| 审计覆盖率 | 100% | 100% | 0 pp |
+| 跨项目越权事件 | 0 次 | 0 次 | 0 次 |
+
+## 指标明细
+
+### 缺陷定性准确率（`defect_classification_accuracy`）
+
+- 读数：100%（7 / 7，status=ok）
+
+### 证据溯源率（`evidence_traceability`）
+
+- 读数：100%（15 / 15，status=ok）
+- untraceable：0
+
+### Agent 交接成功率（`agent_handoff_success_rate`）
+
+- 读数：100%（7 / 7，status=ok）
+- handoffsWithThreadReply：7
+
+### 任务完成率（`work_item_completion_rate`）
+
+- 读数：57.14%（4 / 7，status=ok）
+- openBacklogCreatedInWindow：0
+- doneCreatedInWindow：4
+- totalCreatedInWindow：7
+
+### 平均协作耗时（`average_collaboration_time`）
+
+- 读数：0 h（分母 7，status=ok）
+- basis：defect_classification
+- defectClassification：`{"count":7,"avgHours":0,"p50Hours":0,"p95Hours":0}`
+- workItemResolution：`{"count":7,"avgHours":0,"p50Hours":0,"p95Hours":0}`
+
+### 人工介入比例（`human_intervention_ratio`）
+
+- 读数：41.38%（12 / 29，status=ok）
+- breakdown：`{"decision.approved|HUMAN":4,"decision.rejected|HUMAN":1,"relayforge.engineering.defect.classified|HUMAN":7,"relayforge.engineering.defect.status_changed|AGENT":17}`
+- humanMessageShare：`{"numerator":8,"denominator":67,"valuePercent":11.94}`
+
+### 消息投递/处理成功率（`delivery_processing_success_rate`）
+
+- 读数：100%（335 / 335，status=ok）
+- delivery：`{"total":335,"delivered":335,"deadLettered":0,"successRatePercent":100}`
+- inbox：`{"total":335,"processed":142,"acknowledged":0,"pending":193,"processingRatePercent":42.39}`
+- outbox：`{"total":67,"done":67,"deadLettered":0}`
+
+### 广播受众正确率（`broadcast_audience_accuracy`）
+
+- 读数：100%（1 / 1，status=ok）
+- memberCountMismatch：0
+- resolvedByMismatch：0
+- extraDeliveries：0
+- missingDeliveries：0
+- accurateSnapshots：1
+- totalSnapshots：1
+
+### 故障恢复率（`fault_recovery_rate`）
+
+- 读数：无数据（0 / 0，status=no_data）
+- basis：none
+- outboxRetried：`{"total":0,"recovered":0,"deadLettered":0}`
+- deliveryRetried：`{"total":0,"recovered":0,"deadLettered":0}`
+- deliveryRetriedBasis：attempt_count > 1 (at least one failed attempt before success)
+
+### 审计覆盖率（`audit_coverage`）
+
+- 读数：100%（127 / 127，status=ok）
+- byResourceType：`{"artifact":{"total":29,"audited":29},"decision":{"total":5,"audited":5},"defect_case":{"total":7,"audited":7},"message":{"total":67,"audited":67},"patch_proposal":{"total":6,"audited":6},"verification_run":{"total":6,"audited":6},"work_item":{"total":7,"audited":7}}`
+
+### 跨项目越权事件（`cross_project_unauthorized_events`）
+
+- 读数：0 次（—（0），status=ok）
+- 目标：0；达标：是
+- byReason：`{}`
+
+> `no_data` 表示统计窗口内分母为 0，报告不虚构数值；跨项目越权事件 target 为 0，被拒绝的越权尝试同样计入并需调查。

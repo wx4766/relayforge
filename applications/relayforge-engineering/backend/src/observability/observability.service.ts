@@ -1,6 +1,6 @@
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { setMetricsPrismaSource } from './metrics';
+import { getInstruments, setMetricsPrismaSource } from './metrics';
 import { shutdownTelemetry } from './telemetry';
 
 /**
@@ -14,6 +14,9 @@ import { shutdownTelemetry } from './telemetry';
 export class ObservabilityService implements OnApplicationShutdown {
   constructor(prisma: PrismaService) {
     setMetricsPrismaSource(() => prisma);
+    // Register every instrument (and its DB-backed gauge callbacks) at boot so
+    // metrics are exported even before the first request or worker event.
+    getInstruments();
   }
 
   async onApplicationShutdown(): Promise<void> {

@@ -101,17 +101,17 @@ Prometheus 名称规则（`@opentelemetry/exporter-prometheus`）：`.` → `_`�
 | `relayforge.github.rate_limited` | Counter | 1 | `operation` | `relayforge_github_rate_limited_total` | GitHub 限流 |
 | `relayforge.merge.unauthorized` | Counter | 1 | — | `relayforge_merge_unauthorized_total` | **未授权合并告警** |
 | `relayforge.policy.denies` | Counter | 1 | `permission`、`reason` | `relayforge_policy_denies_total` | 越权拒绝尖峰 |
-| `relayforge.outbox.backlog` | ObservableGauge | 1 | `status=PENDING/RETRY/PROCESSING` | `relayforge_outbox_backlog` | **队列积压告警** |
-| `relayforge.inbox.pending` | ObservableGauge | 1 | — | `relayforge_inbox_pending` | 未处理收件量 |
-| `relayforge.inbox.oldest_pending_age_seconds` | ObservableGauge | s | — | `relayforge_inbox_oldest_pending_age_seconds` | **Inbox 年龄告警** |
+| `relayforge.outbox.backlog` | ObservableGauge | 1 | `status=PENDING/RETRY/PROCESSING` | `relayforge_outbox_backlog_ratio` | **队列积压告警** |
+| `relayforge.inbox.pending` | ObservableGauge | 1 | — | `relayforge_inbox_pending` | 未处理收件量（仅 AGENT 收件人） |
+| `relayforge.inbox.oldest_pending_age_seconds` | ObservableGauge | s | — | `relayforge_inbox_oldest_pending_age_seconds` | **Inbox 年龄告警**（仅 AGENT 收件人） |
 | `relayforge.agent.heartbeat_age_seconds` | ObservableGauge | s | — | `relayforge_agent_heartbeat_age_seconds` | **Agent 心跳过期告警** |
-| `relayforge.agent.online` | ObservableGauge | 1 | — | `relayforge_agent_online` | **无在线 Agent 告警**（OBS-02 收尾） |
-| `relayforge.work_items` | ObservableGauge | 1 | `status=OPEN/IN_PROGRESS/WAITING/DONE/CANCELLED` | `relayforge_work_items` | WorkItem 积压与完成率（OBS-02 收尾） |
-| `relayforge.executions` | ObservableGauge | 1 | `status=RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED/EXPIRED` | `relayforge_executions` | Execution 失败率（OBS-02 收尾） |
+| `relayforge.agent.online` | ObservableGauge | 1 | — | `relayforge_agent_online_ratio` | **无在线 Agent 告警**（OBS-02 收尾） |
+| `relayforge.work_items` | ObservableGauge | 1 | `status=OPEN/IN_PROGRESS/WAITING/DONE/CANCELLED` | `relayforge_work_items_ratio` | WorkItem 积压与完成率（OBS-02 收尾） |
+| `relayforge.executions` | ObservableGauge | 1 | `status=RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED/EXPIRED` | `relayforge_executions_ratio` | Execution 失败率（OBS-02 收尾） |
 | `relayforge.work_item.closures` | Counter | 1 | `outcome=done/cancelled` | `relayforge_work_item_closures_total` | 任务完成/取消速率（OBS-02 收尾） |
 | `relayforge.execution.completions` | Counter | 1 | `outcome=succeeded/failed/cancelled/expired` | `relayforge_execution_completions_total` | **Execution 失败率告警**（OBS-02 收尾） |
 
-Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`（而非 SDK 默认毫秒桶）。Gauge 回调在采集时查询 PostgreSQL（`outbox_events` 非终态分组计数、`inbox_entries` PENDING 计数/最老 `created_at`、`agent_registrations` ACTIVE 最老心跳与在线数、`work_items` / `executions` 按状态分组计数），异常吞掉不中断采集；没有数据时返回 0。在线 Agent 判定复用 API 的 `presence.online` 规则（`heartbeatIntervalSeconds × AGENT_ONLINE_WINDOW_MULTIPLIER`，且 `status=ACTIVE`）。
+Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`（而非 SDK 默认毫秒桶）。Gauge 回调在采集时查询 PostgreSQL（`outbox_events` 非终态分组计数、`inbox_entries` 中 AGENT 收件人 PENDING 计数/最老 `created_at`（人类收件箱不参与 ack/process 生命周期，故不计入）、`agent_registrations` ACTIVE 最老心跳与在线数、`work_items` / `executions` 按状态分组计数），异常吞掉不中断采集；没有数据时返回 0。在线 Agent 判定复用 API 的 `presence.online` 规则（`heartbeatIntervalSeconds × AGENT_ONLINE_WINDOW_MULTIPLIER`，且 `status=ACTIVE`）。
 
 ### 2.5 采集与告警
 
@@ -120,6 +120,8 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 - 也可不部署 Collector：直接设置 `OTEL_METRICS_PROMETHEUS_PORT` 由 Prometheus 抓取进程暴露的 `/metrics`，同时用 OTLP trace 端点或仅在本地调试。
 
 > **OBS-02 收尾（2027-01-01）**：补齐在线 Agent、WorkItem 完成率/积压、Execution 失败率所需的 3 个 gauge 与 2 个计数，并在 `work-items.service.ts`（终态转换）与 `executions.service.ts`（complete / fail / cancel / lease 过期）埋点；集成测试 `observability.integration.test.ts` 第 7 条断言 gauge 与数据库一致、计数增量与心跳过期后在线数回落；告警规则增至 13 条。至此 OBS-02 关闭。
+>
+> **Pilot-D 修复（2027-01-01）**：`relayforge.inbox.pending`、`relayforge.inbox.oldest_pending_age_seconds` 与 `/health/worker` 的 `worker.inbox` 原先统计全部 `PENDING` 收件条目，但 ack/process 仅允许 AGENT 主体，人类收件条目永久保持 `PENDING`，导致试点中任何群组消息投递给人类成员 5 分钟后 `/health/worker` 永久 `degraded`、`RelayForgeInboxPendingAgeHigh` 永久告警。现统一限定 `recipient.kind = 'AGENT'`，并在单测与集成测试中固化该过滤条件。
 
 ---
 

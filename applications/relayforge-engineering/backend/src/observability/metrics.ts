@@ -108,7 +108,10 @@ async function observeInbox(result: ObservableResult): Promise<void> {
   if (!prisma) return;
   try {
     const aggregate = await prisma.inboxEntry.aggregate({
-      where: { status: 'PENDING' },
+      // Only agent recipients have a processable inbox (ack/process require an
+      // AGENT actor); human inbox rows stay PENDING by design and must not be
+      // reported as lagging delivery work.
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
       _count: true,
       _min: { createdAt: true },
     });
@@ -123,7 +126,7 @@ async function observeInboxAge(result: ObservableResult): Promise<void> {
   if (!prisma) return;
   try {
     const oldest = await prisma.inboxEntry.findFirst({
-      where: { status: 'PENDING' },
+      where: { status: 'PENDING', recipient: { kind: 'AGENT' } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { createdAt: true },
     });

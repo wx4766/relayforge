@@ -1,0 +1,73 @@
+{
+  "foundAt": "2027-01-01T10:29:25.983Z",
+  "alert": "RelayForgeInboxPendingAgeHigh",
+  "preFix": {
+    "prometheus": {
+      "workerHealthStatus": "degraded",
+      "inbox": {
+        "pending": 194,
+        "oldestPendingAgeSeconds": 681
+      }
+    },
+    "activeAlerts": [
+      {
+        "name": "RelayForgeInboxPendingAgeHigh",
+        "state": "firing",
+        "value": "7.09945e+02"
+      },
+      {
+        "name": "RelayForgeInboxPendingAgeHigh",
+        "state": "firing",
+        "value": "7.07186e+02"
+      },
+      {
+        "name": "RelayForgeGitHubRateLimited",
+        "state": "firing",
+        "value": "1.0169491525423728e+00"
+      }
+    ],
+    "inboxPendingGauge": [
+      {
+        "labels": {
+          "__name__": "relayforge_inbox_pending_ratio",
+          "exported_job": "relayforge-pilot-api",
+          "instance": "127.0.0.1:8889",
+          "job": "relayforge-collector"
+        },
+        "value": 194
+      },
+      {
+        "labels": {
+          "__name__": "relayforge_inbox_pending_ratio",
+          "exported_job": "relayforge-pilot-worker",
+          "instance": "127.0.0.1:8889",
+          "job": "relayforge-collector"
+        },
+        "value": 194
+      }
+    ],
+    "dbPendingByRecipient": {
+      "HUMAN": 194,
+      "AGENT": 0
+    },
+    "dbTotalByRecipient": {
+      "HUMAN_processed": 0,
+      "AGENT_processed": 142
+    },
+    "note": "All PENDING inbox_entries belonged to HUMAN principals (auditor 67 / lead 59 / reviewer 68); all 142 agent-recipient entries were PROCESSED. Ack/process endpoints require an AGENT actor, so human rows can never leave PENDING."
+  },
+  "rootCause": "relayforge.inbox.pending, relayforge.inbox.oldest_pending_age_seconds and /health/worker counted PENDING inbox entries for every recipient kind, including HUMAN members whose inbox rows are never acknowledged/processed. After 5 minutes any human-targeted message permanently degraded worker health and fired RelayForgeInboxPendingAgeHigh. In addition, instruments were only registered lazily on the first metric record call, so an idle worker exported no gauges at all.",
+  "fix": [
+    "backend/src/observability/metrics.ts: observeInbox/observeInboxAge filter recipient.kind = AGENT",
+    "backend/src/health/health.service.ts: /health/worker inbox pending count and oldest age filter recipient.kind = AGENT",
+    "backend/src/observability/observability.service.ts: warm getInstruments() at boot so DB-backed gauges are exported even before the first request/event"
+  ],
+  "postFix": {
+    "workerHealthStatus": "ok",
+    "inbox": {
+      "pending": 0,
+      "oldestPendingAgeSeconds": null
+    },
+    "activeAlerts": []
+  }
+}

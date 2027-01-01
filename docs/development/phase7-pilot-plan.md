@@ -2,7 +2,7 @@
 
 **依据**：`docs/vision/01-relayforge-product-overview-and-roadmap.md` §10（MVP 范围）、§11（产品成功指标）、§14（产品验收原则：以端到端真实场景为准）；`docs/development/security-hardening-implementation-record.md` §5（Phase 7：1 项目 / 2–5 人类 / 2–4 Agent / 1 缺陷类型 / 1 受控沙箱仓库）。
 
-**状态**：计划已定，就绪项已落地（见 §2）；试点启动等待 §3 的外部条件。
+**状态**：计划已定，就绪项已落地（见 §2）；**本地替代试点 Pilot-D 已执行**（见 §2.1，2027-01-01）；真实试点启动仍等待 §3 的外部条件。
 
 **当前进度定位（2027-01-01）**：RF-001–RF-020 全部关闭；M0–M9 全部完成；`v0.1.0` 已发布；生产 Compose 栈（TLS / 密文 / 健康探针 / 备份恢复 / 异地归档）已真实演练。剩余工作就是本计划的真实试点，而它需要人类与外部环境（真实 S3、GitHub 凭据与公网入口、试点仓库、参与者）。
 
@@ -37,6 +37,15 @@
 
 1. **OBS-02 剩余指标**（关闭 OBS-02）：`relayforge.agent.online`、`relayforge.work_items{status}`、`relayforge.executions{status}` 三个 gauge，`relayforge.work_item.closures{outcome}`、`relayforge.execution.completions{outcome}` 两个计数；配套 3 条告警（Execution 失败率、无在线 Agent、WorkItem 取消率异常）。
 2. **价值度量对比**：`kpi-report.mjs --baseline` 读取基线 JSON，输出每项指标的基线值、当前值与变化（`pp` / `h` / `次`），Markdown/JSON/stdout 三处一致。
+
+### 2.1 本地替代试点 Pilot-D（2027-01-01，已完成）
+
+外部条件 E1–E7 尚未到位期间，用当前可掌握的全部本地资源（PostgreSQL 16、adobe/s3mock、GitHub 桩、OTel Collector + Prometheus 13 条告警、生产 nginx TLS 配置、生产构建 `dist/`、3 个异构 Agent、Playwright 浏览器）执行了等价替代试点，方案见 `docs/development/pilot-test-plan.md`，结果见 `docs/development/pilot/pilot-report-local.md`：
+
+- 7 个端到端案件闭环（4 合并、1 审批拒绝、2 非缺陷/重复，含 1 例返工与 1 例补证）；7/7 安全探针；Worker SIGKILL / Agent 离线 / S3 中断 / GitHub 429、503 / 告警演练 6 类故障全部按预期降级并恢复。
+- 13 条告警规则 `health=ok`，`RelayForgeGitHubRateLimited` 经真实 429 增量进入 firing；审计 527 条（关键动作 8/8）；备份恢复演练 44 表 / 13 迁移 / 1976 行一致并完成业务读写与工件 sha256 校验；浏览器 15/15 视图通过、0 控制台错误（15 张截图 `docs/assets/pilot/`）。
+- 试点暴露并修复 2 个真实缺陷：(1) 3 条告警规则引用的 ObservableGauge 缺少 `_ratio` 后缀永不触发；(2) Inbox 指标与 `/health/worker` 计入人类收件箱 PENDING 导致永久 degraded/告警（修复前后证据 `docs/development/pilot/inbox-metric-defect-evidence.json`）。
+- 执行结论：替代试点证明产品主链路、治理边界、故障恢复、可观测与备份恢复在真实构建与 TLS 入口下成立；真实试点仍需按 §3 补齐 E1–E7 后复跑本方案并采集真实团队与时间尺度数据。
 
 ---
 
@@ -149,9 +158,9 @@ KPI_DATABASE_URL=postgresql://… pnpm kpi:report -- \
 
 ### 6.2 运行时指标（OBS-02 补齐）
 
-- `relayforge_agent_online`：在线 Agent 数（在线窗口 = 心跳间隔 × 2，与 API 的 `presence.online` 同规则）。
-- `relayforge_work_items{status}` 与 `relayforge_work_item_closures_total{outcome}`：WorkItem 积压与完成/取消速率。
-- `relayforge_executions{status}` 与 `relayforge_execution_completions_total{outcome}`：Execution 成功/失败/取消/超时速率；告警阈值：30 分钟内终态 Execution 失败率 > 20%（10 分钟内持续）。
+- `relayforge_agent_online_ratio`：在线 Agent 数（在线窗口 = 心跳间隔 × 2，与 API 的 `presence.online` 同规则）。
+- `relayforge_work_items_ratio{status}` 与 `relayforge_work_item_closures_total{outcome}`：WorkItem 积压与完成/取消速率。
+- `relayforge_executions_ratio{status}` 与 `relayforge_execution_completions_total{outcome}`：Execution 成功/失败/取消/超时速率；告警阈值：30 分钟内终态 Execution 失败率 > 20%（10 分钟内持续）。
 - 既有指标：投递成功/失败/重试/死信、Inbox 积压与最老年龄、租约过期、审批延迟、工件 finalize、验证结果、GitHub API/限流、越权拒绝。
 
 ### 6.3 对比方法
