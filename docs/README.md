@@ -32,6 +32,7 @@
 | `development/` | `rf-019-ack-runtime-extraction.md` | — | RF-019 ACK Runtime 独立包、Domain Pack Registry 与 Q-08 迁移分目录（含生产镜像验证） |
 | `development/` | `rf-020-open-source-release-gate.md` | — | RF-020 开源 v0.1 发布门禁（发布清单、SBOM/cosign 工作流、社区文件与一致性门禁） |
 | `development/` | `phase4-production-readiness.md` | — | Phase 4 生产就绪实施与验证记录（RF-015/016/017、真实 S3/公网 Webhook、备份恢复演练、故障注入、部署包） |
+| `development/` | `phase7-pilot-plan.md` | — | Phase 7 小范围真实试点与价值度量计划（OBS-02 收口、KPI `--baseline` 基线对比、外部条件 E1–E7、成功/终止标准与报告模板） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |

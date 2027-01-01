@@ -14,6 +14,7 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toWorkItem } from '../common/serializers';
+import { recordWorkItemClosure } from '../observability/metrics';
 import { withSpan } from '../observability/tracing';
 import { PolicyService } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -309,6 +310,9 @@ export class WorkItemsService {
                 requestId: ctx.requestId,
                 metadata: { from: current.status, to: next.status },
               });
+              // OBS-02: completion rate = DONE / (DONE + CANCELLED) over a window.
+              if (next.status === 'DONE') recordWorkItemClosure('done');
+              else if (next.status === 'CANCELLED') recordWorkItemClosure('cancelled');
             }
             const view = toWorkItem(next);
             return { result: view, response: view };

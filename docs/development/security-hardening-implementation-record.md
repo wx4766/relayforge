@@ -141,9 +141,9 @@
 | Phase 4 | RF-014 OTel traces/metrics/logs + 健康/就绪/Worker 健康；RF-015 真实 S3（Versioning/Copy 语义）+ 公网 Webhook；生产 Dockerfile/compose/TLS/Secret；RF-016 备份恢复演练与故障注入（Backend/Worker/DB/S3/GitHub）；RF-017 独立红队审查；S3 上传中断恢复 | M8 |
 | Phase 5 | RF-018 轻量 IT Incident Pack 验证 ACK 通用性（不改 ACK 核心） | ✅ 已完成（2027-01-01，见 `docs/development/rf-018-incident-pack.md`） |
 | Phase 6 | RF-019 ACK Runtime 抽取 + Domain Pack Manifest/Registry + 迁移分目录（Q-08） ✅ 已完成；RF-020 开源 v0.1 门禁（SBOM/License/SECURITY/示例/版本策略） ✅ 已完成 | 条件触发 |
-| Phase 7 | 小范围真实试点（1 项目 / 2–5 人类 / 2–4 Agent / 1 缺陷类型 / 1 受控沙箱仓库）与价值度量 | 持续 |
+| Phase 7 | 小范围真实试点（1 项目 / 2–5 人类 / 2–4 Agent / 1 缺陷类型 / 1 受控沙箱仓库）与价值度量 | 计划已定（`docs/development/phase7-pilot-plan.md`）；P7-0 就绪项完成（OBS-02 收口、KPI `--baseline`）；试点启动待 E1–E7 外部条件 |
 
 **M7 状态口径修正**（路线图 §12）：
 - M7 Core Implementation ✅；GitHub Branch Protection Sandbox ✅；Production S3 Verification ⬜；Public Webhook Delivery Verification ⬜；Real Heterogeneous Agent E2E：🟡（本轮已用两个独立 Agent CLI 进程经真实 HTTP 完成工程闭环，但对象存储为测试内存驱动、无公网 Webhook）。
 
-**仍需人类/外部条件的项**：真实 S3 端点、GitHub App 或 fine-grained PAT + Webhook 公网入口、独立审查人、试点仓库与数据合规确认、部署目标。
+**仍需人类/外部条件的项**：真实 S3 端点、GitHub App 或 fine-grained PAT + Webhook 公网入口、独立审查人、试点仓库与数据合规确认、部署目标。（上述条件已整理为 Phase 7 试点计划的 E1–E7 清单，见 `docs/development/phase7-pilot-plan.md` §3）

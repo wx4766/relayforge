@@ -119,3 +119,47 @@ groups:
           description: >-
             GitHub API calls returned 429 or exhausted the quota in the last
             5 minutes; merge-status sync may be delayed (fail-closed).
+
+      - alert: RelayForgeExecutionFailureRateHigh
+        expr: >-
+          sum(increase(relayforge_execution_completions_total{outcome="failed"}[30m]))
+          /
+          clamp_min(sum(increase(relayforge_execution_completions_total{outcome=~"succeeded|failed|cancelled|expired"}[30m])), 1)
+          > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge execution failure rate above 20%
+          description: >-
+            More than 20% of terminal executions in the last 30 minutes ended
+            FAILED ({{ $value | humanizePercentage }}). Check the failing
+            executions' audit events and agent connectivity.
+
+      - alert: RelayForgeNoAgentsOnline
+        expr: relayforge_agent_online == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: RelayForge has no online agents
+          description: >-
+            No ACTIVE agent registration has a heartbeat inside its online window
+            for 15 minutes; work items and approvals may be stalled waiting for
+            agents.
+
+      - alert: RelayForgeWorkItemCompletionDegraded
+        expr: >-
+          (increase(relayforge_work_item_closures_total{outcome="cancelled"}[24h])
+          /
+          clamp_min(sum(increase(relayforge_work_item_closures_total[24h])), 1)) > 0.5
+          and
+          sum(increase(relayforge_work_item_closures_total[24h])) >= 5
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: More than half of closed work items were cancelled
+          description: >-
+            {{ $value | humanizePercentage }} of work items closed in the last
+            24 hours were cancelled rather than completed.

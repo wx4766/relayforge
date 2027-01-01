@@ -105,14 +105,21 @@ Prometheus 名称规则（`@opentelemetry/exporter-prometheus`）：`.` → `_`�
 | `relayforge.inbox.pending` | ObservableGauge | 1 | — | `relayforge_inbox_pending` | 未处理收件量 |
 | `relayforge.inbox.oldest_pending_age_seconds` | ObservableGauge | s | — | `relayforge_inbox_oldest_pending_age_seconds` | **Inbox 年龄告警** |
 | `relayforge.agent.heartbeat_age_seconds` | ObservableGauge | s | — | `relayforge_agent_heartbeat_age_seconds` | **Agent 心跳过期告警** |
+| `relayforge.agent.online` | ObservableGauge | 1 | — | `relayforge_agent_online` | **无在线 Agent 告警**（OBS-02 收尾） |
+| `relayforge.work_items` | ObservableGauge | 1 | `status=OPEN/IN_PROGRESS/WAITING/DONE/CANCELLED` | `relayforge_work_items` | WorkItem 积压与完成率（OBS-02 收尾） |
+| `relayforge.executions` | ObservableGauge | 1 | `status=RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED/EXPIRED` | `relayforge_executions` | Execution 失败率（OBS-02 收尾） |
+| `relayforge.work_item.closures` | Counter | 1 | `outcome=done/cancelled` | `relayforge_work_item_closures_total` | 任务完成/取消速率（OBS-02 收尾） |
+| `relayforge.execution.completions` | Counter | 1 | `outcome=succeeded/failed/cancelled/expired` | `relayforge_execution_completions_total` | **Execution 失败率告警**（OBS-02 收尾） |
 
-Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`（而非 SDK 默认毫秒桶）。Gauge 回调在采集时查询 PostgreSQL（`outbox_events` 非终态分组计数、`inbox_entries` PENDING 计数/最老 `created_at`、`agent_registrations` ACTIVE 最老心跳），异常吞掉不中断采集；没有数据时返回 0。
+Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`（而非 SDK 默认毫秒桶）。Gauge 回调在采集时查询 PostgreSQL（`outbox_events` 非终态分组计数、`inbox_entries` PENDING 计数/最老 `created_at`、`agent_registrations` ACTIVE 最老心跳与在线数、`work_items` / `executions` 按状态分组计数），异常吞掉不中断采集；没有数据时返回 0。在线 Agent 判定复用 API 的 `presence.online` 规则（`heartbeatIntervalSeconds × AGENT_ONLINE_WINDOW_MULTIPLIER`，且 `status=ACTIVE`）。
 
 ### 2.5 采集与告警
 
 - `deploy/observability/otel-collector.yaml`：接收 `otlp`（4318/4317）→ `memory_limiter` + `batch` → traces 到 `TRACE_BACKEND_ENDPOINT`，metrics 到 Prometheus exporter（`:8889/metrics` 供抓取）。
-- `deploy/observability/prometheus-alerts.yml`：`RelayForgeOutboxBacklogHigh`、`RelayForgeOutboxProcessingStuck`、`RelayForgeDeliveryDeadLetters`、`RelayForgeUnauthorizedMerge`、`RelayForgeInboxPendingAgeHigh`、`RelayForgeAgentHeartbeatStale`、`RelayForgeArtifactFinalizeFailures`、`RelayForgeVerificationFailures`、`RelayForgePolicyDeniesSpike`、`RelayForgeGitHubRateLimited`。
+- `deploy/observability/prometheus-alerts.yml`：`RelayForgeOutboxBacklogHigh`、`RelayForgeOutboxProcessingStuck`、`RelayForgeDeliveryDeadLetters`、`RelayForgeUnauthorizedMerge`、`RelayForgeInboxPendingAgeHigh`、`RelayForgeAgentHeartbeatStale`、`RelayForgeArtifactFinalizeFailures`、`RelayForgeVerificationFailures`、`RelayForgePolicyDeniesSpike`、`RelayForgeGitHubRateLimited`、`RelayForgeExecutionFailureRateHigh`、`RelayForgeNoAgentsOnline`、`RelayForgeWorkItemCompletionDegraded`（后三条为 OBS-02 收尾新增）。
 - 也可不部署 Collector：直接设置 `OTEL_METRICS_PROMETHEUS_PORT` 由 Prometheus 抓取进程暴露的 `/metrics`，同时用 OTLP trace 端点或仅在本地调试。
+
+> **OBS-02 收尾（2027-01-01）**：补齐在线 Agent、WorkItem 完成率/积压、Execution 失败率所需的 3 个 gauge 与 2 个计数，并在 `work-items.service.ts`（终态转换）与 `executions.service.ts`（complete / fail / cancel / lease 过期）埋点；集成测试 `observability.integration.test.ts` 第 7 条断言 gauge 与数据库一致、计数增量与心跳过期后在线数回落；告警规则增至 13 条。至此 OBS-02 关闭。
 
 ---
 

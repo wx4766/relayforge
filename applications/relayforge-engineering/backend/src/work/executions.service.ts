@@ -14,7 +14,11 @@ import type { AuthenticatedPrincipal } from '../common/auth-principal';
 import { IdempotencyService } from '../common/idempotency.service';
 import type { RequestContext } from '../common/decorators/current-principal.decorator';
 import { toExecution } from '../common/serializers';
-import { recordLeaseExpiration, recordStaleCompletion } from '../observability/metrics';
+import {
+  recordExecutionCompletion,
+  recordLeaseExpiration,
+  recordStaleCompletion,
+} from '../observability/metrics';
 import { withSpan } from '../observability/tracing';
 import { PolicyService, type OrganizationScope, type ProjectScope } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -128,6 +132,7 @@ export class ExecutionsService {
       });
       if (updated.count !== 1) continue;
       recordLeaseExpiration();
+      recordExecutionCompletion('expired');
       await tx.execution.updateMany({
         where: { id: lease.executionId, status: 'RUNNING' },
         data: { status: 'EXPIRED', endedAt: input.now },
@@ -192,6 +197,7 @@ export class ExecutionsService {
         });
         if (expired) {
           recordLeaseExpiration();
+          recordExecutionCompletion('expired');
           span.setAttribute('relayforge.outcome', 'expired');
         } else {
           span.setAttribute('relayforge.outcome', 'skipped');
@@ -512,6 +518,7 @@ export class ExecutionsService {
                 'Execution is no longer running',
               );
             }
+            recordExecutionCompletion('succeeded');
             await this.audit.record({
               client: tx,
               organizationId: scope.organization.id,
@@ -588,6 +595,7 @@ export class ExecutionsService {
                 'Execution lease is not active',
               );
             }
+            recordExecutionCompletion('failed');
             const finished = await tx.execution.updateMany({
               where: { id: execution.id, status: 'RUNNING', agentPrincipalId: actor.principalId },
               data: { status: 'FAILED', endedAt: now, error },
@@ -689,6 +697,7 @@ export class ExecutionsService {
                 'Execution state changed concurrently',
               );
             }
+            recordExecutionCompletion('cancelled');
             await tx.lease.updateMany({
               where: { executionId: execution.id, status: 'ACTIVE' },
               data: { status: 'RELEASED' },
