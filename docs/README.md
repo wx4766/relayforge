@@ -44,6 +44,8 @@
 | `development/` | `reliability-closure-report.md` | — | B1–B5 多 Worker/Fencing/Agent 崩溃恢复闭环报告（2/4/8 Worker 矩阵、60s→15s 租约修复前后对照、三路径 SIGKILL 恢复） |
 | `development/` | `agent-lifecycle-protocol.md` | — | P1-04/P0-03 Agent 生命周期协议（READY/BUSY/OFFLINE/SUSPENDED 持久化推导、检查点与幂等边界） |
 | `development/` | `pilot-readiness-checklist.md` | — | D1 真实试点 E1–E7 责任矩阵、验收标准与启动门禁 |
+| `development/` | `threat-model-v0.1.md` | — | C1 威胁模型与不变量清单（T-01–T-17，含新增 Pilot-D/Agent/多 Worker/DLQ/Webhook 乱序与 allowlist） |
+| `development/` | `security-regression-report.md` | — | C3 安全关键路径回归与独立复核签署报告（Critical/High 0、残余风险与再评估条件） |
 | `decisions/` | `ADR-0022-ack-server-extraction-scope.md` | — | E1 ACK 通用运行时抽取范围与独立 Host 边界草案（Proposed） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与 Sprint 执行计划（两条完成线、P0/P1 清单、关键路径） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与执行计划（整体复审：已完成资产、P0/P1 全量清单、Sprint 排期、两条完成线、外部依赖与风险） |

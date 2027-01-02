@@ -986,6 +986,80 @@ describe.skipIf(!testDatabaseUrl)('M7 patch, verification and merge authorizatio
     }
   });
 
+  it('fails closed on out-of-order webhook deliveries without reviving stale approvals (C2)', async () => {
+    const defectCaseId = await confirmedCase();
+    const patch = await createPatch(defectCaseId);
+    const patchId = patch.body.id as string;
+    await passedVerification(patchId, HEAD_A);
+    const authorization = await api(app)
+      .post(`${patchesPath()}/${patchId}/merge-authorizations`)
+      .set(bearer(tenant.member.token))
+      .send({})
+      .expect(201);
+    const decisionId = authorization.body.decision.id as string;
+
+    const postWebhook = (payload: Record<string, unknown>) => {
+      const raw = Buffer.from(JSON.stringify(payload), 'utf8');
+      return api(app)
+        .post('/api/v1/integrations/github/webhook')
+        .set('content-type', 'application/json')
+        .set('x-github-event', 'pull_request')
+        .set('x-github-delivery', `delivery-${randomUUID()}`)
+        .set(
+          'x-hub-signature-256',
+          `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex')}`,
+        )
+        .send(raw.toString('utf8'));
+    };
+    const prPayload = (
+      action: string,
+      headSha: string,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      action,
+      number: 7,
+      repository: { full_name: REPO },
+      pull_request: {
+        number: 7,
+        state: 'open',
+        merged: false,
+        merge_commit_sha: null,
+        head: { sha: headSha },
+        base: { ref: 'main' },
+        ...overrides,
+      },
+    });
+
+    // Newer head arrives first and invalidates the HEAD_A approval.
+    const newer = await postWebhook(prPayload('synchronize', HEAD_B));
+    expect(newer.status).toBe(202);
+    expect(newer.body).toMatchObject({ status: 'processed', patches: 1 });
+    expect((await prisma.decision.findUniqueOrThrow({ where: { id: decisionId } })).status).toBe(
+      'EXPIRED',
+    );
+
+    // A delayed older synchronize event must not revive the stale approval and
+    // must not produce a state where an unauthorized merge is ratified.
+    const stale = await postWebhook(prPayload('synchronize', HEAD_A));
+    expect(stale.status).toBe(202);
+    expect((await prisma.decision.findUniqueOrThrow({ where: { id: decisionId } })).status).toBe(
+      'EXPIRED',
+    );
+    expect(await prisma.decision.count({ where: { id: decisionId, status: 'APPROVED' } })).toBe(0);
+
+    const merged = await postWebhook(
+      prPayload('closed', HEAD_B, {
+        state: 'closed',
+        merged: true,
+        merge_commit_sha: 'e'.repeat(40),
+      }),
+    );
+    expect(merged.status).toBe(202);
+    const finalPatch = await prisma.patchProposal.findUniqueOrThrow({ where: { id: patchId } });
+    expect(finalPatch.status).not.toBe('MERGED');
+    expect(['MERGED_UNAUTHORIZED', 'WITHDRAWN']).toContain(finalPatch.status);
+  });
+
   it('invalidates approvals when the PR base branch changes, fails closed on GitHub errors and audits base changes', async () => {
     const defectCaseId = await confirmedCase();
     const patch = await createPatch(defectCaseId);

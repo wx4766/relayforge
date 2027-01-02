@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### v0.1 复审 Sprint 4：安全威胁模型 / 关键路径回归 / 独立复核签署（2027-01-02）
+
+- **C1 威胁模型更新**：新增 `docs/development/threat-model-v0.1.md`，继承 T-01–T-10 与 Phase 4，补充 T-11 Pilot-D 修复面、T-12 Agent 生命周期、T-13 Capability（未实施设计约束）、T-14 ACK 独立 Host（未实施 Gate 约束）、T-15 多 Worker/SIGKILL/DB 短断、T-16 DLQ replay、T-17 Webhook 重放/乱序/allowlist；逐项给出受影响路径、不变量与正/负向用例
+- **C2 安全关键路径回归补测**：新增 `tests/unit/github-allowlist.test.ts`（2 条，空 allowlist 默认拒绝、大小写/空白归一、非白名单与路径前缀注入拒绝）；`tests/integration/patches.integration.test.ts` 新增 Webhook 乱序负向用例，证明迟到的旧 `synchronize` 不会复活已失效授权、不产生 `MERGED`；其余路径（认证/刷新令牌、跨租户/ACL/human-only、工件不可变、合并授权快照、DLQ replay）由既有测试矩阵复核通过
+- **C3 独立复核签署**：新增 `docs/development/security-regression-report.md`，非实现方视角逐项复核 T-01–T-17 与 10 类关键路径，Critical/High 零遗留；记录 4 项发现与处置、残余风险（T-17 严格排序、T-15 真实网络分区、镜像 libssl、E1–E7 外部条件）与再评估条件
+- **验证**：`format:check` / `lint` / `typecheck` / `test:arch`（222 文件 7 规则）/ `check:secrets`（537 文件）/ `check:authz`（139 路由）/ `check:api-docs`（139 操作）/ `check:release` / `check:audit` 全部通过；`pnpm test:ci` **95 文件 / 441 条 / 0 skipped**，覆盖率 lines **93.12%** / stmts 91.77% / funcs 97.81% / branches 82.94%（较 Sprint 2 +1 文件 / +3 条）
+
 ### v0.1 复审 Sprint 2：多 Worker/Fencing / Agent 崩溃恢复 / 试点责任矩阵（2027-01-02）
 
 - **B1/B5 多 Worker 压测与租约修复**：新增 `scripts/reliability/multi-worker-drill.mjs`（真实 API + 2/4/8 Worker 进程，混合消息/公告/Inbox 负载，精准注入 SIGKILL、SIGSTOP/CONT、`pg_terminate_backend` DB 短断）；实测抓到 `OUTBOX_DEFAULTS.leaseSeconds=60` 使 SIGKILL 后遗留 PROCESSING 租约悬挂 60.68s 的真实缺陷，修复为 15s 并支持 `WORKER_LEASE_SECONDS`（5–300，非法回落 15）；修复后 12/12 阶段 0 错误 / 0 DLQ / 0 重复 Inbox / 0 残留租约令牌，SIGKILL 恢复 1,545ms（2 Worker），最坏 DB 短断恢复 15,878ms；报告 `docs/development/reliability-closure-report.md`
