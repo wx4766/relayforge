@@ -1,6 +1,10 @@
 import {
+  cloneElement,
   forwardRef,
+  isValidElement,
+  useId,
   type InputHTMLAttributes,
+  type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -19,16 +23,44 @@ export function Field({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const generatedId = useId();
+  const hintId = `${generatedId}-hint`;
+  const childId =
+    isValidElement(children) && typeof (children.props as { id?: unknown }).id === 'string'
+      ? (children.props as { id: string }).id
+      : generatedId;
+  const control = label
+    ? isValidElement(children)
+      ? cloneElement(
+          children as ReactElement<{
+            id?: string;
+            'aria-describedby'?: string;
+            required?: boolean;
+          }>,
+          {
+            id: childId,
+            ...(hint ? { 'aria-describedby': hintId } : {}),
+            ...(required && (children.props as { required?: boolean }).required === undefined
+              ? { required: true }
+              : {}),
+          },
+        )
+      : children
+    : children;
   return (
     <div className={['field', wide ? 'field--wide' : ''].filter(Boolean).join(' ')}>
       {label && (
-        <label className="field-label">
+        <label className="field-label" htmlFor={childId}>
           {label}
           {required && <span style={{ color: 'var(--danger)', marginLeft: 3 }}>*</span>}
         </label>
       )}
-      {children}
-      {hint && <span className="field-hint">{hint}</span>}
+      {control}
+      {hint && (
+        <span className="field-hint" id={hintId}>
+          {hint}
+        </span>
+      )}
     </div>
   );
 }

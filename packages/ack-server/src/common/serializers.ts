@@ -24,7 +24,11 @@ import type {
   WorkflowInstance,
   WorkItem,
 } from '@prisma/client';
-import { type PrincipalKind, type PrincipalStatus } from '@relayforge/ack-core';
+import {
+  type CapabilityDeclaration,
+  type PrincipalKind,
+  type PrincipalStatus,
+} from '@relayforge/ack-core';
 import { isRegistrationOnline, onlineWindowSeconds } from '../agents/agent-lifecycle';
 
 export function iso(value: Date): string;
@@ -151,11 +155,7 @@ export function toTeamMember(membership: TeamMembership & { principal: Principal
   };
 }
 
-export interface AgentCapability {
-  key: string;
-  description?: string;
-  version?: string;
-}
+export type AgentCapability = CapabilityDeclaration;
 
 export interface AgentPresence {
   online: boolean;

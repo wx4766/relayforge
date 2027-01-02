@@ -56,7 +56,7 @@ export function ApprovalsPage({
   );
   // Client-side mirror of the server policy: only PROJECT_ADMIN is granted
   // `ack.decision.decide` and `relayforge.engineering.merge.approve`.
-  const roleCanDecide = myMembership ? myMembership.roleKey === 'PROJECT_ADMIN' : null;
+  const roleCanDecide = myMembership ? myMembership.roleKey === 'PROJECT_ADMIN' : false;
   const patches = useAsyncData<PatchProposalView[]>(`patches:${project.id}`, () =>
     api.listPatchProposals(project.id),
   );
@@ -353,12 +353,20 @@ export function ApprovalsPage({
                         成员裁决。
                       </div>
                     )}
-                    {!isOwnRequest && !isMergePatchAuthor && roleCanDecide === false && (
+                    {!isOwnRequest && !isMergePatchAuthor && !myMembership && (
                       <div className="notice notice--info">
-                        当前项目角色 {myMembership?.roleKey} 没有审批权限；需由 PROJECT_ADMIN
-                        成员执行裁决。
+                        当前账号不是项目成员，无法在此项目执行裁决；需由 PROJECT_ADMIN 成员处理。
                       </div>
                     )}
+                    {!isOwnRequest &&
+                      !isMergePatchAuthor &&
+                      myMembership &&
+                      roleCanDecide === false && (
+                        <div className="notice notice--info">
+                          当前项目角色 {myMembership.roleKey} 没有审批权限；需由 PROJECT_ADMIN
+                          成员执行裁决。
+                        </div>
+                      )}
                     <Textarea
                       placeholder="记录批准或拒绝的理由"
                       value={note}

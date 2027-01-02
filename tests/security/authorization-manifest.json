@@ -359,6 +359,17 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/projects/:projectId/agents/select",
+      "permission": "ack.agent.read",
+      "crossTenant": true,
+      "body": {
+        "capabilityKey": "incident.triage",
+        "selectedPrincipalId": "{{attackerPrincipalId}}",
+        "reason": "cross-tenant probe"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/projects/:projectId/conversations",
       "permission": "ack.conversation.manage",
       "crossTenant": true,

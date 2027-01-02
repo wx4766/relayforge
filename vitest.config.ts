@@ -33,6 +33,7 @@ export default defineConfig({
     include: [
       'packages/*/src/**/*.test.ts',
       'applications/*/*/src/**/*.test.ts',
+      'applications/*/*/src/**/*.test.tsx',
       'tests/unit/**/*.test.ts',
       'tests/contract/**/*.test.ts',
       'tests/integration/**/*.test.ts',

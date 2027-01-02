@@ -490,8 +490,8 @@ describe.skipIf(!testDatabaseUrl)('M1-04 cross-tenant authorization security bas
   it('declares the expected coverage shape in the authorization manifest', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.publicEndpoints.length).toBeGreaterThanOrEqual(1);
-    expect(protectedEndpoints.length).toBe(130);
-    expect(crossTenantEndpoints.length).toBe(119);
+    expect(protectedEndpoints.length).toBe(131);
+    expect(crossTenantEndpoints.length).toBe(120);
     const keys = protectedEndpoints.map((e) => `${e.method} ${e.path}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const endpoint of crossTenantEndpoints) {

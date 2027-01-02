@@ -16,3 +16,6 @@ allowBuilds:
 overrides:
   effect: '3.22.1'
   deepmerge-ts: '8.0.0'
+  # H3: resolve GHSA-p9q2-3w37-w9wr / GHSA-69rp-mmxg-f33g (dev-only lint chain)
+  '@typescript-eslint/typescript-estree>minimatch': '^11.0.25'
+  'minimatch>@isaacs/nonrecursive-glob-match': '^1.1.11'

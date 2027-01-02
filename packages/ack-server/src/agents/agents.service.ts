@@ -1,5 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AGENT_ONLINE_WINDOW_MULTIPLIER, AUDIT_ACTIONS, PERMISSIONS } from '@relayforge/ack-core';
+import {
+  AGENT_ONLINE_WINDOW_MULTIPLIER,
+  AUDIT_ACTIONS,
+  CapabilityValidationError,
+  PERMISSIONS,
+  normalizeCapabilityDeclaration,
+  selectAgentsForCapability,
+  type AgentCapabilityCandidate,
+  type CapabilitySelectionRequirement,
+} from '@relayforge/ack-core';
 import { ERROR_CODES } from '@relayforge/ack-api';
 import type { AgentRegistration, AgentRegistrationStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -10,7 +19,15 @@ import type { RequestContext } from '../common/decorators/current-principal.deco
 import { toAgentRegistration, type AgentCapability } from '../common/serializers';
 import { PolicyService } from '../policy/policy.service';
 import { PrismaService } from '../prisma/prisma.service';
-import type { UpdateAgentRegistrationDto } from './dto/agent.dto';
+import type { SelectAgentCapabilityDto, UpdateAgentRegistrationDto } from './dto/agent.dto';
+
+export interface AgentCapabilitySelectionResult {
+  selected: AgentRegistrationView;
+  criteria: CapabilitySelectionRequirement & { requireOnline: boolean };
+  eligiblePrincipalIds: string[];
+  excluded: { principalId: string; reason: string }[];
+  reason: string;
+}
 
 export type AgentRegistrationView = ReturnType<typeof toAgentRegistration>;
 
@@ -107,11 +124,23 @@ export class AgentsService {
           );
         }
         seen.add(capability.key);
-        capabilities.push({
-          key: capability.key,
-          ...(capability.description !== undefined ? { description: capability.description } : {}),
-          ...(capability.version !== undefined ? { version: capability.version } : {}),
-        });
+        try {
+          // Registry stores declarations only; no capability is inferred or granted.
+          capabilities.push(normalizeCapabilityDeclaration(capability));
+        } catch (error) {
+          if (error instanceof CapabilityValidationError) {
+            throw apiError(
+              HttpStatus.BAD_REQUEST,
+              ERROR_CODES.VALIDATION_ERROR,
+              'Invalid capability declaration',
+              {
+                key: capability.key,
+                issues: error.issues,
+              },
+            );
+          }
+          throw error;
+        }
       }
       data.capabilities = capabilities as unknown as Prisma.InputJsonValue;
     }
@@ -210,6 +239,93 @@ export class AgentsService {
       });
     }
     return toAgentRegistration(registration);
+  }
+
+  /**
+   * F3 / T-13: human-only, deterministic capability-based Agent selection.
+   * RBAC/ACL authorization is performed by PolicyService before selection;
+   * declared capabilities never expand permissions and never route semantically.
+   */
+  async selectAgentForCapability(
+    actor: AuthenticatedPrincipal,
+    projectId: string,
+    dto: SelectAgentCapabilityDto,
+    ctx: RequestContext,
+  ): Promise<AgentCapabilitySelectionResult> {
+    const scope = await this.policy.requireProject(actor, projectId, PERMISSIONS.AGENT_READ, ctx);
+    if (actor.kind !== 'HUMAN') {
+      await this.policy.deny(actor, {
+        permission: PERMISSIONS.AGENT_READ,
+        reason: 'HUMAN_REQUIRED',
+        organizationId: scope.organization.id,
+        projectId,
+        resourceType: 'agent_registration',
+        requestId: ctx.requestId,
+      });
+    }
+    const criteria: CapabilitySelectionRequirement & { requireOnline: boolean } = {
+      projectId,
+      capabilityKey: dto.capabilityKey,
+      ...(dto.capabilityVersion !== undefined ? { capabilityVersion: dto.capabilityVersion } : {}),
+      ...(dto.runtimeType !== undefined ? { runtimeType: dto.runtimeType } : {}),
+      requireOnline: dto.requireOnline ?? true,
+    };
+    const views = await this.listProjectAgents(actor, projectId, ctx);
+    const candidates: AgentCapabilityCandidate[] = views.map((view) => ({
+      principalId: view.principalId,
+      projectId,
+      status: view.status,
+      online: view.presence.online,
+      runtimeType: view.runtimeType,
+      capabilities: view.capabilities,
+    }));
+    const { eligible, excluded } = selectAgentsForCapability(candidates, criteria);
+    const selected = eligible.find(
+      (candidate) => candidate.principalId === dto.selectedPrincipalId,
+    );
+    if (!selected) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ERROR_CODES.VALIDATION_ERROR,
+        'Selected agent is not eligible for the declared capability',
+        {
+          capabilityKey: dto.capabilityKey,
+          selectedPrincipalId: dto.selectedPrincipalId,
+          excluded,
+        },
+      );
+    }
+    await this.audit.record({
+      organizationId: scope.organization.id,
+      projectId,
+      actorPrincipalId: actor.principalId,
+      actorKind: actor.kind,
+      action: AUDIT_ACTIONS.AGENT_CAPABILITY_SELECTED,
+      resourceType: 'agent_registration',
+      resourceId: dto.selectedPrincipalId,
+      outcome: 'SUCCESS',
+      requestId: ctx.requestId,
+      metadata: {
+        capabilityKey: dto.capabilityKey,
+        ...(dto.capabilityVersion !== undefined
+          ? { capabilityVersion: dto.capabilityVersion }
+          : {}),
+        ...(dto.runtimeType !== undefined ? { runtimeType: dto.runtimeType } : {}),
+        requireOnline: criteria.requireOnline,
+        reason: dto.reason,
+        eligibleCount: eligible.length,
+        excludedReasons: excluded.map((entry) => entry.reason),
+      },
+    });
+    return {
+      selected: views.find(
+        (view) => view.principalId === selected.principalId,
+      ) as AgentRegistrationView,
+      criteria,
+      eligiblePrincipalIds: eligible.map((candidate) => candidate.principalId),
+      excluded,
+      reason: dto.reason,
+    };
   }
 
   async suspend(

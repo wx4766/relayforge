@@ -295,7 +295,7 @@ export function AppShell({
               type="button"
               className="command-trigger"
               onClick={() => setPaletteOpen(true)}
-              aria-label="打开命令面板"
+              aria-label="快速跳转… ⌘K（打开命令面板）"
             >
               <IconSearch size={14} />
               <span>快速跳转…</span>

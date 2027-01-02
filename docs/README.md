@@ -48,6 +48,9 @@
 | `development/` | `security-regression-report.md` | — | C3 安全关键路径回归与独立复核签署报告（Critical/High 0、残余风险与再评估条件） |
 | `development/` | `ack-server-extraction-report.md` | — | E2-A ACK 通用运行时抽取交付报告（19 模块迁移至 `packages/ack-server`、R8/R9 门禁、迁移清单分治） |
 | `development/` | `ack-host-validation-report.md` | — | E3/E4 最小独立 ACK Host 验证报告（`examples/ack-host-minimal`、IT Incident 闭环、R10 门禁、§12.1 Gate 评估与对外口径） |
+| `development/` | `api-sdk-compatibility-policy.md` | — | H1 公开 API/SDK 导出面兼容策略与门禁（`scripts/check-api-surface.mjs`、快照 `docs/releases/api-surface-v0.1.json`） |
+| `development/` | `capability-schema.md` | — | F3 Capability Schema 最小版（P1-03 / T-13：有界声明、确定性过滤、人类选择与审计） |
+| `development/` | `agent-runtime-selection.md` | — | F1 真实异构 Runtime 选型与凭据/网络检查清单（OpenAI Agents SDK + LangGraph；F2 前置） |
 | `decisions/` | `ADR-0022-ack-server-extraction-scope.md` | — | E1 ACK 通用运行时抽取范围与独立 Host 边界（Accepted） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与 Sprint 执行计划（两条完成线、P0/P1 清单、关键路径） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与执行计划（整体复审：已完成资产、P0/P1 全量清单、Sprint 排期、两条完成线、外部依赖与风险） |

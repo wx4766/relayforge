@@ -394,6 +394,7 @@ export const AUDIT_ACTIONS = {
   ACL_ENTRY_UPSERTED: 'acl.entry.upserted',
   ACL_ENTRY_DELETED: 'acl.entry.deleted',
   AGENT_REGISTRATION_UPDATED: 'agent.registration.updated',
+  AGENT_CAPABILITY_SELECTED: 'agent.capability.selected',
   AGENT_SUSPENDED: 'agent.suspended',
   AGENT_RESUMED: 'agent.resumed',
   AGENT_REVOKED: 'agent.revoked',
@@ -469,9 +470,6 @@ export const AGENT_REGISTRATION_DEFAULTS = {
 
 /** Presence is computed: online when a heartbeat arrived within 2 intervals. */
 export const AGENT_ONLINE_WINDOW_MULTIPLIER = 2;
-
-/** Runtime type identifiers are lowercase slugs, e.g. `generic`, `local-cli`. */
-export const RUNTIME_TYPE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
 export const CONVERSATION_TYPES = ['DIRECT', 'GROUP'] as const;
 export type ConversationType = (typeof CONVERSATION_TYPES)[number];
@@ -630,3 +628,17 @@ export const ARTIFACT_TYPE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 export const ARTIFACT_NAME_PATTERN = /^[^\p{Cc}]{1,255}$/u;
 export const ARTIFACT_CONTENT_TYPE_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}$/;
+
+export {
+  RUNTIME_TYPE_PATTERN,
+  CAPABILITY_SCHEMA_TYPES,
+  CAPABILITY_TRUST_LEVELS,
+  CAPABILITY_NETWORK_EGRESS,
+  CAPABILITY_SELECTION_EXCLUSION_REASONS,
+  CAPABILITY_SCHEMA_LIMITS,
+  type CapabilitySchemaType,
+  type CapabilityTrustLevel,
+  type CapabilityNetworkEgress,
+  type CapabilitySelectionExclusionReason,
+} from './capability-constants';
+export * from './capability';

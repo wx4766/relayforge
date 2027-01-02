@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 工程补强与 Capability Schema 最小版（H1 / F3 / H2 / H3 / F1）（2027-01-02）
+
+- **H1 API/SDK 公开导出面兼容门禁**：新增 `scripts/check-api-surface.mjs`（TypeScript Compiler API 解析 6 个公开包顶层导出与类型签名）、基线快照 `docs/releases/api-surface-v0.1.json`、兼容策略 `docs/development/api-sdk-compatibility-policy.md`；纳入 `pnpm check` 与 CI `quality` job；单测 4 条验证删除/签名变更/新增/包增删漂移检出
+- **F3 Capability Schema 最小版（P1-03 / T-13）**：`packages/ack-core/src/capability.ts` 提供有界 JSON Schema 子集校验（深度 ≤6、属性 ≤32、≤8192 字节、白名单关键字拒绝 `$ref`/组合器）、声明规范化（只存白名单不推断、不授予权限）与确定性过滤 `selectAgentsForCapability`（六类排除码、按 `principalId` 稳定排序、版本兼容规则）；`AgentCapabilityDto` 扩展 `inputSchema`/`outputSchema`/`runtime`/`resourceConstraints`/`trustLevel`；新增人类专属端点 `POST /api/v1/projects/:projectId/agents/select` 与 `agent.capability.selected` 原因审计；OpenAPI/端点目录/授权清单同步至 140 路由；单测 7 条 + 真实库集成 3 条；规格见 `docs/development/capability-schema.md`
+- **H2 前端测试补齐与 a11y/权限态修复**：新增 `frontend-a11y.test.tsx`（5 条）与 `approvals-permissions.test.tsx`（5 条），覆盖 axe-core 严重/关键违规扫描、表单标签关联、错误边界重试、登录、空态/加载态、管理员/项目成员/非成员/自申请职责分离、审批通过与拒绝交互；修复 4 处真实缺陷——`Field` 缺失 `htmlFor`/`id`/`required` 关联、`LoadingBlock` 无 `role="status"`、无项目成员身份时审批按钮未禁用、命令面板按钮 `aria-label` 与可见文字不匹配；`scripts/console-smoke.mjs` 增加 3 处真实浏览器 axe-core 断言与自审批禁用断言（19 张截图，0 console/page error）
+- **H3 依赖与发布卫生**：`pnpm-workspace.yaml` 精确 overrides 修复 `minimatch` / `@isaacs/nonrecursive-glob-match` 3 个 moderate 漏洞，`pnpm check:audit` 现为 **0 漏洞**；`docs/development/doc-errata.md` #14/#15 与 `docs/releases/v0.1.0.md` 演进基线同步 tag 差异口径（不把 main 能力追认到 v0.1.0）
+- **F1 真实异构 Runtime 选型**：新增 `docs/development/agent-runtime-selection.md`（推荐 OpenAI Agents SDK + LangGraph，凭据/网络/合规检查清单）；F2 待真实凭据与出网授权，不以参考 Connector 冒充真实 Runtime
+- **验证**：`pnpm check` 全通过；`pnpm test:ci` **104 文件 / 480 条 / 0 failed / 0 skipped**（较 E3/E4 +5 文件 / +24 条；覆盖率 statements 92.19% / branches 83.83% / functions 97.89% / lines 93.46%）；`test:migration` 13 迁移 / 44 表 / 51 权限 / 5 角色 / 104 授权幂等；`test:arch` 10 rules / 246 源文件；`check:authz` 140 路由（9 public / 131 protected）、`check:api-docs` 140 operations、`check:api-surface` 6 包 276 导出、`check:secrets` 579 文件、`check:audit` 0 漏洞；`console-smoke` 浏览器黄金路径 + 3 处 axe-core 断言通过
+- **口径**：T-13/T-14 工程证据已落地，但 `security-regression-report.md` 独立复核签署基线早于 F3/E3/E4；§12.1/§12.2 Gate 重签前不对外宣称 ACK 独立复用或异构 Agent 互操作
+
 ### ACK 最小独立 Host 与验证报告（E3/E4，ADR-0022）（2027-01-02）
 
 - **E3 `examples/ack-host-minimal/` 最小独立 Host**：`AckServerModule.forRoot({ imports: [ItIncidentModule] })` 装配，仅依赖 ACK 公共包（`ack-core`/`ack-api`/`ack-sdk`/`ack-server`）与 `@relayforge/it-incident-pack`，不引用 Engineering Backend；含 HTTP 入口（`configureAckServerApp`、`ACK_SERVICE_NAME` 默认 `ack-host-minimal`）、通用 Worker 循环、`bootstrap:admin` CLI、`.env` 与 `_FILE` 密钥加载、示例 README

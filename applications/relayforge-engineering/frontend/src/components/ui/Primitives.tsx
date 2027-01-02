@@ -203,7 +203,7 @@ export function Skeleton({
 
 export function LoadingBlock({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="stack" style={{ padding: 20 }} aria-label="加载中">
+    <div className="stack" style={{ padding: 20 }} role="status" aria-label="加载中">
       {Array.from({ length: rows }, (_, index) => (
         <Skeleton key={index} height={index === 0 ? 22 : 14} width={index === 0 ? '42%' : '100%'} />
       ))}

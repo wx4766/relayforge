@@ -36,6 +36,7 @@
 | PATCH | `/api/v1/agents/me/registration` | `updateOwnAgentRegistration` | agent | yes | `ack.agent.read` | self | none | `agent.registration.updated` |
 | GET | `/api/v1/projects/{projectId}/agents` | `listProjectAgents` | any | yes | `ack.agent.read` | project | read-only | — |
 | GET | `/api/v1/projects/{projectId}/agents/{agentId}` | `getProjectAgent` | any | yes | `ack.agent.read` | project | read-only | — |
+| POST | `/api/v1/projects/{projectId}/agents/select` | `selectAgentCapability` | human | no | `ack.agent.read` | project | none | `agent.capability.selected` |
 
 ### 投递与收件箱
 
@@ -269,4 +270,4 @@
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/cancel` | `cancelWorkflowInstance` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.cancelled`, `decision.cancelled` |
 | POST | `/api/v1/projects/{projectId}/workflow-instances/{workflowInstanceId}/events` | `signalWorkflowEvent` | any | yes | `ack.workflow.manage` | project | idempotency-key | `workflow.event_received`, `workflow.completed` |
 
-> 共 139 个操作。
+> 共 140 个操作。

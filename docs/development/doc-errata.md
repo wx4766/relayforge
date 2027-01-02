@@ -33,3 +33,14 @@
 | 12 | M3 原始范围未闭合 | M3-03 范围含 SDK 上传 Artifact；M3-04 含速率限制；M3-01 幂等仅覆盖消息/公告 5 个写接口；Inbox 分页为内存实现 | SDK Artifact 上传与创建类写接口（6 个）`Idempotency-Key` 已在 M3 收口分支补齐；公告速率限制、Inbox 数据库侧分页、其余状态迁移写接口幂等保留为 M8 前待办（推进表 §4.4）；原始范围不追认 |
 
 | 13 | 05 §3.4 / AGENTS §5 vs 迁移目录 | 领域表应与 ACK 通用表分目录管理；M6 的 `defect_cases` / `defect_case_evidence` 暂与 ACK 表共用 `prisma/migrations` 目录（以迁移名前缀与文件头标注归属） | 记录为已知偏离 Q-08；M9 抽取 Domain Pack 时按命名空间拆分并迁移历史迁移簿；`pnpm test:migration` 已校验 43/5/87 种子与 38 张表 |
+
+---
+
+## v0.1.0 tag 与 main 差异勘误（H3，2027-01-02）
+
+> 口径：`v0.1.0` tag（`2c6d236`）对应的镜像、SBOM 与 cosign 签名是该发布快照的权威产物；`main` 在其之上的演进尚未切新 tag，**不得把 `main` 的新增能力写成 `v0.1.0` 已发布内容**。
+
+| # | 差异面 | 问题 | 裁决 / 现状 |
+|---|---|---|---|
+| 14 | `v0.1.0` tag vs `main` | `package.json` 版本仍为 `0.1.0`，但 `main` 已包含 Sprint 1–4（G1–G4/B1–B5/C1–C4/D1/D2）、E1–E4（ACK 运行时抽取与最小独立 Host）、H1（API/SDK 导出面门禁）、F3（Capability Schema 最小版）、H2（前端 a11y/权限态测试）、H3（依赖漏洞清零）等数十个提交，与 tag 快照显著不同 | 以 `docs/releases/v0.1.0.md`「v0.1.0 之后的 main 演进基线」与 `CHANGELOG.md [Unreleased]` 为准；已发布产物仍以 `v0.1.0` tag 的签名 digest 为准。待下一版本 tag（如 `v0.1.1` / `v0.2.0`）时按 `pnpm check:release` 重跑发布门禁并签名，不追认到 `v0.1.0` |
+| 15 | 依赖审计口径 | 历史记录“3 个 moderate 位于 devDependency 链、风险接受”已过期 | H3 在 `pnpm-workspace.yaml` 增加精确 overrides（`@typescript-eslint/typescript-estree>minimatch`、`minimatch>@isaacs/nonrecursive-glob-match`），`pnpm check:audit` 现为 **0 漏洞**；该覆盖仅作用于 lint 开发链，不影响生产镜像 |

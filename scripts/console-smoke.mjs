@@ -12,7 +12,7 @@
  */
 import { createRequire } from 'node:module';
 import { execSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,11 +81,33 @@ const shot = async (name) => {
   console.log(`[console-smoke] screenshot ${name}`);
 };
 
+// H2: real-browser accessibility gate (serious/critical axe-core violations).
+const axeSource = readFileSync(join(root, 'node_modules/axe-core/axe.min.js'), 'utf8');
+const assertA11y = async (label) => {
+  if (!(await page.evaluate(() => Boolean(window.axe)))) {
+    await page.addScriptTag({ content: axeSource });
+  }
+  const violations = await page.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    return result.violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.html) }));
+  });
+  assert(
+    violations.length === 0,
+    `${label} serious/critical a11y violations: ${JSON.stringify(violations)}`,
+  );
+  console.log(`[console-smoke] a11y PASS (${label})`);
+};
+
 try {
   // 1. Login
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: '登录工作区' }).waitFor();
   await shot('01-login.png');
+  await assertA11y('login');
   await page.getByPlaceholder('demo@relayforge.local').fill(email);
   await page.getByPlaceholder('••••••••').fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
@@ -216,6 +238,11 @@ try {
   await page.getByRole('button', { name: '发起审批请求' }).click();
   await page.getByRole('main').getByText('等待其他人类成员审批').waitFor();
   await page.getByText('人类裁决').waitFor();
+  assert(
+    await page.getByRole('button', { name: '通过', exact: true }).isDisabled(),
+    'self-requested approval is disabled (separation of duties)',
+  );
+  await assertA11y('approval-self-request');
   await shot('10-approval-self-request.png');
 
   // 10. Back to the overview: the new case shows as confirmed
@@ -245,6 +272,7 @@ try {
   await page.getByRole('link', { name: '项目总览' }).first().click();
   await page.getByRole('heading', { name: 'Demo · Checkout' }).waitFor();
   await page.waitForTimeout(300);
+  await assertA11y('overview-light');
   await shot('18-overview-light.png');
   await page.getByRole('button', { name: '打开命令面板' }).click();
   await page.getByPlaceholder('跳转页面、缺陷或审批…').waitFor();
