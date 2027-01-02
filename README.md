@@ -199,6 +199,8 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - RF-020 开源 v0.1 发布门禁记录：`docs/development/rf-020-open-source-release-gate.md`（发布清单 `docs/releases/v0.1.0-manifest.json`）
 - Phase 7 试点就绪与计划（OBS-02 收口、KPI `--baseline`、外部条件 E1–E7、成功/终止标准与报告模板）：`docs/development/phase7-pilot-plan.md`
 - Phase 7 本地替代试点 Pilot-D（方案与执行报告）：`docs/development/pilot-test-plan.md`、`docs/development/pilot/pilot-report-local.md`
+- v0.1 架构复审落实计划（事实校准、A–H 工作流、门槛与 NAS 部署演练任务书）：`docs/development/v0.1-review-action-plan.md`
+- v0.1 基线复测报告（P0-01：全量门禁/测试/覆盖率/迁移/镜像构建）：`docs/development/audit-baseline-report.md`
 - RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 
