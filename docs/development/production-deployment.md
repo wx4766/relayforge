@@ -121,6 +121,7 @@ curl -fsS https://relayforge.example.com/api/v1/health/worker
 | `HEALTH_CHECK_TIMEOUT_MS` | `2000` | `/health/ready` 与 `/health/dependencies` 单项探测超时 |
 | `WORKER_HEALTH_MAX_BACKLOG` | `100` | `/health/worker` 判定 `degraded` 的 outbox 积压阈值 |
 | `WORKER_HEALTH_MAX_INBOX_AGE_SECONDS` | `300` | `/health/worker` 判定 `degraded` 的最老 inbox 年龄阈值 |
+| `WORKER_LEASE_SECONDS` | `15` | outbox/delivery 租约有效期（整数 5–300，越界或非法值回落 15）；决定 Worker 被 SIGKILL 后遗留 `PROCESSING` 行的最坏恢复延迟 |
 
 > **浏览器直传约束（2027-01-02 NAS 隔离部署演练发现）**：`S3_ENDPOINT` 必须同时满足：
 >

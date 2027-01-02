@@ -24,11 +24,8 @@ import type {
   WorkflowInstance,
   WorkItem,
 } from '@prisma/client';
-import {
-  AGENT_ONLINE_WINDOW_MULTIPLIER,
-  type PrincipalKind,
-  type PrincipalStatus,
-} from '@relayforge/ack-core';
+import { type PrincipalKind, type PrincipalStatus } from '@relayforge/ack-core';
+import { isRegistrationOnline, onlineWindowSeconds } from '../agents/agent-lifecycle';
 
 export function iso(value: Date): string;
 export function iso(value: Date | null): string | null;
@@ -168,20 +165,20 @@ export interface AgentPresence {
 
 /** Agent registration plus computed presence; `status` and `online` are never conflated. */
 export function toAgentRegistration(registration: AgentRegistration, now: number = Date.now()) {
-  const onlineWindowSeconds =
-    registration.heartbeatIntervalSeconds * AGENT_ONLINE_WINDOW_MULTIPLIER;
-  const lastHeartbeatMs = registration.lastHeartbeatAt?.getTime() ?? null;
-  const online =
-    registration.status === 'ACTIVE' &&
-    lastHeartbeatMs !== null &&
-    now - lastHeartbeatMs <= onlineWindowSeconds * 1000;
+  const windowSeconds = onlineWindowSeconds(registration.heartbeatIntervalSeconds);
+  const online = isRegistrationOnline({
+    registrationStatus: registration.status,
+    heartbeatIntervalSeconds: registration.heartbeatIntervalSeconds,
+    lastHeartbeatAt: registration.lastHeartbeatAt,
+    now: new Date(now),
+  });
   const capabilities = Array.isArray(registration.capabilities)
     ? (registration.capabilities as unknown as AgentCapability[])
     : [];
   const presence: AgentPresence = {
     online,
     lastHeartbeatAt: iso(registration.lastHeartbeatAt),
-    onlineWindowSeconds,
+    onlineWindowSeconds: windowSeconds,
   };
   return {
     id: registration.id,

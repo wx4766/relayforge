@@ -525,7 +525,11 @@ export const DELIVERY_RETRY_DEFAULTS = {
 
 export const OUTBOX_DEFAULTS = {
   maxAttempts: 5,
-  leaseSeconds: 60,
+  /** Bounds recovery after a SIGKILL'd worker leaves PROCESSING rows behind.
+   * Processing a single outbox event is a short DB transaction, so 15s is
+   * ample headroom while keeping the worst-case stall well under a minute.
+   * Deployments may tune this via WORKER_LEASE_SECONDS (5..300). */
+  leaseSeconds: 15,
   batchSize: 25,
 } as const;
 

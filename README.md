@@ -40,7 +40,7 @@
 | **RF-018 IT Incident Pack（Phase 5）** | ✅ 第二个非工程领域验证 ACK 通用性：`domain-packs/it-incident/` 仅声明 Manifest + 4 个版本化消息 Schema + 3 个 Artifact 类型，零 ACK/后端代码改动、零新增表，5 条真实事故 Eval + 3 条边界单测通过；见 `docs/development/rf-018-incident-pack.md` |
 | 真实生产 Compose 部署演练（P1-5） | ✅ 自建生产镜像（552 MB）起完整栈（postgres / 一次性 migrate / api / worker / TLS nginx / Docker secrets）：TLS 1.2/1.3 与 1.1 拒绝、安全头、健康探针、TLS 下 dogfood 种子与浏览器黄金路径（20 张截图、0 控制台错误）、DLQ 端点、备份→恢复→工件下载 `DRILL PASSED`（44 表 / 13 迁移 / 261 行，dump 173,615 字节）、异地归档校验；演练发现并修复密文属主/权限（容器 uid 1000）、Worker 继承 API 健康检查与密钥扫描脚本死循环 OOM 三处缺陷；全量 `pnpm test:ci` 82 文件 / 390 条；见 `docs/development/p1-5-production-compose-drill.md` |
 | 运维闭环（P1-4） | ✅ DLQ 列表/重放 API（人类专属 `ack.ops.manage`、`Idempotency-Key`、逐条 `ops.dlq.replayed` 审计、迁移 `20261231120000_p1_ops_dlq_replay`，集成测试 5 条）；定时备份 + 异地归档脚本与 cron（`backup-scheduled.sh` / `offsite-archive.sh` / `relayforge-backup.cron`，脚本测试 3 条）；Collector + Prometheus 生产 overlay 与 `prometheus.yml`；运维手册 `docs/development/ops-runbook.md`；全量 `pnpm test:ci` 81 文件 / 386 条 |
-| v0.1 架构复审落实（2027-01-02） | 🟡 计划 + P0-01 基线通过；D3 NAS 隔离部署验证 ✅；**Sprint 1 完成：G1 可观测性闭环/支持矩阵 + G2 告警零值预注册 + G3 KPI 口径（15 项 schema 1.1）+ D2 preflight 收尾 + C4 安全小项（移除 `X-Powered-By`、依赖/Prisma 告警复核）**；B（多 Worker/Fencing、Agent 恢复）/C（安全复核签名）/E/F（ACK Host、异构 Runtime）/H（试点）待推进；见 `docs/development/v0.1-review-action-plan.md`、`audit-baseline-report.md`、`nas-deployment-smoke-report.md`、`observability-closure-report.md`、`pilot-preflight.md` |
+| v0.1 架构复审落实（2027-01-02） | 🟡 计划 + P0-01 基线通过；D3 NAS 隔离部署验证 ✅；**Sprint 1–2 完成：G1/G2 可观测性与告警预注册、G3 KPI schema 1.1、G4 文档同步、D2 preflight、C4 安全小项；B1–B5 多 Worker/Fencing/Agent 等待审批崩溃恢复（60s→15s 租约修复）、D1 E1–E7 责任矩阵、E1 ACK 抽取 ADR-0022 草案**；C1–C3（安全复核签署）/E2–E4（ACK Host）/F（异构 Runtime）/H（真实试点）待推进；见 `docs/development/v0.1-review-action-plan.md`、`audit-baseline-report.md`、`nas-deployment-smoke-report.md`、`observability-closure-report.md`、`pilot-preflight.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告 + 运维闭环 + P1-5 真实生产 Compose 部署演练）；RF-018 IT Incident Pack 完成；RF-020 开源门禁完成；RF-001–RF-020 全部关闭；M9 完成（RF-018/019/020）；Phase 7 试点就绪（P7-0）；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
@@ -206,6 +206,10 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - v0.1 剩余任务总览与执行计划（整体复审、Sprint 排期、两条完成线、外部依赖）：`docs/development/v0.1-remaining-tasks-plan.md`
 - 可观测性闭环与告警验证报告（G1/G2：支持矩阵、Collector logs 管线、零值预注册、promtool/真实管道实测）：`docs/development/observability-closure-report.md`
 - 真实试点预检工具说明（D2：`preflight.mjs` E1–E7 判定、字段边界、dry-run 与使用要求）：`docs/development/pilot-preflight.md`
+- 多 Worker/Fencing 与 Agent 崩溃恢复闭环报告（B1–B5）：`docs/development/reliability-closure-report.md`
+- Agent 生命周期协议（P1-04/P0-03）：`docs/development/agent-lifecycle-protocol.md`
+- 真实试点就绪清单与 E1–E7 责任矩阵（D1）：`docs/development/pilot-readiness-checklist.md`
+- ACK 通用运行时抽取范围 ADR-0022 草案（E1）：`docs/decisions/ADR-0022-ack-server-extraction-scope.md`
 - RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 

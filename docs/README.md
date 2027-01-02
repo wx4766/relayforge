@@ -41,6 +41,10 @@
 | `development/` | `observability-closure-report.md` | — | 可观测性闭环与告警验证报告（G1/G2：支持矩阵、Collector logs 管线、告警零值预注册、promtool 与真实管道实测、高基数审计） |
 | `development/` | `pilot-preflight.md` | — | 真实试点预检工具说明（D2：`scripts/pilot/preflight.mjs` E1–E7 判定、字段/权限边界、模拟环境 dry-run 与使用要求） |
 | `development/` | `c4-hardening-notes.md` | — | C4 安全小项与依赖审计复核（移除 `X-Powered-By`、3 个 moderate 漏洞评估与风险接受、Prisma libssl 告警来源与后续） |
+| `development/` | `reliability-closure-report.md` | — | B1–B5 多 Worker/Fencing/Agent 崩溃恢复闭环报告（2/4/8 Worker 矩阵、60s→15s 租约修复前后对照、三路径 SIGKILL 恢复） |
+| `development/` | `agent-lifecycle-protocol.md` | — | P1-04/P0-03 Agent 生命周期协议（READY/BUSY/OFFLINE/SUSPENDED 持久化推导、检查点与幂等边界） |
+| `development/` | `pilot-readiness-checklist.md` | — | D1 真实试点 E1–E7 责任矩阵、验收标准与启动门禁 |
+| `decisions/` | `ADR-0022-ack-server-extraction-scope.md` | — | E1 ACK 通用运行时抽取范围与独立 Host 边界草案（Proposed） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与 Sprint 执行计划（两条完成线、P0/P1 清单、关键路径） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与执行计划（整体复审：已完成资产、P0/P1 全量清单、Sprint 排期、两条完成线、外部依赖与风险） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |

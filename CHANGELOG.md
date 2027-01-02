@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### v0.1 复审 Sprint 2：多 Worker/Fencing / Agent 崩溃恢复 / 试点责任矩阵（2027-01-02）
+
+- **B1/B5 多 Worker 压测与租约修复**：新增 `scripts/reliability/multi-worker-drill.mjs`（真实 API + 2/4/8 Worker 进程，混合消息/公告/Inbox 负载，精准注入 SIGKILL、SIGSTOP/CONT、`pg_terminate_backend` DB 短断）；实测抓到 `OUTBOX_DEFAULTS.leaseSeconds=60` 使 SIGKILL 后遗留 PROCESSING 租约悬挂 60.68s 的真实缺陷，修复为 15s 并支持 `WORKER_LEASE_SECONDS`（5–300，非法回落 15）；修复后 12/12 阶段 0 错误 / 0 DLQ / 0 重复 Inbox / 0 残留租约令牌，SIGKILL 恢复 1,545ms（2 Worker），最坏 DB 短断恢复 15,878ms；报告 `docs/development/reliability-closure-report.md`
+- **B2 可靠性负向测试**：新增 `tests/reliability/multi-worker-fencing.reliability.test.ts`（4 条：并发 claim 独占、重投幂等、受众快照与成员变更一致性、DLQ replay 竞争），叠加既有 7 条共 11 条全通过
+- **B3 Agent 生命周期协议（P1-04）**：新增 `docs/development/agent-lifecycle-protocol.md` 与纯函数 `agents/agent-lifecycle.ts`（READY/BUSY/OFFLINE/SUSPENDED 由持久化字段确定性推导）；`common/serializers.ts` 复用同一在线窗口判定；`tests/unit/agent-lifecycle.test.ts`（2）与 `tests/reliability/agent-lifecycle-contract.reliability.test.ts`（3）通过
+- **B4 等待审批崩溃恢复（P0-03）**：新增 `scripts/reliability/agent-approval-crash-recovery.mjs` 与 `dev-agent-worker.mjs`，真实 SIGKILL 开发 Agent 进程并新 PID 重启；通过/拒绝/超时三路径各 16/16 检查通过（审批不丢失、不重复、不可自我批准、旧租约续约 409）
+- **D1 真实试点就绪清单**：新增 `docs/development/pilot-readiness-checklist.md`，E1–E7 责任矩阵、验收标准、风险与「preflight 全绿前不启动」门禁
+- **E1 ACK 抽取决策草案**：新增 `docs/decisions/ADR-0022-ack-server-extraction-scope.md`（Proposed，待批准），明确 `packages/ack-server` 白名单、单库单 Prisma 阶段一边界、Host 职责与分阶段门禁
+- **验证**：`format:check` / `lint` / `typecheck` / `test:arch`（222 文件 7 规则）/ `check:secrets`（534 文件）/ `check:authz`（139 路由 = 9 公开 + 130 受保护）/ `check:api-docs`（139 操作）/ `check:release` 全部通过；`pnpm test:ci` **94 文件 / 438 条 / 0 skipped**，覆盖率 lines **93.08%** / stmts 91.73% / funcs 97.72% / branches 82.86%（较 Sprint 1 +4 文件 / +11 条）；`pnpm check:audit` 3 moderate / 0 high
+
 ### v0.1 复审 Sprint 1：可观测性 / KPI 口径 / 预检收尾 / 安全小项（2027-01-02）
 
 - **G2 告警零值预注册**：`observability/metrics.ts` 新增 `ALERT_COUNTER_PRIMES`（7 个计数器、15 个固定系列）并在 instrument 首次创建时 `add(0, labels)`；`tests/unit/metrics-alert-priming.test.ts`（3）；新增 `deploy/observability/prometheus-alerts.test.yaml` 并用 `promtool test rules`（Prometheus v2.55.1）验证「单次未授权合并即 firing、持续、滑出 5m 窗口恢复、未预注册负对照」；真实 Collector→Prometheus 管道实测单次增量 `RelayForgeUnauthorizedMerge state=firing`

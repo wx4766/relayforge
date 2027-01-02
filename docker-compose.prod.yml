@@ -143,6 +143,7 @@ services:
     environment:
       <<: *app-env
       WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-15}
       WORKER_ID: ${WORKER_ID:-relayforge-worker}
     secrets: *app-secrets
     # The image HEALTHCHECK probes the API port (3000); the worker process does

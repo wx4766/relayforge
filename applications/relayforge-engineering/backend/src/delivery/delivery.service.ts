@@ -88,6 +88,20 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Resolves the outbox/delivery lease duration from WORKER_LEASE_SECONDS.
+ * Invalid or out-of-range values fall back to OUTBOX_DEFAULTS.leaseSeconds so
+ * a misconfigured deployment can neither stall recovery for minutes nor cause
+ * constant lease churn. */
+export function resolveWorkerLeaseSeconds(
+  raw: string | undefined,
+  fallback: number = OUTBOX_DEFAULTS.leaseSeconds,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 5 || parsed > 300) return fallback;
+  return parsed;
+}
+
 function parseDispatchPayload(payload: unknown): MessageDispatchPayload {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     throw new Error('Outbox payload must be a JSON object');
@@ -225,7 +239,8 @@ export class DeliveryService {
   }
 
   private leaseCutoff(): Date {
-    return new Date(Date.now() - OUTBOX_DEFAULTS.leaseSeconds * 1000);
+    const leaseSeconds = resolveWorkerLeaseSeconds(process.env.WORKER_LEASE_SECONDS);
+    return new Date(Date.now() - leaseSeconds * 1000);
   }
 
   private async claimOutboxEvents(
