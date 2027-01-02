@@ -52,4 +52,4 @@
 - `pnpm test:ci`：**95 文件 / 441 条 / 0 skipped / 0 failed**；覆盖率 lines **93.12%** / stmts 91.77% / funcs 97.81% / branches 82.94%（较 Sprint 2 +1 文件 / +3 条）
 - `promtool test rules`（`deploy/observability/prometheus-alerts.test.yaml`）：SUCCESS（单次 firing / 持续 / 恢复 / 未预注册负对照）
 - 进程级实测：`multi-worker-drill.mjs` 12/12 阶段一致性 PASS、`agent-approval-crash-recovery.mjs` 三路径各 16/16 PASS
-- 签署提交 SHA：见本轮 C1–C3 最终提交（由 `git rev-parse HEAD` 校验）
+- 签署提交 SHA：`14fceb0485a176cc4ca78019e56e60f5f6ede859`（L1 工程门槛关闭；前序 Sprint 1 `f8400d9`、Sprint 2 `33ae078`）
