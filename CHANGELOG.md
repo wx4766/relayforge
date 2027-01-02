@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
+> 发布说明：`docs/releases/v0.2.0.md`；发布清单：`docs/releases/v0.2.0-manifest.json`；镜像 `ghcr.io/wx4766/relayforge:0.2.0`（SBOM + cosign keyless）。
+> 自 v0.1.0 起的主要变更包括：ACK 可复用面（E1–E4 / ADR-0022）、Capability Schema 最小版与人类选择端点（F3）、API/SDK 导出面门禁（H1）、前端 a11y/权限态测试（H2）、依赖漏洞清零（H3）、F1 Runtime 选型、内网试点启动标准与执行包（#48/#49/#50）、安全复核按当前基线重签；升级说明见 `docs/releases/v0.2.0.md`。
+
 ### 内网试点启动标准与剩余任务收口（#48 / #49 / #50）（2027-01-02）
 
 - **#48 告警首次增量漏报关闭**：`ALERT_COUNTER_PRIMES` 已覆盖全部 `increase()` 告警计数器/标签并预注册零值；`tests/unit/metrics-alert-priming.test.ts`（3 条）与 `deploy/observability/prometheus-alerts.test.yaml`（promtool 规则测试）通过；Pilot-D 复跑真实观测到 `RelayForgeGitHubRateLimited` 与 `RelayForgeVerificationFailures` 均在**首次真实增量**后 firing（不再需要第二次发生）

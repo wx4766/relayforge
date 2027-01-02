@@ -11,6 +11,7 @@ const REQUIRED = [
   'pnpm-lock.yaml',
   'LICENSE',
   'SECURITY.md',
+  'SUPPORT.md',
   'CONTRIBUTING.md',
   'CODE_OF_CONDUCT.md',
   'CODEOWNERS',
@@ -54,15 +55,18 @@ describe('RF-020 — open-source v0.1 release gate', () => {
     expect(checkReleaseGate(fixtureRoot)).toContain('missing or empty community file: SECURITY.md');
     writeFileSync(securityPath, originalSecurity);
 
-    const pkgPath = join(fixtureRoot, 'package.json');
-    const originalPkg = readFileSync(pkgPath, 'utf8');
-    writeFileSync(pkgPath, originalPkg.replace('"version": "0.1.0"', '"version": "0.2.0"'));
+    const manifestPath = join(fixtureRoot, 'docs/releases/v0.2.0-manifest.json');
+    const originalManifest = readFileSync(manifestPath, 'utf8');
+    writeFileSync(
+      manifestPath,
+      originalManifest.replace('"version": "0.2.0"', '"version": "0.1.0"'),
+    );
     expect(checkReleaseGate(fixtureRoot)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('release manifest version 0.1.0 != package.json 0.2.0'),
       ]),
     );
-    writeFileSync(pkgPath, originalPkg);
+    writeFileSync(manifestPath, originalManifest);
 
     const workflowPath = join(fixtureRoot, '.github/workflows/release.yml');
     const originalWorkflow = readFileSync(workflowPath, 'utf8');
@@ -70,8 +74,6 @@ describe('RF-020 — open-source v0.1 release gate', () => {
     expect(checkReleaseGate(fixtureRoot)).toContain('release workflow missing: cosign verify');
     writeFileSync(workflowPath, originalWorkflow);
 
-    const manifestPath = join(fixtureRoot, 'docs/releases/v0.1.0-manifest.json');
-    const originalManifest = readFileSync(manifestPath, 'utf8');
     writeFileSync(manifestPath, originalManifest.replace('"ackCore": 10', '"ackCore": 9'));
     expect(checkReleaseGate(fixtureRoot)).toEqual(
       expect.arrayContaining([

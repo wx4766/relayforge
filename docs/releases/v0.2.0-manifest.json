@@ -1,0 +1,52 @@
+{
+  "apiVersion": "ack.release/v1",
+  "kind": "ReleaseManifest",
+  "metadata": {
+    "version": "0.2.0",
+    "releaseDate": "2027-01-02",
+    "repository": "wx4766/relayforge",
+    "license": "Apache-2.0",
+    "maturity": "Early Preview / Intranet Pilot Candidate"
+  },
+  "runtime": {
+    "ackCore": "0.1.0",
+    "ackRuntime": "0.1.0"
+  },
+  "domainPacks": [
+    {
+      "id": "relayforge-engineering",
+      "path": "domain-packs/relayforge-engineering",
+      "migrations": 3
+    },
+    {
+      "id": "relayforge-it-incident",
+      "path": "domain-packs/it-incident",
+      "migrations": 0
+    }
+  ],
+  "migrations": {
+    "ackCore": 10,
+    "domainPacks": 3,
+    "total": 13,
+    "strategy": "scripts/migrate-all.mjs"
+  },
+  "artifacts": {
+    "image": "ghcr.io/wx4766/relayforge:0.2.0",
+    "sbom": "relayforge-v0.2.0-sbom.spdx.json",
+    "signature": "cosign keyless (GitHub OIDC)",
+    "releaseNotes": "docs/releases/v0.2.0.md"
+  },
+  "gates": [
+    "format:check",
+    "lint",
+    "typecheck",
+    "test:arch",
+    "check:secrets",
+    "check:authz",
+    "check:api-docs",
+    "check:api-surface",
+    "test:ci",
+    "test:migration",
+    "check:release"
+  ]
+}

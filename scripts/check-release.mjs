@@ -15,6 +15,7 @@ const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const COMMUNITY_FILES = [
   'LICENSE',
   'SECURITY.md',
+  'SUPPORT.md',
   'CONTRIBUTING.md',
   'CODE_OF_CONDUCT.md',
   'CODEOWNERS',
@@ -38,13 +39,15 @@ function migrationCount(dir) {
 export function checkReleaseGate(root = DEFAULT_ROOT) {
   const issues = [];
   const pkgText = readText(root, 'package.json');
-  const manifestText = readText(root, 'docs/releases/v0.1.0-manifest.json');
   if (!pkgText) return ['package.json is missing'];
-  if (!manifestText) return ['docs/releases/v0.1.0-manifest.json is missing'];
 
   const pkg = JSON.parse(pkgText);
-  const manifest = JSON.parse(manifestText);
   const version = pkg.version;
+  const manifestRelative = `docs/releases/v${version}-manifest.json`;
+  const manifestText = readText(root, manifestRelative);
+  if (!manifestText) return [`${manifestRelative} is missing`];
+
+  const manifest = JSON.parse(manifestText);
 
   if (manifest.apiVersion !== 'ack.release/v1' || manifest.kind !== 'ReleaseManifest') {
     issues.push('release manifest must be ack.release/v1 ReleaseManifest');
@@ -147,7 +150,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const issue of issues) console.error(`  - ${issue}`);
     process.exit(1);
   }
-  const manifest = JSON.parse(readText(DEFAULT_ROOT, 'docs/releases/v0.1.0-manifest.json'));
+  const version = JSON.parse(readText(DEFAULT_ROOT, 'package.json')).version;
+  const manifest = JSON.parse(readText(DEFAULT_ROOT, `docs/releases/v${version}-manifest.json`));
   console.log(
     `[check:release] PASSED (v${manifest.metadata.version}, ${manifest.domainPacks.length} domain packs, ${manifest.migrations.total} migrations, ${COMMUNITY_FILES.length} community files, SBOM + cosign keyless)`,
   );
