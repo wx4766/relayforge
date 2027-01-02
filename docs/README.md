@@ -45,6 +45,9 @@
 | `development/` | `agent-lifecycle-protocol.md` | — | P1-04/P0-03 Agent 生命周期协议（READY/BUSY/OFFLINE/SUSPENDED 持久化推导、检查点与幂等边界） |
 | `development/` | `pilot-readiness-checklist.md` | — | D1 真实试点 E1–E7 责任矩阵、验收标准与启动门禁 |
 | `development/` | `intranet-pilot-start-standard.md` | — | 内网试点启动标准（工程侧 IS-1–IS-7 与现场 S1–S6 / E1–E7 两层门槛、两类内网差异留痕、判定命令与签署页） |
+| `development/` | `intranet-pilot-guide.md` | — | 内网试点完整指导文档（可独立转发：范围/角色/预检/KPI/退出/FAQ/签署页） |
+| `development/` | `good-first-issues.md` | — | 首次贡献任务清单 |
+| `./` | `status.md` | — | 当前状态、v0.2.0 发布验证快照与边界（由 README 迁出） |
 | `development/` | `pilot-execution-handbook.md` | — | 内网试点执行手册（T-72h→T-24h 部署与预检、P7-1 基线、P7-2 日常检查/故障演练、P7-3 收尾、终止回滚与证据归档） |
 | `development/` | `pilot/intranet-preflight-rehearsal.json` | — | 内网 profile 本地等价演练输出（schema 1.1，7/7 PASS；不代表现场 S1–S6） |
 | `development/` | `threat-model-v0.1.md` | — | C1 威胁模型与不变量清单（T-01–T-17，含新增 Pilot-D/Agent/多 Worker/DLQ/Webhook 乱序与 allowlist） |
