@@ -15,7 +15,14 @@ function parseTrustProxy(raw: string | undefined): boolean | number | string {
 export function configureApp(app: INestApplication): INestApplication {
   // Only trust X-Forwarded-For when explicitly configured (behind a trusted
   // reverse proxy). Default is off so clients cannot spoof their rate-limit IP.
-  const expressApp = app as unknown as { set?: (key: string, value: unknown) => void };
+  const expressApp = app as unknown as {
+    set?: (key: string, value: unknown) => void;
+    disable?: (key: string) => void;
+  };
+  if (typeof expressApp.disable === 'function') {
+    // Do not advertise the framework stack in responses (D3 hardening C4).
+    expressApp.disable('x-powered-by');
+  }
   if (typeof expressApp.set === 'function') {
     expressApp.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
   }

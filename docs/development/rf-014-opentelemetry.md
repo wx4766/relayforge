@@ -1,10 +1,11 @@
 # RF-014 OpenTelemetry traces & metrics 实施记录
 
-> **日期**：2026-12-29
+> **日期**：2026-12-29（**2027-01-02 更新：G1/G2 闭环**）
 > **分支**：`feat/rf-014-otel` → `main`
 > **前序**：`security-hardening-baseline.md`、`security-hardening-round2.md`（Phase 0–3）
 > **依据**：`RelayForge_顶级架构审视与实施路线图_v1.0.md`（§8.2 可观测性、Phase 4 / RF-014）与 `ADR-0013`
 > **目标**：OTel 最小闭环——API / Worker / Agent / Artifact / Decision 在同一条 trace 上可关联，并输出可告警的核心指标。
+> **G1/G2 更新（2027-01-02）**：Collector 增加 `logs` 管线并实测转发到 OTLP 后端；告警计数器增加零值预注册（`ALERT_COUNTER_PRIMES`，单次事件即 firing）；支持矩阵（metrics 仅走 Prometheus，traces/logs 转发 OTLP）与完整实测证据见 `docs/development/observability-closure-report.md`。
 
 ---
 
@@ -22,8 +23,10 @@
 | Agent 侧传播 | ✅ | `@relayforge/engineering-sdk`：`traceId` 选项/每请求生成 32-hex trace，发送 `x-trace-id`+`traceparent`，`lastTraceId` 与 `EngineeringApiError.traceId`；`@relayforge/ack-sdk` 的 `AckConnector`：可选 `traceId` 同法传播；CLI：每次调用发送 trace 头、stderr 输出 `{"traceId"}`、失败信息带 traceId | `client.test.ts` 新增传播用例、`connector.test.ts` 新增 trace 用例、既有 CLI 集成测试通过 |
 | 采集与告警配置 | ✅ | `deploy/observability/otel-collector.yaml`（OTLP 接收 → 批量 → Prometheus 导出 + trace 后端）；`deploy/observability/prometheus-alerts.yml`（积压、卡住、DLQ、未授权合并、inbox 年龄、心跳、Artifact 失败、验证失败、越权拒绝尖峰、GitHub 限流） | 配置随仓库交付；指标名已按 Prometheus 归一化规则核对（见 §2.4） |
 | 安全与脱敏 | ✅ | 指标仅低基数标签；Span 不含 token、密码、消息/报告载荷、Artifact 字节；`traceparent` 严格校验（版本 `00`、32/16 位小写十六进制、非全零） | 代码审查 + 用例 1（非法 traceparent 回落）；`check:secrets` 通过 |
+| 日志导出与 Collector logs 管线（G1，2027-01-02） | ✅ | 结构化日志经 OTel Logs API 发出（`OTEL_LOGS_ENABLED` 默认开，`BatchLogRecordProcessor` + `OTLPLogExporter`；stdout JSON 行保留）；`otel-collector.yaml` 新增 `logs` pipeline，`otlphttp` exporter 按信号路径转发 `/v1/traces` 与 `/v1/logs` | `telemetry-bootstrap.integration.test.ts` 断言 stub 收到 `/v1/logs`；`otel-collector-config.test.ts`（3）；真实 Collector→sink 实测 `logs=2`（见 `observability-closure-report.md` §4） |
+| 告警零值预注册（G2，2027-01-02） | ✅ | `ALERT_COUNTER_PRIMES`（15 个固定系列，7 个计数器）在首次创建 instrument 时 `add(0, labels)`，使 `increase(...) > 0` 在首次增量即成立 | `metrics-alert-priming.test.ts`（3）；`prometheus-alerts.test.yaml` + `promtool test rules`（单次 firing / 持续 / 恢复 / 未预注册负对照）；真实 Collector→Prometheus 端到端 firing |
 
-**不做/保留**：OTel Logs SDK 导出（结构化日志 + 审计已带 `traceId`，后续可接 Collector logs pipeline）；自动埋点（HTTP/PG/undici 自动 instrumentation）；Collector/后端的真实部署联调与 SLO 面板归 Phase 4 剩余项。
+**不做/保留**：OTLP metrics 向 OTLP 后端转发（架构决定：metrics 仅经 Collector `:8889` → Prometheus 抓取与告警，见 `observability-closure-report.md` §1.1）；自动埋点（HTTP/PG/undici 自动 instrumentation）；真实 Tempo/Loki/厂商后端的生产联调与 SLO 面板。
 
 ---
 
@@ -115,9 +118,11 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 
 ### 2.5 采集与告警
 
-- `deploy/observability/otel-collector.yaml`：接收 `otlp`（4318/4317）→ `memory_limiter` + `batch` → traces 到 `TRACE_BACKEND_ENDPOINT`，metrics 到 Prometheus exporter（`:8889/metrics` 供抓取）。
+- `deploy/observability/otel-collector.yaml`：接收 `otlp`（4318/4317）→ `memory_limiter` + `batch` → traces、logs 经 `otlphttp` 发到 `TRACE_BACKEND_ENDPOINT`（同一端点按 `/v1/traces`、`/v1/logs` 区分信号），metrics 经 `prometheus` exporter（`:8889/metrics` 供抓取）。**metrics 不转发到 OTLP 后端**（见 `observability-closure-report.md` §1.1）；日志经 `OTEL_LOGS_ENABLED=false` 可关闭 OTLP 导出而不影响 stdout JSON。
 - `deploy/observability/prometheus-alerts.yml`：`RelayForgeOutboxBacklogHigh`、`RelayForgeOutboxProcessingStuck`、`RelayForgeDeliveryDeadLetters`、`RelayForgeUnauthorizedMerge`、`RelayForgeInboxPendingAgeHigh`、`RelayForgeAgentHeartbeatStale`、`RelayForgeArtifactFinalizeFailures`、`RelayForgeVerificationFailures`、`RelayForgePolicyDeniesSpike`、`RelayForgeGitHubRateLimited`、`RelayForgeExecutionFailureRateHigh`、`RelayForgeNoAgentsOnline`、`RelayForgeWorkItemCompletionDegraded`（后三条为 OBS-02 收尾新增）。
-- 也可不部署 Collector：直接设置 `OTEL_METRICS_PROMETHEUS_PORT` 由 Prometheus 抓取进程暴露的 `/metrics`，同时用 OTLP trace 端点或仅在本地调试。
+- **告警零值预注册（G2，2027-01-02）**：`increase(...) > 0` 需要窗口内两个样点，首次增量只有一个样点时不会触发。`metrics.ts` 的 `ALERT_COUNTER_PRIMES` 在 instrument 创建时对 15 个固定系列（`deliveryDeadLetters`、`unauthorizedMerges`、`artifactFinalize{outcome=rejected|failed}`、`verificationRuns{status=FAILED|ERROR}`、`githubRateLimited{operation=pull_request.get|commit_status.create|rate_limit.get}`、`executionCompletions{outcome=...}`、`workItemClosures{outcome=done|cancelled}`）写入 0 基线；`deploy/observability/prometheus-alerts.test.yaml` 用 `promtool test rules` 验证单次 firing、持续、恢复以及未预注册的负对照。
+- 也可不部署 Collector：直接设置 `OTEL_METRICS_PROMETHEUS_PORT` 由 Prometheus 抓取进程暴露的 `/metrics`，同时用 OTLP trace/log 端点或仅在本地调试。
+- 黑盒冒烟：`scripts/observability-smoke.mjs` 检查 `/health/*`（可选）、Collector `:8889/metrics` 的 `relayforge_*` 系列、Prometheus 13 条规则 `health=ok` 与抓取目标 up、（可选）OTLP sink 的 traces/logs 计数。
 
 > **OBS-02 收尾（2027-01-01）**：补齐在线 Agent、WorkItem 完成率/积压、Execution 失败率所需的 3 个 gauge 与 2 个计数，并在 `work-items.service.ts`（终态转换）与 `executions.service.ts`（complete / fail / cancel / lease 过期）埋点；集成测试 `observability.integration.test.ts` 第 7 条断言 gauge 与数据库一致、计数增量与心跳过期后在线数回落；告警规则增至 13 条。至此 OBS-02 关闭。
 >
@@ -152,6 +157,7 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 | 静态门禁 | `pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm build`、`pnpm test:arch`、`pnpm check:secrets`、`pnpm check:authz`、`pnpm check:api-docs` | 全部通过（架构扫描 186 文件 / 7 规则；密钥扫描 367 文件；132 路由 = 5 公开 + 127 受保护；132 操作，OpenAPI 无破坏性变更） |
 | 迁移基线 | 无 schema/迁移变更 | 11 迁移 / 42 表 / 50 权限 / 5 角色 / 103 映射（不变）；CI 的 Migration job 覆盖干净库迁移 |
 | 云端 CI | GitHub Actions（PR #6，run `52554844166`） | **4/4 通过**：Quality gates（format/lint/typecheck/arch/secrets/authz/api-docs/build/全量测试+覆盖率+防跳过）、Migration test、Authorization & cross-tenant security、Dependency vulnerability scan；质量门槛 job 内全量测试同样 57 文件 / 319 条 / 0 skipped |
+| G1/G2 闭环（2027-01-02） | `tests/unit/metrics-alert-priming.test.ts`（3）、`tests/unit/otel-collector-config.test.ts`（3）、`promtool test rules`、`otelcol-contrib validate`、最小 Collector→Prometheus 管道、`scripts/observability-smoke.mjs` | 全部通过：配置 validate rc=0；`promtool` SUCCESS（单次/持续/恢复/负对照）；真实 Collector `:8889` 暴露 `relayforge_*`、sink 收到 `traces=2 logs=2`、metrics 不转发（符合决定）；单次未授权合并 OTLP→Collector→Prometheus 告警 `state=firing`；冒烟 4 passed / 0 failed。详见 `docs/development/observability-closure-report.md` |
 
 ---
 
@@ -168,6 +174,7 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 | `OTEL_METRICS_PROMETHEUS_PORT` | 未设置 | 设置后启用 Prometheus 抓取端点 |
 | `OTEL_METRICS_PROMETHEUS_HOST` | `0.0.0.0` | Prometheus 监听地址 |
 | `OTEL_METRICS_PROMETHEUS_ENDPOINT` | `/metrics` | 抓取路径 |
+| `OTEL_LOGS_ENABLED` | `true`（非 `false`/`0` 即开） | 是否经 OTel Logs API 导出到 OTLP 后端；关闭不影响结构化 stdout 日志 |
 | `RELAYFORGE_TRACE_ID`（CLI） | 每次随机 | 32-hex，固定多次 CLI 调用为同一 trace |
 
 ---
@@ -176,9 +183,11 @@ Histogram 使用秒级桶：`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5
 
 | 项 | 说明 |
 |---|---|
-| OTel Logs 管道 | 当前日志/审计携带 `traceId` 并可与 span 关联；尚未启用 `@opentelemetry/sdk-logs` 导出（Roadmap Phase 4「logs」项可后续补） |
+| OTel Logs 管道 | **已支持**（G1）：结构化日志经 OTel Logs API 导出，Collector 新增 `logs` 管线并实测转发（`logs=2`）；真实日志后端（Loki/厂商 OTLP 入口）的部署联调待生产环境配置 |
+| OTLP metrics 转发 | **不支持（架构决定）**：metrics 仅经 Collector `:8889` 暴露给 Prometheus 抓取与告警；不向 trace 后端转发（避免双写与后端不兼容）。需要时另配独立 `otlphttp/metrics` exporter 并更新支持矩阵 |
 | 自动 instrumentation | 刻意仅做手工埋点（HTTP 中间件、出站 GitHub、队列、领域服务），未引入 `auto-instrumentations-node` 以减少依赖面与不可控标签；DB/undici 客户端 span 后续可选加 |
-| 真实 Collector/后端联调 | 配置已入库并有本地 OTLP 桩测试；真实 Collector + Trace/Metrics 后端部署验证随 Phase 4 集群部署（RF-015/RF-016）一起做 |
+| 真实 Collector/后端联调 | 配置已入库并有本地 OTLP 桩测试与最小 Collector→Prometheus 实跑（`observability-closure-report.md` §4）；真实 Tempo/Loki/Alertmanager 路由与 SLO 面板随真实试点环境配置 |
+| 告警通知路由 | 规则与 firing/resolved 语义已用 `promtool` 与真实 Prometheus 实测；Alertmanager 通知接收人与路由属部署配置，需在真实试点前配置并演练 |
 | SLO 仪表盘 | 告警规则已覆盖路线图要求的异常（积压、DLQ、未授权合并等）；Grafana 面板与 SLO 阈值需按部署环境加 |
 | 采样策略 | 由标准 `OTEL_TRACES_SAMPLER`/`OTEL_TRACES_SAMPLER_ARG` 控制（默认 parentbased_always_on）；生产建议配置尾部采样或比率采样 |
-| Agent 直连 OpenTelemetry | SDK/CLI 目前传播 trace 头（`x-trace-id`/`traceparent`）并由平台生成服务端 span；Agent 侧自身推理/工具 span 可在 Agent 运行时接入 OTel 后继续沿用同一 trace |
+| Agent 直连 OpenTelemetry | SDK/CLI 传播 trace 头（`x-trace-id`/`traceparent`）并由平台生成服务端 span；Agent 侧自身推理/工具 span 可在 Agent 运行时接入 OTel 后继续沿用同一 trace |

@@ -2,10 +2,16 @@
 /**
  * RelayForge KPI report (P1-3).
  *
- * Computes the eleven product success metrics from docs/vision/01 §11 directly
+ * Computes the fifteen product success metrics from docs/vision/01 §11 directly
  * from PostgreSQL audit/domain tables. Every metric is a read-only query with
  * an explicit numerator/denominator; when a denominator is zero the metric is
  * reported as `no_data` instead of fabricating a number.
+ *
+ * Report schema 1.1 (2027-01-02 G3): durations are reported in seconds and
+ * displayed adaptively (never rounded to `0 h`); WorkItem completion and
+ * defect/success outcomes are decomposed into completion, cancellation,
+ * confirmation and approved-fix-merge rates; message delivery, agent inbox
+ * processing and handoff success are separate metrics.
  *
  * Usage:
  *   KPI_DATABASE_URL=postgresql://relayforge:relayforge@127.0.0.1:5432/relayforge \
@@ -137,8 +143,10 @@ function attachBaseline(metrics, baseline) {
   for (const metric of metrics) {
     const base = byKey.get(metric.key) ?? null;
     const baseOk = base?.status === 'ok' && typeof base.value === 'number';
-    metric.baselineValue = baseOk ? base.value : null;
+    const sameUnit = !base || base.unit === metric.unit;
+    metric.baselineValue = baseOk && sameUnit ? base.value : null;
     metric.baselineStatus = base ? base.status : null;
+    metric.baselineUnit = base?.unit ?? null;
     metric.delta =
       metric.status === 'ok' &&
       typeof metric.value === 'number' &&
@@ -300,7 +308,44 @@ WHERE ${windowSql('e.created_at')}
     });
   }
 
-  // 3. Agent handoff success rate.
+  // 3. Defect confirmation rate (decomposition of terminal defect verdicts).
+  {
+    const sql = `
+SELECT
+  count(*)::int AS denominator,
+  count(*) FILTER (WHERE d.status = 'CONFIRMED')::int AS numerator,
+  count(*) FILTER (WHERE d.status = 'NOT_A_DEFECT')::int AS not_a_defect,
+  count(*) FILTER (WHERE d.status = 'DUPLICATE')::int AS duplicate
+FROM defect_cases d
+WHERE ${windowSql('d.classified_at')}
+  AND d.status IN ${DEFINITIVE_DEFECT_STATUSES}
+  AND ${projectScope('d')};`;
+    const [row] = await query(sql);
+    metrics.push({
+      key: 'defect_confirmation_rate',
+      name: '缺陷确认率',
+      category: 'quality',
+      ...ratioMetric(row),
+      detail: {
+        confirmed: toNumber(row?.numerator),
+        notADefect: toNumber(row?.not_a_defect),
+        duplicate: toNumber(row?.duplicate),
+        notDefectOrDuplicateSharePercent:
+          toNumber(row?.denominator) > 0
+            ? round2(
+                ((toNumber(row?.not_a_defect) + toNumber(row?.duplicate)) /
+                  toNumber(row?.denominator)) *
+                  100,
+              )
+            : null,
+      },
+      definition:
+        '窗口内到达终态定性的缺陷案中 CONFIRMED 的占比（分母为 CONFIRMED + NOT_A_DEFECT + DUPLICATE）；detail 单独列出非缺陷与重复等合理终止数量，避免把“非缺陷/重复”误读为失败。',
+      sql,
+    });
+  }
+
+  // 4. Agent handoff success rate.
   {
     const sql = `
 WITH handoffs AS (
@@ -363,12 +408,13 @@ WHERE m.intent = 'HANDOFF'
     });
   }
 
-  // 4. WorkItem completion rate.
+  // 5. WorkItem outcomes: completion (DONE) and cancellation (governance/abnormal) are reported separately.
   {
     const sql = `
 SELECT
   count(*)::int AS denominator,
-  count(*) FILTER (WHERE w.status = 'DONE')::int AS numerator
+  count(*) FILTER (WHERE w.status = 'DONE')::int AS numerator,
+  count(*) FILTER (WHERE w.status = 'CANCELLED')::int AS cancelled
 FROM work_items w
 WHERE ${windowSql('w.closed_at')}
   AND w.status IN ('DONE', 'CANCELLED')
@@ -383,30 +429,51 @@ FROM work_items w
 WHERE ${windowSql('w.created_at')}
   AND ${projectScope('w')};`;
     const [detailRow] = await query(detailSql);
+    const denominator = toNumber(row?.denominator);
+    const done = toNumber(row?.numerator);
+    const cancelled = toNumber(row?.cancelled);
     metrics.push({
       key: 'work_item_completion_rate',
-      name: '任务完成率',
+      name: '目标任务完成率（DONE）',
       category: 'delivery',
       ...ratioMetric(row),
       detail: {
+        done,
+        cancelled,
+        cancelledSharePercent: denominator > 0 ? round2((cancelled / denominator) * 100) : null,
         openBacklogCreatedInWindow: toNumber(detailRow?.open_backlog),
         doneCreatedInWindow: toNumber(detailRow?.done_total),
         totalCreatedInWindow: toNumber(detailRow?.total_created_in_window),
       },
       definition:
-        '窗口内关闭（closed_at 落在窗口）的 WorkItem 中状态为 DONE 的占比（分母为 DONE + CANCELLED）；另附窗口内创建任务的积压与完成计数。',
+        '窗口内关闭的 WorkItem 中状态为 DONE 的占比（分母为 DONE + CANCELLED）；detail 单独列出 cancelled 数量与占比，治理终止/异常失败请结合“工作项取消率”和缺陷确认率解读。',
       sql: `${sql}\n\n-- detail: created-in-window backlog\n${detailSql}`,
+    });
+
+    metrics.push({
+      key: 'work_item_cancellation_rate',
+      name: '工作项取消率（治理/异常终止）',
+      category: 'delivery',
+      ...ratioMetric({ numerator: cancelled, denominator }),
+      detail: {
+        cancelled,
+        done,
+        note: 'WorkItem 无独立取消原因字段；取消可能来自审批拒绝、非缺陷/重复等治理结论或异常终止，需结合缺陷/决策明细区分。',
+      },
+      definition:
+        '窗口内关闭的 WorkItem 中状态为 CANCELLED 的占比（分母为 DONE + CANCELLED）；与“目标任务完成率”互补，单列为治理/异常终止信号，不并入完成率。',
+      sql,
     });
   }
 
-  // 5. Average collaboration time.
+  // 6. Average collaboration time (seconds; never rounds sub-precision non-zero values to zero).
   {
     const defectSql = `
 SELECT
   count(*)::int AS count,
-  round(avg(extract(epoch FROM (d.classified_at - d.created_at)) / 3600)::numeric, 2)::float8 AS avg_hours,
-  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at)) / 3600))::numeric, 2)::float8 AS p50_hours,
-  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at)) / 3600))::numeric, 2)::float8 AS p95_hours
+  round(avg(extract(epoch FROM (d.classified_at - d.created_at)))::numeric, 2)::float8 AS avg_seconds,
+  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at))))::numeric, 2)::float8 AS p50_seconds,
+  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (d.classified_at - d.created_at))))::numeric, 2)::float8 AS p95_seconds
 FROM defect_cases d
 WHERE ${windowSql('d.classified_at')}
   AND d.status IN ${DEFINITIVE_DEFECT_STATUSES}
@@ -414,9 +481,9 @@ WHERE ${windowSql('d.classified_at')}
     const workItemSql = `
 SELECT
   count(*)::int AS count,
-  round(avg(extract(epoch FROM (w.closed_at - w.created_at)) / 3600)::numeric, 2)::float8 AS avg_hours,
-  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at)) / 3600))::numeric, 2)::float8 AS p50_hours,
-  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at)) / 3600))::numeric, 2)::float8 AS p95_hours
+  round(avg(extract(epoch FROM (w.closed_at - w.created_at)))::numeric, 2)::float8 AS avg_seconds,
+  round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at))))::numeric, 2)::float8 AS p50_seconds,
+  round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM (w.closed_at - w.created_at))))::numeric, 2)::float8 AS p95_seconds
 FROM work_items w
 WHERE ${windowSql('w.closed_at')}
   AND w.status IN ('DONE', 'CANCELLED')
@@ -439,30 +506,30 @@ WHERE ${windowSql('w.closed_at')}
       status: basisRow ? 'ok' : 'no_data',
       numerator: null,
       denominator: defectCount > 0 ? defectCount : workItemCount,
-      value: basisRow ? round2(toNumber(basisRow.avg_hours)) : null,
-      unit: 'hours',
+      value: basisRow ? round2(toNumber(basisRow.avg_seconds)) : null,
+      unit: 'seconds',
       detail: {
         basis,
         defectClassification: {
           count: defectCount,
-          avgHours: defectRow?.avg_hours ?? null,
-          p50Hours: defectRow?.p50_hours ?? null,
-          p95Hours: defectRow?.p95_hours ?? null,
+          avgSeconds: defectRow?.avg_seconds ?? null,
+          p50Seconds: defectRow?.p50_seconds ?? null,
+          p95Seconds: defectRow?.p95_seconds ?? null,
         },
         workItemResolution: {
           count: workItemCount,
-          avgHours: workItemRow?.avg_hours ?? null,
-          p50Hours: workItemRow?.p50_hours ?? null,
-          p95Hours: workItemRow?.p95_hours ?? null,
+          avgSeconds: workItemRow?.avg_seconds ?? null,
+          p50Seconds: workItemRow?.p50_seconds ?? null,
+          p95Seconds: workItemRow?.p95_seconds ?? null,
         },
       },
       definition:
-        '窗口内完成终态定性的缺陷案从创建到定性的平均耗时（小时，含 p50/p95）；若无定性样本则退化为窗口内关闭 WorkItem 从创建到关闭的平均耗时，并在 detail.basis 标明口径；两类样本均为 0 时报 no_data。',
+        '窗口内完成终态定性的缺陷案从创建到定性的平均耗时（单位：秒，保留 2 位小数，同时给出 p50/p95 秒数）；若无定性样本则退化为窗口内关闭 WorkItem 从创建到关闭的耗时，并在 detail.basis 标明口径；两类样本均为 0 时报 no_data。显示时按秒/分钟/小时自适应，避免小于显示精度的非零值被写成 0。',
       sql: `${defectSql}\n\n-- detail: work item resolution\n${workItemSql}`,
     });
   }
 
-  // 6. Human intervention ratio.
+  // 7. Human intervention ratio.
   {
     const placeholders = GOVERNANCE_ACTIONS.map((_, index) => `$${index + 5}`).join(', ');
     const actionParams = [...params, ...GOVERNANCE_ACTIONS];
@@ -521,69 +588,67 @@ WHERE ${windowSql('m.created_at')}
     });
   }
 
-  // 7. Message delivery / processing success rate.
+  // 9. Message delivery success rate.
   {
     const deliverySql = `
 SELECT
   count(*)::int AS denominator,
-  count(*) FILTER (WHERE d.delivered_at IS NOT NULL)::int AS delivered,
+  count(*) FILTER (WHERE d.delivered_at IS NOT NULL)::int AS numerator,
   count(*) FILTER (WHERE d.status = 'DEAD_LETTER')::int AS dead_lettered
 FROM deliveries d
 WHERE ${windowSql('d.created_at')}
   AND ${projectScope('d')};`;
+    const [row] = await query(deliverySql);
+    const denominator = toNumber(row?.denominator);
+    const delivered = toNumber(row?.numerator);
+    metrics.push({
+      key: 'message_delivery_success_rate',
+      name: '消息投递成功率',
+      category: 'reliability',
+      ...ratioMetric(row),
+      detail: {
+        total: denominator,
+        delivered,
+        deadLettered: toNumber(row?.dead_lettered),
+        note: '仅衡量 Delivery 是否已送达（delivered_at 非空）；Agent 处理进度见“消息处理成功率”，HANDOFF 场景见“Agent 交接成功率”。',
+      },
+      definition:
+        '窗口内创建的 Delivery 中已送达（delivered_at 非空）的占比（分母 = 全部 Delivery）；窗口边缘尚未投递的记录按未成功计入。与“消息处理成功率”“Agent 交接成功率”为三个独立指标。',
+      sql: deliverySql,
+    });
+  }
+
+  // 10. Message processing success rate (AGENT recipients only; human inbox is read-only and permanent PENDING).
+  {
     const inboxSql = `
 SELECT
-  count(*)::int AS total,
-  count(*) FILTER (WHERE ie.status = 'PROCESSED')::int AS processed,
+  count(*)::int AS denominator,
+  count(*) FILTER (WHERE ie.status = 'PROCESSED')::int AS numerator,
   count(*) FILTER (WHERE ie.status = 'ACKNOWLEDGED')::int AS acknowledged,
   count(*) FILTER (WHERE ie.status = 'PENDING')::int AS pending
 FROM inbox_entries ie
+JOIN principals rp ON rp.id = ie.recipient_principal_id AND rp.kind = 'AGENT'
 WHERE ${windowSql('ie.created_at')}
   AND ${projectScope('ie')};`;
-    const outboxSql = `
-SELECT
-  count(*)::int AS total,
-  count(*) FILTER (WHERE o.status = 'DONE')::int AS done,
-  count(*) FILTER (WHERE o.status = 'DEAD_LETTER')::int AS dead_lettered
-FROM outbox_events o
-WHERE ${windowSql('o.created_at')}
-  AND ${projectScope('o')};`;
-    const [deliveryRow] = await query(deliverySql);
-    const [inboxRow] = await query(inboxSql);
-    const [outboxRow] = await query(outboxSql);
-    const delivered = toNumber(deliveryRow?.delivered);
-    const deliveryTotal = toNumber(deliveryRow?.denominator);
-    const inboxTotal = toNumber(inboxRow?.total);
-    const inboxProcessed = toNumber(inboxRow?.processed);
+    const [row] = await query(inboxSql);
+    const denominator = toNumber(row?.denominator);
     metrics.push({
-      key: 'delivery_processing_success_rate',
-      name: '消息投递/处理成功率',
+      key: 'message_processing_success_rate',
+      name: '消息处理成功率（Agent 收件人）',
       category: 'reliability',
-      ...ratioMetric({ numerator: delivered, denominator: deliveryTotal }),
+      ...ratioMetric(row),
       detail: {
-        delivery: {
-          total: deliveryTotal,
-          delivered,
-          deadLettered: toNumber(deliveryRow?.dead_lettered),
-          successRatePercent: deliveryTotal > 0 ? round2((delivered / deliveryTotal) * 100) : null,
+        agentInbox: {
+          total: denominator,
+          processed: toNumber(row?.numerator),
+          acknowledged: toNumber(row?.acknowledged),
+          pending: toNumber(row?.pending),
         },
-        inbox: {
-          total: inboxTotal,
-          processed: inboxProcessed,
-          acknowledged: toNumber(inboxRow?.acknowledged),
-          pending: toNumber(inboxRow?.pending),
-          processingRatePercent:
-            inboxTotal > 0 ? round2((inboxProcessed / inboxTotal) * 100) : null,
-        },
-        outbox: {
-          total: toNumber(outboxRow?.total),
-          done: toNumber(outboxRow?.done),
-          deadLettered: toNumber(outboxRow?.dead_lettered),
-        },
+        note: '仅统计 AGENT 收件人的 Inbox 条目；人类收件箱只读且设计上永久 PENDING，不计入处理成功率。',
       },
       definition:
-        '主读数：窗口内创建的 Delivery 中已送达（delivered_at 非空）的占比；detail 同时给出 Inbox 条目 PROCESSED 占比（处理成功率）与 Outbox 事件 DONE/DEAD_LETTER 计数。窗口边缘尚未投递/处理的记录按未成功计入分母。',
-      sql: `${deliverySql}\n\n-- detail: inbox processing\n${inboxSql}\n\n-- detail: outbox\n${outboxSql}`,
+        '窗口内 AGENT 收件人的 Inbox 条目中状态为 PROCESSED 的占比（ack/process 仅 AGENT 主体可调用）；人类收件箱只读不参与。与“消息投递成功率”（Delivery 送达）和“Agent 交接成功率”（HANDOFF 全部收件人处理）分开统计。',
+      sql: inboxSql,
     });
   }
 
@@ -657,7 +722,35 @@ FROM evaluated;`;
     });
   }
 
-  // 9. Fault recovery rate.
+  // 12. Approved fix merge rate (decomposition of patch outcomes).
+  {
+    const sql = `
+SELECT
+  count(*)::int AS denominator,
+  count(*) FILTER (WHERE pp.status = 'MERGED')::int AS numerator,
+  count(*) FILTER (WHERE pp.status = 'MERGED_UNAUTHORIZED')::int AS merged_unauthorized
+FROM patch_proposals pp
+WHERE ${windowSql('pp.merged_at')}
+  AND pp.status IN ('MERGED', 'MERGED_UNAUTHORIZED')
+  AND ${projectScope('pp')};`;
+    const [row] = await query(sql);
+    metrics.push({
+      key: 'approved_fix_merge_rate',
+      name: '已批准修复合入率',
+      category: 'delivery',
+      ...ratioMetric(row),
+      detail: {
+        merged: toNumber(row?.numerator),
+        mergedUnauthorized: toNumber(row?.merged_unauthorized),
+        note: '分母为窗口内进入合并终态（MERGED + MERGED_UNAUTHORIZED）的补丁；MERGED_UNAUTHORIZED 为外部绕过授权合并，需单独告警调查。',
+      },
+      definition:
+        '窗口内进入合并终态的补丁中具备有效批准（状态 MERGED）的占比（分母 = MERGED + MERGED_UNAUTHORIZED）；与缺陷确认率、工作项完成/取消率一起区分合理治理终止与异常结果。',
+      sql,
+    });
+  }
+
+  // 13. Fault recovery rate.
   {
     const outboxSql = `
 SELECT
@@ -831,14 +924,40 @@ ORDER BY 2 DESC;`;
   return metrics;
 }
 
+function formatDurationSeconds(value) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds)) return String(value);
+  if (seconds > 0 && seconds < 0.01) return '<0.01 s';
+  if (Math.abs(seconds) < 60) {
+    return `${seconds.toFixed(2).replace(/\.?0+$/, '')} s`;
+  }
+  if (Math.abs(seconds) < 3600) {
+    return `${(seconds / 60).toFixed(1)} min（${seconds.toFixed(1)} s）`;
+  }
+  return `${(seconds / 3600).toFixed(2)} h（${seconds.toFixed(1)} s）`;
+}
+
+function formatUnitLabel(unit) {
+  if (unit === '%') return '%';
+  if (unit === 'seconds') return 's';
+  if (unit === 'hours') return 'h';
+  if (unit === 'events') return 'events';
+  return unit ?? '—';
+}
+
+function formatUnitValue(value, unit) {
+  if (unit === '%') return `${value}%`;
+  if (unit === 'seconds') return formatDurationSeconds(value);
+  if (unit === 'hours') return `${value} h`;
+  if (unit === 'events') return `${value} 次`;
+  return String(value);
+}
+
 function formatMetricValue(metric) {
   if (metric.status === 'no_data' || metric.value === null || metric.value === undefined) {
     return '无数据';
   }
-  if (metric.unit === '%') return `${metric.value}%`;
-  if (metric.unit === 'hours') return `${metric.value} h`;
-  if (metric.unit === 'events') return `${metric.value} 次`;
-  return String(metric.value);
+  return formatUnitValue(metric.value, metric.unit);
 }
 
 function formatRatio(metric) {
@@ -852,6 +971,10 @@ function formatRatio(metric) {
 
 function formatDelta(metric) {
   if (metric.delta === null || metric.delta === undefined) return '—';
+  if (metric.unit === 'seconds') {
+    const sign = metric.delta > 0 ? '+' : metric.delta < 0 ? '-' : '';
+    return `${sign}${formatDurationSeconds(Math.abs(metric.delta))}`;
+  }
   const sign = metric.delta > 0 ? '+' : '';
   const unit =
     metric.unit === '%'
@@ -882,12 +1005,12 @@ function renderMarkdown(report) {
     );
   }
   lines.push('');
-  lines.push('| 指标 | 读数 | 分子 / 分母 | 状态 | 口径 |');
-  lines.push('|---|---|---|---|---|');
+  lines.push('| 指标 | 读数 | 单位 | 分子 / 分母 | 状态 | 口径 |');
+  lines.push('|---|---|---|---|---|---|');
   for (const metric of report.metrics) {
     const status = metric.status === 'ok' ? (metric.met === false ? '超目标' : '正常') : '无数据';
     lines.push(
-      `| ${metric.name} | ${formatMetricValue(metric)} | ${formatRatio(metric)} | ${status} | ${metric.definition} |`,
+      `| ${metric.name} | ${formatMetricValue(metric)} | ${formatUnitLabel(metric.unit)} | ${formatRatio(metric)} | ${status} | ${metric.definition} |`,
     );
   }
   lines.push('');
@@ -900,13 +1023,7 @@ function renderMarkdown(report) {
       const baselineValue =
         metric.baselineValue === null || metric.baselineValue === undefined
           ? '无数据'
-          : metric.unit === '%'
-            ? `${metric.baselineValue}%`
-            : metric.unit === 'hours'
-              ? `${metric.baselineValue} h`
-              : metric.unit === 'events'
-                ? `${metric.baselineValue} 次`
-                : String(metric.baselineValue);
+          : formatUnitValue(metric.baselineValue, metric.unit);
       lines.push(
         `| ${metric.name} | ${baselineValue} | ${formatMetricValue(metric)} | ${formatDelta(metric)} |`,
       );
@@ -937,6 +1054,9 @@ function renderMarkdown(report) {
   lines.push('');
   lines.push(
     '> `no_data` 表示统计窗口内分母为 0，报告不虚构数值；跨项目越权事件 target 为 0，被拒绝的越权尝试同样计入并需调查。',
+  );
+  lines.push(
+    '> 样本与置信：每条读数的分子/分母与统计窗口见上表；分母 < 5 的读数仅作试点信号，不具统计置信，不应外推为生产 SLA。',
   );
   lines.push('');
   return lines.join('\n');
@@ -971,7 +1091,7 @@ try {
   if (baselineReport) attachBaseline(metrics, baselineReport);
 
   const report = {
-    schemaVersion: '1.0',
+    schemaVersion: '1.1',
     generatedAt: new Date().toISOString(),
     window: { since: sinceIso, until: untilIso },
     scope,

@@ -18,12 +18,16 @@ const scriptPath = path.resolve(process.cwd(), 'scripts/kpi-report.mjs');
 const expectedMetricKeys = [
   'defect_classification_accuracy',
   'evidence_traceability',
+  'defect_confirmation_rate',
   'agent_handoff_success_rate',
   'work_item_completion_rate',
+  'work_item_cancellation_rate',
   'average_collaboration_time',
   'human_intervention_ratio',
-  'delivery_processing_success_rate',
+  'message_delivery_success_rate',
+  'message_processing_success_rate',
   'broadcast_audience_accuracy',
+  'approved_fix_merge_rate',
   'fault_recovery_rate',
   'audit_coverage',
   'cross_project_unauthorized_events',
@@ -44,6 +48,7 @@ interface ReportMetric {
   detail?: Record<string, unknown>;
   baselineValue?: number | null;
   baselineStatus?: string | null;
+  baselineUnit?: string | null;
   delta?: number | null;
 }
 
@@ -125,7 +130,7 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
     await delivery.runOnce({ workerId: 'kpi-report-test' });
   });
 
-  it('computes eleven metrics with explicit numerators, denominators and no-data semantics', async () => {
+  it('computes fifteen metrics with explicit numerators, denominators, units and no-data semantics', async () => {
     // Simulate one outbox event that failed once and then recovered.
     const messageEvents = await prisma.outboxEvent.findMany({
       where: { aggregateType: 'message' },
@@ -150,14 +155,17 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
     ]);
 
     expect(status).toBe(0);
-    expect(report.schemaVersion).toBe('1.0');
+    expect(report.schemaVersion).toBe('1.1');
     expect(report.scope).toEqual({ kind: 'project', id: tenant.projectId });
     expect(report.window).toEqual({ since, until });
     expect(report.metrics.map((metric) => metric.key)).toEqual(expectedMetricKeys);
-    expect(report.summary.totalMetrics).toBe(11);
+    expect(report.summary.totalMetrics).toBe(15);
     for (const metric of report.metrics) {
       expect(metric.definition.length).toBeGreaterThan(0);
       expect(metric.sql).toContain('SELECT');
+      expect(metric.unit.length).toBeGreaterThan(0);
+      expect(metric).toHaveProperty('numerator');
+      expect(metric).toHaveProperty('denominator');
     }
 
     const byKey = new Map(report.metrics.map((metric) => [metric.key, metric]));
@@ -166,14 +174,41 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
     expect(accuracy?.value).toBeNull();
     expect(accuracy?.denominator).toBe(0);
 
-    const deliveryMetric = byKey.get('delivery_processing_success_rate');
+    const confirmation = byKey.get('defect_confirmation_rate');
+    expect(confirmation?.status).toBe('no_data');
+    expect((confirmation?.detail as { notADefect?: number })?.notADefect).toBe(0);
+
+    const deliveryMetric = byKey.get('message_delivery_success_rate');
     expect(deliveryMetric?.status).toBe('ok');
     expect(deliveryMetric?.denominator).toBeGreaterThan(0);
     expect(deliveryMetric?.numerator).toBe(deliveryMetric?.denominator);
     expect(deliveryMetric?.value).toBe(100);
-    expect(
-      (deliveryMetric?.detail as { delivery?: { deadLettered?: number } })?.delivery?.deadLettered,
-    ).toBe(0);
+    expect((deliveryMetric?.detail as { deadLettered?: number })?.deadLettered).toBe(0);
+
+    const processingMetric = byKey.get('message_processing_success_rate');
+    expect(processingMetric?.unit).toBe('%');
+    expect((processingMetric?.detail as { note?: string })?.note).toContain('人类收件箱');
+
+    const completion = byKey.get('work_item_completion_rate');
+    const cancellation = byKey.get('work_item_cancellation_rate');
+    expect(completion?.status).toBeDefined();
+    expect(cancellation?.status).toBeDefined();
+    if (completion?.status === 'ok' && cancellation?.status === 'ok') {
+      expect((completion.value ?? 0) + (cancellation.value ?? 0)).toBeCloseTo(100, 0);
+    }
+
+    const collaborationTime = byKey.get('average_collaboration_time');
+    expect(collaborationTime?.unit).toBe('seconds');
+    if (collaborationTime?.status === 'ok') {
+      expect(collaborationTime.value).toBeGreaterThanOrEqual(0);
+      expect(
+        (collaborationTime.detail as { defectClassification?: { avgSeconds?: number | null } })
+          ?.defectClassification,
+      ).toHaveProperty('avgSeconds');
+    }
+
+    const mergeRate = byKey.get('approved_fix_merge_rate');
+    expect(mergeRate?.status).toBe('no_data');
 
     const broadcast = byKey.get('broadcast_audience_accuracy');
     expect(broadcast?.status).toBe('ok');
@@ -207,10 +242,76 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
     expect(violations?.met).toBe(true);
 
     expect(markdown).toContain('# RelayForge KPI 报告');
-    expect(markdown).toContain('| 指标 | 读数 | 分子 / 分母 | 状态 | 口径 |');
+    expect(markdown).toContain('| 指标 | 读数 | 单位 | 分子 / 分母 | 状态 | 口径 |');
+    expect(markdown).toContain('分母 < 5 的读数仅作试点信号');
     for (const metric of report.metrics) {
       expect(markdown).toContain(metric.name);
     }
+  });
+
+  it('reports sub-minute collaboration time in seconds and decomposes defect/work-item outcomes', async () => {
+    const defect = await prisma.defectCase.findUniqueOrThrow({
+      where: { id: tenant.defectCaseId },
+    });
+    const classifiedAt = new Date(defect.createdAt.getTime() + 4_900);
+    await prisma.defectCase.update({
+      where: { id: defect.id },
+      data: {
+        status: 'CONFIRMED',
+        classificationVerdict: 'CONFIRMED',
+        classificationRationale: 'reproduced in fixture',
+        classificationEvidenceArtifactIds: [tenant.artifactId],
+        classifiedByPrincipalId: tenant.admin.principalId,
+        classifiedAt,
+      },
+    });
+    await prisma.defectCaseEvidence.create({
+      data: {
+        projectId: tenant.projectId,
+        defectCaseId: defect.id,
+        artifactId: tenant.artifactId,
+        note: 'fixture evidence',
+        submittedByPrincipalId: tenant.admin.principalId,
+      },
+    });
+
+    const now = Date.now();
+    const { status, report, markdown } = runReport([
+      '--project',
+      tenant.projectId,
+      '--since',
+      new Date(now - 3600_000).toISOString(),
+      '--until',
+      new Date(now + 3600_000).toISOString(),
+    ]);
+    expect(status).toBe(0);
+
+    const byKey = new Map(report.metrics.map((metric) => [metric.key, metric]));
+    const collaboration = byKey.get('average_collaboration_time');
+    expect(collaboration?.status).toBe('ok');
+    expect(collaboration?.unit).toBe('seconds');
+    // 4.9 seconds must stay 4.9 s — never round to 0 h (schema 1.0 defect).
+    expect(collaboration?.value).toBe(4.9);
+    expect(markdown).toContain('4.9 s');
+    expect(markdown).not.toContain('| 平均协作耗时 | 0 h');
+
+    const confirmation = byKey.get('defect_confirmation_rate');
+    expect(confirmation?.status).toBe('ok');
+    expect(confirmation?.numerator).toBe(1);
+    expect(confirmation?.denominator).toBe(1);
+    expect(confirmation?.value).toBe(100);
+    expect(
+      (confirmation?.detail as { notDefectOrDuplicateSharePercent?: number })
+        ?.notDefectOrDuplicateSharePercent,
+    ).toBe(0);
+
+    // WorkItem opened by the fixture is still OPEN, so neither DONE nor CANCELLED.
+    const completion = byKey.get('work_item_completion_rate');
+    expect(completion?.status).toBe('no_data');
+    expect(completion?.value).toBeNull();
+    const cancellation = byKey.get('work_item_cancellation_rate');
+    expect(cancellation?.status).toBe('no_data');
+    expect(cancellation?.value).toBeNull();
   });
 
   it('flags cross-project denial events and exits non-zero with --fail-on-violations', async () => {
@@ -268,7 +369,7 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
       // Fabricate a baseline from the current report: one metric lower, one no_data.
       const baseline = JSON.parse(JSON.stringify(current.report)) as KpiReport;
       const delivery = baseline.metrics.find(
-        (metric) => metric.key === 'delivery_processing_success_rate',
+        (metric) => metric.key === 'message_delivery_success_rate',
       );
       expect(delivery).toBeDefined();
       delivery!.value = 50;
@@ -290,7 +391,7 @@ describe.skipIf(!testDatabaseUrl)('P1-3 KPI report script', () => {
         generatedAt: '2026-12-01T00:00:00.000Z',
       });
       const deliveryMetric = compared.report.metrics.find(
-        (metric) => metric.key === 'delivery_processing_success_rate',
+        (metric) => metric.key === 'message_delivery_success_rate',
       );
       expect(deliveryMetric?.status).toBe('ok');
       expect(deliveryMetric?.value).toBe(100);

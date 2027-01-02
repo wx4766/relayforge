@@ -185,7 +185,7 @@
 
 | 套件 | 位置 | 覆盖 |
 |---|---|---|
-| KPI 报告集成（2） | `tests/integration/kpi-report.integration.test.ts` | 真实运行 `scripts/kpi-report.mjs`：11 项 key 顺序、schema/scope/window、每条含 `definition` 与 `sql`；`no_data` 语义；故障恢复 `attempts>0` 样本；审计覆盖率对夹具中未经 API 创建的 artifact 识别缺口（`numerator === denominator - 1`）；广播/投递 100%；越权拒绝 0 时 `--fail-on-violations` 退出 0、人工插入 `authz.denied` 后退出 1 且 stderr 提示 target 0 |
+| KPI 报告集成（2） | `tests/integration/kpi-report.integration.test.ts` | 真实运行 `scripts/kpi-report.mjs`：15 项 key 顺序、schema 1.1/scope/window/单位与秒级耗时断言、每条含 `definition` 与 `sql`；`no_data` 语义；故障恢复 `attempts>0` 样本；审计覆盖率对夹具中未经 API 创建的 artifact 识别缺口（`numerator === denominator - 1`）；广播/投递 100%；越权拒绝 0 时 `--fail-on-violations` 退出 0、人工插入 `authz.denied` 后退出 1 且 stderr 提示 target 0 |
 | DLQ 运维集成（5） | `tests/integration/ops-dlq.integration.test.ts` | `ack.ops.manage` 人类专属（Agent 403 `HUMAN_REQUIRED` 审计、member 403 `ROLE_PERMISSION_MISSING`、viewer 重放 403）；Outbox 死信与 Delivery 死信重放（字段完整重置、`ops.dlq.replayed` 审计含 `previousAttempts`、`delivery.runOnce` 后 DONE/DELIVERED）；`Idempotency-Key` 重放同响应/异体 409/无 key 再放 `NOT_DEAD_LETTER`；空体与非法 UUID/limit 400；跨项目死信 `skipped NOT_FOUND` 且原行未动无审计；并发两次重放仅一次生效、审计 1 条 |
 | 备份运维脚本（3） | `tests/integration/ops-scripts.test.ts` | 假 `pg_dump`/`pg_restore` 桩下 `backup-scheduled.sh` 全链路（退出 0、dump + sidecar 校验和、异地目录副本字节一致）；`offsite-archive.sh` 侧车缺失/不匹配 fail-closed 且不创建目标目录；持有 `flock` 时 `backup-scheduled.sh` 输出 `another backup is already running` 并 exit 0 |
 | 端点治理与安全 | `tests/contract/endpoint-governance.contract.test.ts`、`tests/security/authorization-manifest.json`、`tests/security/cross-tenant.security.test.ts` | OpenAPI **139 操作**；授权清单 **139 路由 = 9 公开 + 130 受保护（119 跨租户）**；`GET /projects/:projectId/ops/dead-letters` 与 `POST .../ops/dead-letters/replay` 的元数据/权限/跨租户用例 |

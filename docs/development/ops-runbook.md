@@ -145,7 +145,7 @@ KPI_DATABASE_URL=postgresql://... pnpm kpi:report -- \
   --fail-on-violations
 ```
 
-- 脚本以 `BEGIN TRANSACTION READ ONLY` 运行 11 项只读 SQL，不会写入数据库；输出 JSON（含每条指标实际 SQL）与 Markdown 到 `.demo/kpi/`。
+- 脚本以 `BEGIN TRANSACTION READ ONLY` 运行 15 项只读 SQL（schema 1.1），不会写入数据库；输出 JSON（含每条指标实际 SQL）与 Markdown 到 `.demo/kpi/`。
 - `--fail-on-violations`：`cross_project_unauthorized_events > 0` 时退出码 1（适合接入 cron/巡检告警）；其余指标仅报告不阻断。
 - 分母为 0 的指标输出 `no_data`（`value: null`），不虚构数值；口径、局限与基线读数见 `docs/development/kpi-metrics.md`。
 - 建议每周归档一份报告到 `docs/development/kpi-baseline/` 或在运维侧留存，作为发布前后对比依据。

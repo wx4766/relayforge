@@ -1,0 +1,86 @@
+# promtool unit tests for the RelayForge alert rules (G1/G2, 2027-01-02).
+#
+# Run from this directory:
+#   promtool test rules prometheus-alerts.test.yaml
+#
+# The tests lock in the G2 fix: counters evaluated by `increase(...) > 0` are
+# primed with a zero data point at instrument creation (ALERT_COUNTER_PRIMES in
+# metrics.ts), so a single occurrence fires on the first increment. Without the
+# zero baseline Prometheus needs two samples before `increase()` becomes > 0 and
+# a one-shot critical event (e.g. an unauthorized merge) would never alert.
+rule_files:
+  - prometheus-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 1. Unauthorized merge: single occurrence fires immediately, stays firing
+  #    while inside the 5m window, and clears once the increment leaves it.
+  - interval: 1m
+    input_series:
+      - series: 'relayforge_merge_unauthorized_total{service_name="relayforge-engineering-backend"}'
+        # t=0 is the primed zero; t=1 is the one-shot unauthorized merge.
+        values: '0 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: RelayForgeUnauthorizedMerge
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: RelayForgeUnauthorizedMerge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service_name: relayforge-engineering-backend
+            exp_annotations:
+              summary: Unauthorized external merge detected
+              description: >-
+                A pull request was merged without a valid, fresh merge authorization
+                (status MERGED_UNAUTHORIZED). Review security audit events immediately.
+      - eval_time: 4m
+        alertname: RelayForgeUnauthorizedMerge
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service_name: relayforge-engineering-backend
+            exp_annotations:
+              summary: Unauthorized external merge detected
+              description: >-
+                A pull request was merged without a valid, fresh merge authorization
+                (status MERGED_UNAUTHORIZED). Review security audit events immediately.
+      # At t=7m the 5m window [2m, 7m] no longer contains the increment (0 -> 1
+      # at t=1m), so increase() is 0 and the alert resolves.
+      - eval_time: 7m
+        alertname: RelayForgeUnauthorizedMerge
+        exp_alerts: []
+
+  # 2. Counter with fixed attributes primed (artifact finalize rejected): the
+  #    first rejected finalize fires the warning on the next evaluation.
+  - interval: 1m
+    input_series:
+      - series: 'relayforge_artifact_finalize_total{outcome="rejected",service_name="relayforge-engineering-backend"}'
+        values: '0 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RelayForgeArtifactFinalizeFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              outcome: rejected
+              service_name: relayforge-engineering-backend
+            exp_annotations:
+              summary: RelayForge artifact finalize failures
+              description: >-
+                1 artifact finalize attempts were rejected or failed in the
+                last 5 minutes. Check object storage availability and upload integrity.
+
+  # 3. Negative control: the same one-shot increment WITHOUT the primed zero
+  #    baseline. Prometheus needs two samples inside the window to compute
+  #    increase(), so the alert stays inactive — this is the defect G2 fixes.
+  - interval: 1m
+    input_series:
+      - series: 'relayforge_merge_unauthorized_total{service_name="relayforge-engineering-backend"}'
+        values: '1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RelayForgeUnauthorizedMerge
+        exp_alerts: []

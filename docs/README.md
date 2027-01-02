@@ -10,7 +10,7 @@
 | `development/` | `milestone-tracker.md` | — | 里程碑推进表（当前状态、下一步、待决事项） |
 | `development/` | `migration-policy.md` | — | 数据库迁移与回滚规则 |
 | `development/` | `testing-strategy.md` | — | 测试分层与门禁 |
-| `development/` | `kpi-metrics.md` | — | 产品成功指标（11 项 KPI）口径、只读 SQL 报告脚本与基线读数 |
+| `development/` | `kpi-metrics.md` | — | 产品成功指标（15 项 KPI，schema 1.1）口径、只读 SQL 报告脚本与基线读数 |
 | `development/` | `ops-runbook.md` | — | 运维手册（P1-4 运维闭环：DLQ 检查与重放、定时备份与异地归档、Collector overlay、KPI 巡检、告警处置对照） |
 | `development/` | `permission-catalog.md` | — | 权限目录、角色映射与变更流程 |
 | `development/` | `m1-implementation-record.md` / `m1-review.md` | — | M1 实施记录与评审记录 |
@@ -38,6 +38,10 @@
 | `development/` | `v0.1-review-action-plan.md` | — | v0.1 架构复审落实计划（事实校准、A–H 工作流、阶段门槛、DoD、OLDPC→NAS 部署演练任务书） |
 | `development/` | `audit-baseline-report.md` | — | v0.1 基线复测报告（P0-01：全量门禁/测试/覆盖率/迁移/镜像构建与证据校准） |
 | `development/` | `nas-deployment-smoke-report.md` | — | NAS 隔离生产 Compose 部署验证报告（D3：6 容器、四探针、TLS、S3 over TLS、console-smoke PASS、备份恢复 44 表 0 差异与清理留存） |
+| `development/` | `observability-closure-report.md` | — | 可观测性闭环与告警验证报告（G1/G2：支持矩阵、Collector logs 管线、告警零值预注册、promtool 与真实管道实测、高基数审计） |
+| `development/` | `pilot-preflight.md` | — | 真实试点预检工具说明（D2：`scripts/pilot/preflight.mjs` E1–E7 判定、字段/权限边界、模拟环境 dry-run 与使用要求） |
+| `development/` | `c4-hardening-notes.md` | — | C4 安全小项与依赖审计复核（移除 `X-Powered-By`、3 个 moderate 漏洞评估与风险接受、Prisma libssl 告警来源与后续） |
+| `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与 Sprint 执行计划（两条完成线、P0/P1 清单、关键路径） |
 | `development/` | `v0.1-remaining-tasks-plan.md` | — | v0.1 剩余任务总览与执行计划（整体复审：已完成资产、P0/P1 全量清单、Sprint 排期、两条完成线、外部依赖与风险） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |

@@ -61,6 +61,107 @@ export interface RelayForgeInstruments {
   executions: ObservableGauge;
 }
 
+/**
+ * Counter series evaluated by `increase(...)` alert rules are primed with a
+ * zero data point at instrument creation. Prometheus requires two samples
+ * (zero baseline + first increment) to compute `increase() > 0`; without
+ * priming, the first occurrence of a one-shot event such as an unauthorized
+ * merge (critical) would never fire its alert. All primed label sets come from
+ * fixed, low-cardinality enums.
+ */
+export const ALERT_COUNTER_PRIMES = [
+  {
+    instrument: 'deliveryDeadLetters',
+    metric: 'relayforge_delivery_dead_letters_total',
+    alert: 'RelayForgeDeliveryDeadLetters',
+  },
+  {
+    instrument: 'unauthorizedMerges',
+    metric: 'relayforge_merge_unauthorized_total',
+    alert: 'RelayForgeUnauthorizedMerge',
+  },
+  {
+    instrument: 'artifactFinalize',
+    metric: 'relayforge_artifact_finalize_total',
+    alert: 'RelayForgeArtifactFinalizeFailures',
+    attributes: { outcome: 'rejected' },
+  },
+  {
+    instrument: 'artifactFinalize',
+    metric: 'relayforge_artifact_finalize_total',
+    alert: 'RelayForgeArtifactFinalizeFailures',
+    attributes: { outcome: 'failed' },
+  },
+  {
+    instrument: 'verificationRuns',
+    metric: 'relayforge_verification_runs_total',
+    alert: 'RelayForgeVerificationFailures',
+    attributes: { status: 'FAILED' },
+  },
+  {
+    instrument: 'verificationRuns',
+    metric: 'relayforge_verification_runs_total',
+    alert: 'RelayForgeVerificationFailures',
+    attributes: { status: 'ERROR' },
+  },
+  {
+    instrument: 'githubRateLimited',
+    metric: 'relayforge_github_rate_limited_total',
+    alert: 'RelayForgeGitHubRateLimited',
+    attributes: { operation: 'pull_request.get' },
+  },
+  {
+    instrument: 'githubRateLimited',
+    metric: 'relayforge_github_rate_limited_total',
+    alert: 'RelayForgeGitHubRateLimited',
+    attributes: { operation: 'commit_status.create' },
+  },
+  {
+    instrument: 'githubRateLimited',
+    metric: 'relayforge_github_rate_limited_total',
+    alert: 'RelayForgeGitHubRateLimited',
+    attributes: { operation: 'rate_limit.get' },
+  },
+  {
+    instrument: 'executionCompletions',
+    metric: 'relayforge_execution_completions_total',
+    alert: 'RelayForgeExecutionFailureRateHigh',
+    attributes: { outcome: 'failed' },
+  },
+  {
+    instrument: 'executionCompletions',
+    metric: 'relayforge_execution_completions_total',
+    alert: 'RelayForgeExecutionFailureRateHigh',
+    attributes: { outcome: 'succeeded' },
+  },
+  {
+    instrument: 'executionCompletions',
+    metric: 'relayforge_execution_completions_total',
+    alert: 'RelayForgeExecutionFailureRateHigh',
+    attributes: { outcome: 'cancelled' },
+  },
+  {
+    instrument: 'executionCompletions',
+    metric: 'relayforge_execution_completions_total',
+    alert: 'RelayForgeExecutionFailureRateHigh',
+    attributes: { outcome: 'expired' },
+  },
+  {
+    instrument: 'workItemClosures',
+    metric: 'relayforge_work_item_closures_total',
+    alert: 'RelayForgeWorkItemCompletionDegraded',
+    attributes: { outcome: 'done' },
+  },
+  {
+    instrument: 'workItemClosures',
+    metric: 'relayforge_work_item_closures_total',
+    alert: 'RelayForgeWorkItemCompletionDegraded',
+    attributes: { outcome: 'cancelled' },
+  },
+] as const;
+
+type PrimedCounterKey = (typeof ALERT_COUNTER_PRIMES)[number]['instrument'];
+
 let instruments: RelayForgeInstruments | undefined;
 let prismaSource: (() => PrismaService | undefined) | undefined;
 
@@ -356,6 +457,21 @@ function createInstruments(meter: Meter): RelayForgeInstruments {
   };
 }
 
+function primeAlertCounters(current: RelayForgeInstruments): void {
+  const counters: Record<PrimedCounterKey, Counter> = {
+    deliveryDeadLetters: current.deliveryDeadLetters,
+    unauthorizedMerges: current.unauthorizedMerges,
+    artifactFinalize: current.artifactFinalize,
+    verificationRuns: current.verificationRuns,
+    githubRateLimited: current.githubRateLimited,
+    executionCompletions: current.executionCompletions,
+    workItemClosures: current.workItemClosures,
+  };
+  for (const prime of ALERT_COUNTER_PRIMES) {
+    counters[prime.instrument].add(0, 'attributes' in prime ? prime.attributes : undefined);
+  }
+}
+
 /**
  * Instruments are created lazily against the current global MeterProvider so
  * early imports never bind them to the no-op provider before an SDK registers.
@@ -363,6 +479,7 @@ function createInstruments(meter: Meter): RelayForgeInstruments {
 export function getInstruments(): RelayForgeInstruments {
   if (!instruments) {
     instruments = createInstruments(metrics.getMeter(METER_NAME));
+    primeAlertCounters(instruments);
   }
   return instruments;
 }

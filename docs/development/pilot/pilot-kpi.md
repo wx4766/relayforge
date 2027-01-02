@@ -1,5 +1,14 @@
 # RelayForge KPI 报告（2027-01-01T10:38:22.936Z）
 
+> **口径版本说明（2027-01-02，G3）**：本文件上半部分为 Pilot-D 实测的 **schema 1.0** 原始报告（11 项，`pilot-kpi.json` / `baseline-kpi.json` 同步保留），其中「平均协作耗时 0 h」与「任务完成率 4/7 混入治理终止」是 schema 1.0 的已知口径缺陷。schema 1.1（15 项，秒级耗时、完成/取消/确认/合入拆分、投递/处理/交接分离）的口径与复算见本文件末尾「schema 1.1 口径复算（Pilot-D）」；原库上精确重跑命令：
+>
+> ```bash
+> node scripts/kpi-report.mjs --database-url <pilot-db-url> --project 35296912-1b57-4759-85cf-6c05de868335 \
+>   --since 2027-01-01T10:18:07.350Z --until 2027-01-01T10:18:38.920Z --out-dir docs/development/pilot/v1.1
+> ```
+
+## 原始报告（schema 1.0，11 项，保留作历史证据）
+
 - 统计窗口（UTC）：`2027-01-01T10:18:07.350Z` → `2027-01-01T10:18:38.920Z`
 - 作用域：project `35296912-1b57-4759-85cf-6c05de868335`
 - 数据库：`127.0.0.1:55432/relayforge_pilot`
@@ -109,3 +118,29 @@
 - byReason：`{}`
 
 > `no_data` 表示统计窗口内分母为 0，报告不虚构数值；跨项目越权事件 target 为 0，被拒绝的越权尝试同样计入并需调查。
+
+---
+
+## schema 1.1 口径复算（Pilot-D）
+
+以下为同一批 Pilot-D 实测数据（`pilot-report-local.md` §3 案件结果、§6 原始读数与 `pilot-kpi.json` 明细）按 **schema 1.1（15 项）** 口径的复算/对照。复算不是重新查询数据库；精确读数（尤其秒级平均耗时）应在原 Pilot-D 库按上方命令重跑新脚本获得。
+
+| # | schema 1.1 指标（key） | Pilot-D 读数（1.1 口径） | 分子 / 分母 | 与 schema 1.0 的关系 |
+|---|---|---|---|---|
+| 1 | 缺陷定性准确率 `defect_classification_accuracy` | 100% | 7 / 7 | 不变 |
+| 2 | 证据溯源率 `evidence_traceability` | 100% | 15 / 15 | 不变 |
+| 3 | 缺陷确认率 `defect_confirmation_rate` | 71.43% | 5 / 7 | **新增拆分**：P-01–P-05 CONFIRMED（5），P-06 NOT_A_DEFECT、P-07 DUPLICATE；非缺陷/重复占比 28.57% 属合理治理终止 |
+| 4 | Agent 交接成功率 `agent_handoff_success_rate` | 100% | 7 / 7 | 不变（7 个交接均有线程回复） |
+| 5 | 目标任务完成率（DONE） `work_item_completion_rate` | 57.14% | 4 / 7 | 与旧版数值相同但口径已明确为 DONE 占比；取消 3 个单独列出 |
+| 6 | 工作项取消率 `work_item_cancellation_rate` | 42.86% | 3 / 7 | **新增拆分**：取消 3 = 审批拒绝（P-05）1 + NOT_A_DEFECT（P-06）1 + DUPLICATE（P-07）1，均为治理结果而非异常失败 |
+| 7 | 平均协作耗时 `average_collaboration_time`（秒） | **需重跑取精确值**；逐案端到端耗时 4.9–10.1 s，新口径不会再显示为 0 | 7 个定性样本 | 修复「0 h」缺陷：旧版 `extract(epoch)/3600` 保留 2 位小数把 4.9 s 舍成 0.00 h；1.1 改秒并对 <0.01 s 显示 `<0.01 s` |
+| 8 | 人工介入比例 `human_intervention_ratio` | 41.38% | 12 / 29 | 不变 |
+| 9 | 消息投递成功率 `message_delivery_success_rate` | 100% | 335 / 335 | 旧「消息投递/处理成功率」主读数，保留 |
+| 10 | 消息处理成功率（Agent 收件人） `message_processing_success_rate` | 100% | 142 / 142 | **口径修复**：仅 AGENT 收件人 Inbox（旧版把 193 条人类只读收件箱 PENDING 计入分母，处理率被显示为 42.39%） |
+| 11 | 广播受众正确率 `broadcast_audience_accuracy` | 100% | 1 / 1 | 不变 |
+| 12 | 已批准修复合入率 `approved_fix_merge_rate` | 100% | 4 / 4 | **新增拆分**：窗口内进入合并终态的 4 个补丁全部为获批合并（P-01–P-04；P-03 的 v1 被替代、v2 合并）；`mergedUnauthorized=0` |
+| 13 | 故障恢复率 `fault_recovery_rate` | 无数据（`no_data`） | 0 / 0 | 不变：注入的进程/容器级故障不落入 Outbox/Delivery 重试样本口径 |
+| 14 | 审计覆盖率 `audit_coverage` | 100% | 127 / 127 | 不变 |
+| 15 | 跨项目越权事件 `cross_project_unauthorized_events` | 0 次 | — | 不变（target=0，met=true） |
+
+**说明**：`pilot-kpi.json` 与 `baseline-kpi.json` 仍为 schema 1.0（历史留存）；`--baseline` 按 key 匹配，用 1.1 报告对比时需先用新脚本重跑同一窗口的基线（`docs/development/kpi-metrics.md`「基线读数」节）。

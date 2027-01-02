@@ -94,6 +94,7 @@ describe.skipIf(!testDatabaseUrl)('Phase 4 health probes', () => {
   it('serves liveness, readiness and dependency probes with OpenAPI-conformant bodies', async () => {
     const live = await api(app).get('/api/v1/health/live');
     expect(live.status).toBe(200);
+    expect(live.headers['x-powered-by']).toBeUndefined();
     expect(
       validatorFor('/health/live', 'get', '200').validateResponse(
         200,

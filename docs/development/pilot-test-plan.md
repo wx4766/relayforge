@@ -30,7 +30,7 @@
 
 **网络与端口一览**：PostgreSQL `55432`、s3mock `59000`、GitHub 桩 `58001`、OTLP sink `54318`、OTel Collector OTLP `4318` / Prometheus exporter `8889`、Prometheus `59090`、API（直连）`53000`、API（经 nginx TLS）`5443`。
 
-**可复跑组件**：`scripts/pilot/stack.mjs`（起停 5 个容器 + 桩 + API + Worker）、`setup.mjs`（幂等建组织/项目/成员/Agent/会话/频道/夹具/PR）、`agents-cli.mjs`（启停 3 个 Agent）、`run.mjs`（7 个阶段主驱动）、`browser-check.py`（Playwright 浏览器验证）、`scripts/kpi-report.mjs`（11 项 KPI）、`scripts/backup-restore-drill.mjs`（备份恢复）。
+**可复跑组件**：`scripts/pilot/stack.mjs`（起停 5 个容器 + 桩 + API + Worker）、`setup.mjs`（幂等建组织/项目/成员/Agent/会话/频道/夹具/PR）、`agents-cli.mjs`（启停 3 个 Agent）、`run.mjs`（7 个阶段主驱动）、`browser-check.py`（Playwright 浏览器验证）、`scripts/kpi-report.mjs`（15 项 KPI，schema 1.1）、`scripts/backup-restore-drill.mjs`（备份恢复）。
 
 ---
 

@@ -16,7 +16,7 @@
 2. **可用性**：非开发者的测试/开发同学与异构 Agent 能否在无人指导的情况下完成接入与协作；控制台能否支撑日常操作与审批。
 3. **稳定性**：在真实网络、真实对象存储、真实 GitHub Webhook 条件下，消息投递、租约、审批与恢复链路是否保持设计语义。
 
-**验收口径**：按 01 §14，以完整端到端场景与 11 项 KPI 的基线/终期对比为准，不以页面完成度或单次 Patch 成功为准。
+**验收口径**：按 01 §14，以完整端到端场景与 15 项 KPI（schema 1.1）的基线/终期对比为准，不以页面完成度或单次 Patch 成功为准。
 
 ---
 
@@ -27,7 +27,7 @@
 | 生产部署（镜像、Compose、TLS、密文、健康探针） | `docs/development/production-deployment.md`、`docs/development/p1-5-production-compose-drill.md`（真实演练通过） |
 | 备份 / 恢复 / 异地归档 | `deploy/backup/`、`scripts/backup-restore-drill.mjs`（DRILL PASSED）、`docs/development/ops-runbook.md` |
 | 可观测（Trace / Metrics / Logs）与告警 | `deploy/observability/`（Collector + Prometheus，13 条告警规则）；OBS-02 指标已补齐（见下） |
-| 11 项 KPI 只读报告 + 基线对比 | `pnpm kpi:report`、`--baseline <report.json>`、`docs/development/kpi-metrics.md` |
+| 15 项 KPI（schema 1.1）只读报告 + 基线对比 | `pnpm kpi:report`、`--baseline <report.json>`、`docs/development/kpi-metrics.md` |
 | 运维闭环（DLQ 查看/重放、定时备份、KPI 巡检） | `GET/POST /api/v1/projects/:projectId/ops/dead-letters[/replay]`、`docs/development/ops-runbook.md` |
 | 浏览器黄金路径与联调证据 | `scripts/console-smoke.mjs`（20 张截图、0 控制台错误）、`scripts/console-integration.mjs`（78 断言） |
 | 异构 Agent 接入（Outbound Connector） | `examples/connector-cli/`、`packages/ack-sdk`、`packages/engineering-sdk` |
@@ -140,7 +140,7 @@ KPI_DATABASE_URL=postgresql://… pnpm kpi:report -- \
 
 ## 6. 价值度量
 
-### 6.1 11 项 KPI（由 `kpi-report.mjs` 直接计算，口径见 `docs/development/kpi-metrics.md`）
+### 6.1 15 项 KPI（schema 1.1，由 `kpi-report.mjs` 直接计算，口径见 `docs/development/kpi-metrics.md`）
 
 | # | KPI | 试点期观察点 |
 |---|---|---|
@@ -177,7 +177,7 @@ KPI_DATABASE_URL=postgresql://… pnpm kpi:report -- \
 **试点判定为成功**（全部满足）：
 
 1. 完成 ≥ 5 个 DefectCase（≥ 2 个 `CONFIRMED` 并合入沙箱仓库）。
-2. 11 项 KPI 中无越权事件（#11 = 0）；投递/处理成功率 ≥ 99%；Audit 覆盖率 ≥ 99%；证据溯源率 ≥ 95%。
+2. 15 项 KPI 中无越权事件（#15 = 0）；消息投递成功率与消息处理成功率（AGENT 收件人）≥ 99%；Audit 覆盖率 ≥ 99%；证据溯源率 ≥ 95%。
 3. 受控故障演练中恢复率 100%，无数据丢失或重复合并。
 4. 参与人类与 Agent 都能在不求助实现方的情况下完成各自职责（由参与者确认）。
 5. 试点报告给出可量化结论与明确的产品下一迭代项。

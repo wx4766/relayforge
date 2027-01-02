@@ -46,7 +46,8 @@
     "demo:smoke": "node scripts/console-smoke.mjs",
     "console:integration": "node scripts/console-integration.mjs",
     "bench:scale": "node scripts/scale-benchmark.mjs",
-    "kpi:report": "node scripts/kpi-report.mjs"
+    "kpi:report": "node scripts/kpi-report.mjs",
+    "observability:smoke": "node scripts/observability-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -1,18 +1,19 @@
 # Minimal OpenTelemetry Collector pipeline for RelayForge (RF-014).
 #
-# API and worker processes export OTLP/HTTP traces + metrics here when
+# API and worker processes export OTLP/HTTP traces + metrics + logs here when
 # OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT points at this collector
-# (default: http://localhost:4318). Prometheus scrapes the collector's
-# Prometheus exporter on :8889/metrics; alert rules live in
-# prometheus-alerts.yml.
+# (default: http://localhost:4318). Metrics are exposed for Prometheus scraping
+# on :8889/metrics (production metrics path); traces and logs are forwarded to
+# the OTLP/HTTP backend configured by TRACE_BACKEND_ENDPOINT /
+# TRACE_BACKEND_AUTH_HEADER; alert rules live in prometheus-alerts.yml.
 #
 # Start with:
-#   TRACE_BACKEND_ENDPOINT=https://tempo.example/api/otlp \
+#   TRACE_BACKEND_ENDPOINT=https://otlp.example/api/otlp \
 #   TRACE_BACKEND_AUTH_HEADER="Bearer <token>" \
 #   otelcol-contrib --config deploy/observability/otel-collector.yaml
 #
-# For a local-only check without a trace backend, replace the traces exporter
-# with `debug` and drop `otlphttp/traces`.
+# For a local-only check without a trace/log backend, replace the otlphttp
+# exporter with `debug` (or point TRACE_BACKEND_ENDPOINT at a local OTLP sink).
 
 receivers:
   otlp:
@@ -34,8 +35,9 @@ exporters:
   # Prometheus scrape endpoint for metrics: http://<collector>:8889/metrics
   prometheus:
     endpoint: 0.0.0.0:8889
-  # Any OTLP/HTTP-compatible trace backend (Tempo, Jaeger, vendor endpoint).
-  otlphttp/traces:
+  # Any OTLP/HTTP-compatible backend (Tempo/Jaeger/Loki/Grafana OTLP gateway).
+  # The same endpoint receives /v1/traces and /v1/logs according to signal.
+  otlphttp:
     endpoint: ${env:TRACE_BACKEND_ENDPOINT}
     headers:
       authorization: ${env:TRACE_BACKEND_AUTH_HEADER}
@@ -45,7 +47,11 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [otlphttp/traces]
+      exporters: [otlphttp]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, batch]

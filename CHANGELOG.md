@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### v0.1 复审 Sprint 1：可观测性 / KPI 口径 / 预检收尾 / 安全小项（2027-01-02）
+
+- **G2 告警零值预注册**：`observability/metrics.ts` 新增 `ALERT_COUNTER_PRIMES`（7 个计数器、15 个固定系列）并在 instrument 首次创建时 `add(0, labels)`；`tests/unit/metrics-alert-priming.test.ts`（3）；新增 `deploy/observability/prometheus-alerts.test.yaml` 并用 `promtool test rules`（Prometheus v2.55.1）验证「单次未授权合并即 firing、持续、滑出 5m 窗口恢复、未预注册负对照」；真实 Collector→Prometheus 管道实测单次增量 `RelayForgeUnauthorizedMerge state=firing`
+- **G1 可观测性闭环**：`deploy/observability/otel-collector.yaml` 新增 `logs` 管线（`otlphttp` 统一导出 traces+logs，metrics 仍仅 Prometheus exporter）；明确支持矩阵（metrics 仅走 Prometheus 抓取，不向 OTLP 后端转发）；新增 `tests/unit/otel-collector-config.test.ts`（3）与黑盒冒烟脚本 `scripts/observability-smoke.mjs`；真实 Collector 管道实测 `:8889` 暴露 `relayforge_*`、sink 收到 `traces=2 logs=2`、冒烟 4 passed / 0 failed；报告 `docs/development/observability-closure-report.md`
+- **G3 KPI 口径修正（schema 1.1，15 项）**：`scripts/kpi-report.mjs` 平均协作耗时改秒/自适应显示（4.9 s 不再显示 0 h）；拆分 `defect_confirmation_rate`、`work_item_cancellation_rate`、`approved_fix_merge_rate`；消息成功率拆为 `message_delivery_success_rate` / `message_processing_success_rate`（仅 AGENT 收件人）/ `agent_handoff_success_rate`；报告增加单位列与样本置信声明；`tests/integration/kpi-report.integration.test.ts` 扩至 4 条（含秒级精度与结果拆分解读）；重写 `docs/development/kpi-metrics.md`，Pilot-D 复算见 `docs/development/pilot/pilot-kpi.md`
+- **D2 预检工具收尾**：`scripts/pilot/preflight.mjs` + 纯函数 `scripts/pilot/preflight-core.mjs`（E1–E7，只读、TLS 严格校验、默认拒绝自签）；`tests/unit/preflight.test.ts`（8）；对本地自签 HTTPS 模拟环境 dry-run 7/7 PASS、`readyToStart=true`；文档 `docs/development/pilot-preflight.md`；不合并 WIP 的 deliveryRetry KPI 采样改造
+- **C4 安全小项**：全局关闭 Express `x-powered-by`（`app.setup.ts` + 健康集成测试断言）；复核 3 个 moderate 漏洞全部位于 devDependency 链（`typescript-eslint` → `minimatch` / `@isaacs/nonrecursive-glob-match`），不进入生产运行时镜像，记录风险接受与升级路径；复核 Prisma libssl 告警来源（`node:22-bookworm-slim` 缺 `openssl` CLI 导致引擎检测回退提示）——`Dockerfile` 增加 `openssl` 方案因沙箱无法访问 deb.debian.org 构建失败已回退，记录为镜像侧后续项（功能经迁移/查询/备份恢复验证不受影响）
+- **G4 文档同步**：`rf-014-opentelemetry.md`（支持矩阵、logs 管线、预注册、残余项）、`kpi-metrics.md`、`pilot-kpi.md`、`pilot-report-local.md`（口径与历史缺陷标注）、`phase7-pilot-plan.md` / `pilot-test-plan.md` / `testing-strategy.md` / `ops-runbook.md` / `docs/README.md` / `README.md` 与计划/追踪表状态更新
+- **验证**：`format:check` / `lint` / `typecheck` / `test:arch`（221 文件 7 规则）/ `check:secrets`（522 文件）/ `check:authz`（139 路由 = 9 公开 + 130 受保护）/ `check:api-docs`（139 操作）/ `check:release` 全部通过；`pnpm test:ci` **90 文件 / 427 条 / 0 skipped**，覆盖率 lines **93.12%** / stmts 91.76% / funcs 97.8% / branches 82.83%（较基线 +3 文件 / +15 条）；`pnpm check:audit` 3 moderate / 0 high
+
 ### v0.1 架构复审落实（2027-01-02）
 
 - 新增 `docs/development/v0.1-review-action-plan.md`：对《v0.1 深度复审报告》做事实校准（ACK 独立 Host 需先完成 ADR-0018 的 M9 通用运行时抽取；OTLP metrics/logs=0 的 Collector 管线根因；KPI `0 h` 与完成率混入治理终止；故障恢复率已具备 `no_data`），排定 A–H 工作流、阶段门槛、DoD 与 OLDPC→NAS 部署演练任务书
