@@ -69,7 +69,7 @@
 - `promtool test rules`（`deploy/observability/prometheus-alerts.test.yaml`）：SUCCESS（单次 firing / 持续 / 恢复 / 未预注册负对照；本轮规则文件未变更，告警预注册由 `metrics-alert-priming.test.ts` 与 Pilot-D 实测再次覆盖）
 - 进程级实测：`multi-worker-drill.mjs` 12/12 阶段一致性 PASS、`agent-approval-crash-recovery.mjs` 三路径各 16/16 PASS；Pilot-D 复跑 exit 0（7 案件、7/7 探针、审计 535 条、浏览器 15/15、0 console/page error）
 - 预检内网 profile：`tests/unit/preflight.test.ts` 9/9；本地等价演练 7/7 PASS（`pilot/intranet-preflight-rehearsal.json`）与两项负向对照（`pilot-preflight.md` §3.1）
-- 复核基线 SHA：`4ee2f40`（实现基线；本轮无生产运行时源码改动，仅 `scripts/pilot/*`、`tests/unit/preflight.test.ts`、`docs/**`）；签署提交 = 本报告所在提交（`CHANGELOG.md` 2027-01-02 #48/#49/#50 节）
+- 复核基线 SHA：`4ee2f40`（实现基线；本轮无生产运行时源码改动，仅 `scripts/pilot/*`、`tests/unit/preflight.test.ts`、`docs/**`）；签署提交：`f25ff7d`（含本报告、`CHANGELOG.md` 与全部本轮变更）
 
 ## 7. 前次签署存档（C1–C3，2027-01-02，基线 `33ae078`）
 
