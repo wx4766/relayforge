@@ -40,6 +40,7 @@
 | **RF-018 IT Incident Pack（Phase 5）** | ✅ 第二个非工程领域验证 ACK 通用性：`domain-packs/it-incident/` 仅声明 Manifest + 4 个版本化消息 Schema + 3 个 Artifact 类型，零 ACK/后端代码改动、零新增表，5 条真实事故 Eval + 3 条边界单测通过；见 `docs/development/rf-018-incident-pack.md` |
 | 真实生产 Compose 部署演练（P1-5） | ✅ 自建生产镜像（552 MB）起完整栈（postgres / 一次性 migrate / api / worker / TLS nginx / Docker secrets）：TLS 1.2/1.3 与 1.1 拒绝、安全头、健康探针、TLS 下 dogfood 种子与浏览器黄金路径（20 张截图、0 控制台错误）、DLQ 端点、备份→恢复→工件下载 `DRILL PASSED`（44 表 / 13 迁移 / 261 行，dump 173,615 字节）、异地归档校验；演练发现并修复密文属主/权限（容器 uid 1000）、Worker 继承 API 健康检查与密钥扫描脚本死循环 OOM 三处缺陷；全量 `pnpm test:ci` 82 文件 / 390 条；见 `docs/development/p1-5-production-compose-drill.md` |
 | 运维闭环（P1-4） | ✅ DLQ 列表/重放 API（人类专属 `ack.ops.manage`、`Idempotency-Key`、逐条 `ops.dlq.replayed` 审计、迁移 `20261231120000_p1_ops_dlq_replay`，集成测试 5 条）；定时备份 + 异地归档脚本与 cron（`backup-scheduled.sh` / `offsite-archive.sh` / `relayforge-backup.cron`，脚本测试 3 条）；Collector + Prometheus 生产 overlay 与 `prometheus.yml`；运维手册 `docs/development/ops-runbook.md`；全量 `pnpm test:ci` 81 文件 / 386 条 |
+| v0.1 架构复审落实（2027-01-02） | 🟡 计划 + P0-01 基线通过（87 文件 / 412 条 / 0 skipped，lines 93.11%；13 迁移幂等；镜像 552 MB）；NAS 隔离生产 Compose 部署验证（D3）✅：四探针 200、TLS 1.2/1.3、MinIO versioning、方案 A S3 over TLS 后 `console-smoke` PASS（19 截图 0 错误）、备份恢复 44 表 0 差异；B/C/E/F/G/H 待推进；见 `docs/development/v0.1-review-action-plan.md`、`audit-baseline-report.md`、`nas-deployment-smoke-report.md` |
 | M8 生产化 / M9 | M8 主体完成（Phase 4 交付就绪 + 规模基准 + Agent Eval 九套 + KPI 报告 + 运维闭环 + P1-5 真实生产 Compose 部署演练）；RF-018 IT Incident Pack 完成；RF-020 开源门禁完成；RF-001–RF-020 全部关闭；M9 完成（RF-018/019/020）；Phase 7 试点就绪（P7-0）；见 `docs/development/milestone-tracker.md` |
 
 **远端仓库**：<https://github.com/wx4766/relayforge>（public）。CI（`.github/workflows/ci.yml`）在 GitHub Actions 真实运行，共 6 个 job：`quality`（格式/Lint/类型/架构/密钥/授权/OpenAPI/构建/全量测试+覆盖率+防跳过）、`migration`、`authorization`（集成 + 跨租户安全）、`e2e`（postgres + s3mock + API/Worker/demo agent + 无头 Chromium 跑 78 条联调断言）、`image`（生产镜像构建校验）、`audit`（依赖漏洞扫描）。tag `v*` 由 `.github/workflows/release.yml` 构建并签名发布镜像。
@@ -201,6 +202,7 @@ examples/    参考 Agent Connector CLI（含 upload / serve 演示 Agent）
 - Phase 7 本地替代试点 Pilot-D（方案与执行报告）：`docs/development/pilot-test-plan.md`、`docs/development/pilot/pilot-report-local.md`
 - v0.1 架构复审落实计划（事实校准、A–H 工作流、门槛与 NAS 部署演练任务书）：`docs/development/v0.1-review-action-plan.md`
 - v0.1 基线复测报告（P0-01：全量门禁/测试/覆盖率/迁移/镜像构建）：`docs/development/audit-baseline-report.md`
+- NAS 隔离生产 Compose 部署验证报告（D3：四探针/TLS/S3 over TLS/console-smoke/备份恢复/清理留存）：`docs/development/nas-deployment-smoke-report.md`
 - RF-017 独立安全审查包（已签署，2026-12-31）：`docs/development/rf-017-review-pack.md`
 - API 契约（OpenAPI 3.0.3）：`packages/ack-api/openapi/openapi.yaml`
 

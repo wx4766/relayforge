@@ -9,7 +9,7 @@
 
 ## 1. 结论
 
-在隔离 Linux 环境中对当前 `main` 做了完整基线复测：**全部强制门禁通过，0 failed / 0 skipped**；迁移测试在独立空库通过且幂等重跑无变化；生产运行时镜像构建成功（552 MB）。本地 Docker 数据盘仅 9.8 GB（vfs 驱动），生产 Compose 冒烟在拉起容器时因磁盘写满失败（`no space left on device`），该部署段改由 NAS/OLDPC 隔离部署演练补证（见 `docs/development/v0.1-review-action-plan.md` 附录 A 与任务 `D3`）。
+在隔离 Linux 环境中对当前 `main` 做了完整基线复测：**全部强制门禁通过，0 failed / 0 skipped**；迁移测试在独立空库通过且幂等重跑无变化；生产运行时镜像构建成功（552 MB）。本地 Docker 数据盘仅 9.8 GB（vfs 驱动），沙箱内生产 Compose 冒烟在拉起容器时因磁盘写满失败（`no space left on device`）；该部署段随后由 NAS/OLDPC 隔离部署演练补做并通过（见 `docs/development/nas-deployment-smoke-report.md`：6 容器、四探针 200、TLS、`console-smoke` 19 张截图 0 错误、备份恢复 44 表 0 差异，清理后保留 2 个卷）。
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|
@@ -18,7 +18,7 @@
 | 覆盖率 | ✅ lines **93.11%** / stmts **91.75%** / funcs **97.8%** / branches **82.84%** | `test-ci.log` 覆盖率摘要 |
 | 迁移空库执行与幂等重跑 | ✅ 13 条迁移 / 51 权限 / 5 角色 / 104 授权；重跑 no-op | `pnpm test:migration` 退出 0，`Migration test PASSED` |
 | 生产镜像构建 | ✅ 552 MB，镜像 ID `sha256:4e9495206dde…` | `docker build --target runtime` 退出 0，耗时 196s |
-| Compose 冒烟 | ⚠️ 环境受限未完成（磁盘 9.8 GB 写满）；镜像与迁移路径已在构建/迁移测试中验证 | `compose-up.log`：`Error response from daemon: no space left on device`；转 `D3` NAS 演练 |
+| Compose 冒烟 | ✅（NAS 补做通过；沙箱内因 9.8 GB Docker 盘写满未完成） | `docs/development/nas-deployment-smoke-report.md`：隔离栈 6 容器、四探针 200、TLS 1.2/1.3、MinIO versioning、`console-smoke` PASS（19 截图 0 错误）、备份恢复 44 表 0 差异；`compose-up.log` 记录沙箱 `no space left on device` |
 | 依赖漏洞审计 | ✅ 退出 0；3 个 moderate、0 个 high/critical（门禁阈值为 high） | `check-audit.log` |
 | 历史证据校准 | ✅ 复测数字与 tracker P7-0/Pilot-D 基线（87/412）一致，复审报告引用的 86/408 为更早历史基线 | 本报告 §3 |
 
@@ -84,7 +84,7 @@
 1. **Compose 冒烟（环境受限，非产品失败）**：沙箱 `/var/lib/docker` 仅 9.8 GB 且使用 `vfs` 存储驱动（每层/容器完整 rootfs 副本）。基线镜像 552 MB + `postgres:16-alpine` 307 MB + `nginx` 48 MB + `s3mock` 134 MB 后，在创建应用容器时写满磁盘：
    `Error response from daemon: no space left on device`（见 `.demo/baseline/compose-up.log`）。
    - 这与既有 `docs/development/p1-5-production-compose-drill.md` §3 记录的沙箱限制一致。
-   - **后续动作**：NAS/OLDPC 隔离部署演练（`D3`，任务书见计划文档附录 A）完成生产 Compose 冒烟、TLS/安全头、健康探针、控制台与备份恢复证据；本报告不把 Compose 冒烟标为通过。
+   - **后续动作已完成**：`D3` NAS/OLDPC 隔离部署演练完成生产 Compose 冒烟、TLS/安全头、四个健康探针、`console-smoke`（19 张截图、0 错误）、备份恢复（44 表 0 差异）与清理留证，见 `docs/development/nas-deployment-smoke-report.md`；本报告不把沙箱内的 Compose 冒烟标为通过。
 2. **依赖审计**：`pnpm audit --audit-level high` 通过，但仍有 **3 个 moderate** 漏洞；不阻塞 P0-01 门禁，进入依赖治理待办（在真实试点前评估是否可升级缓解）。
 3. **环境范围**：本报告只覆盖 Linux 沙箱内的测试与镜像构建；不代表 NAS 硬件、真实 S3、真实 GitHub、真实网络边界或生产 SLA。真实试点仍需 E1–E7。
 4. **原始日志位置**：`.demo/baseline/*.log` 为 gitignored 本地证据；本报告记录了全部关键数字与命令，`test-results/results.json` 为 `pnpm test:ci` 生成物。
@@ -94,6 +94,6 @@
 ## 5. 对落实计划的影响
 
 - `A1`（全量基线）→ **VERIFIED**：可直接进入 `B/C` 与 `G` 工作流，无需先修基线。
-- `A2`（部署冒烟）→ **部分完成**：镜像构建已验证；Compose 冒烟转入 `D3` NAS 演练补证；`A2` 保持 `IN_PROGRESS` 直到 NAS 报告归档。
+- `A2`（部署冒烟）→ **VERIFIED**：镜像构建通过；NAS/OLDPC 隔离部署演练补做了生产 Compose 冒烟、TLS、健康探针、`console-smoke` 与备份恢复，见 `nas-deployment-smoke-report.md`。
 - `A3`（证据校准）→ **已完成**：确认 tracker P7-0/Pilot-D 的 87/412 数字有效，复审报告中的 86/408 属于更早历史基线；本报告作为后续所有对比的统一基线。
 - 下一步建议按计划 §4：先做 `G2/G1/G3`（告警零值预注册、可观测性支持矩阵、KPI 口径修正）与 `B1/B2`（多 Worker/Fencing），同时通过 OLDPC WorkBuddy 执行 `D3` NAS 部署演练。

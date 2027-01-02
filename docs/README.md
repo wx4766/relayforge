@@ -37,6 +37,7 @@
 | `development/` | `pilot/pilot-report-local.md` | — | Pilot-D 执行报告与证据（案件/故障/探针/KPI/可观测性/一致性/浏览器截图 `docs/assets/pilot/`） |
 | `development/` | `v0.1-review-action-plan.md` | — | v0.1 架构复审落实计划（事实校准、A–H 工作流、阶段门槛、DoD、OLDPC→NAS 部署演练任务书） |
 | `development/` | `audit-baseline-report.md` | — | v0.1 基线复测报告（P0-01：全量门禁/测试/覆盖率/迁移/镜像构建与证据校准） |
+| `development/` | `nas-deployment-smoke-report.md` | — | NAS 隔离生产 Compose 部署验证报告（D3：6 容器、四探针、TLS、S3 over TLS、console-smoke PASS、备份恢复 44 表 0 差异与清理留存） |
 | `development/` | `rf-017-review-pack.md` | — | RF-017 非实现方独立安全审查包（威胁模型不变量、复现命令、15 条审查问题、签署页；2026-12-31 已完成复核并签署 §5） |
 | `development/` | `test-hardening.md` | — | 测试加固记录（覆盖率门禁、防跳过、worker 进程测试、并发强化） |
 | `development/` | `doc-errata.md` | — | M0 文档勘误记录（6 项） |

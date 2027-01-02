@@ -122,6 +122,13 @@ curl -fsS https://relayforge.example.com/api/v1/health/worker
 | `WORKER_HEALTH_MAX_BACKLOG` | `100` | `/health/worker` 判定 `degraded` 的 outbox 积压阈值 |
 | `WORKER_HEALTH_MAX_INBOX_AGE_SECONDS` | `300` | `/health/worker` 判定 `degraded` 的最老 inbox 年龄阈值 |
 
+> **浏览器直传约束（2027-01-02 NAS 隔离部署演练发现）**：`S3_ENDPOINT` 必须同时满足：
+>
+> 1. **使用 HTTPS**——HTTPS 控制台向 `http://` 预签名 URL 发起 PUT 会被浏览器以 Mixed Content 拦截（`ARTIFACT_UPLOAD_FAILED`）；仅服务端可达不够。
+> 2. **浏览器/最终用户可达**——不能配置为容器内部主机名（如 `http://minio:9000`），预签名 URL 会原样返回该地址。
+> 3. **桶 CORS 允许控制台 origin**（例如 MinIO 设置 `MINIO_API_CORS_ALLOW_ORIGIN=https://<console-host>`）。
+> 4. 若对象存储使用自签证书，api/worker 需挂载 CA 证书并设置 `NODE_EXTRA_CA_CERTS`；禁止在生产以 `NODE_TLS_REJECT_UNAUTHORIZED=0` 绕过校验。
+
 ### 3.3 密文注入（`<NAME>_FILE` 约定）
 
 Compose 将 Docker secrets 挂载为 `/run/secrets/<name>` 并把路径写入 `<NAME>_FILE`。后端启动时按**允许名单**解析（显式环境变量优先；不可读文件启动失败；空文件视为未配置；密文值永不写日志）：

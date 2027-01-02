@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### v0.1 架构复审落实（2027-01-02）
+
+- 新增 `docs/development/v0.1-review-action-plan.md`：对《v0.1 深度复审报告》做事实校准（ACK 独立 Host 需先完成 ADR-0018 的 M9 通用运行时抽取；OTLP metrics/logs=0 的 Collector 管线根因；KPI `0 h` 与完成率混入治理终止；故障恢复率已具备 `no_data`），排定 A–H 工作流、阶段门槛、DoD 与 OLDPC→NAS 部署演练任务书
+- 新增 `docs/development/audit-baseline-report.md`：在干净环境复测 `main@5eac0cc`——`pnpm check` 629s、`test:ci` **87 文件 / 412 条 / 0 skipped**（lines 93.11% / stmts 91.75% / funcs 97.8% / branches 82.84%）、13 迁移 / 51 权限幂等、3 moderate 0 high 审计、生产镜像 552 MB；沙箱 Docker 盘 9.8 GB 限制下 Compose 冒烟转 NAS 补证
+- 新增 `docs/development/nas-deployment-smoke-report.md`：OLDPC WorkBuddy 在 fnOS NAS 隔离项目 `relayforge-smoke` 完成生产 Compose 部署验证（`main@ac23824f`，6 容器、四探针 200、TLS 1.2/1.3 + 安全头、MinIO 独立卷 + versioning Enabled；方案 A 为 S3 启用 TLS 后 `console-smoke` PASS：19 张截图、0 console/page error；备份恢复 44 表逐表 0 差异；`compose down` 保留 2 卷、既有 13 容器 / 6 卷零改动；`preflight.mjs` 按授权跳过待 D2）
+- 部署文档补充“浏览器直传约束”：`S3_ENDPOINT` 必须为 HTTPS、对浏览器可达、桶 CORS 允许控制台 origin；自签证书环境 api/worker 用 `NODE_EXTRA_CA_CERTS`（禁止生产使用 `NODE_TLS_REJECT_UNAUTHORIZED=0`）
+- 后续跟踪：`C4` 移除 `X-Powered-By: Express` 指纹头与 Prisma/libssl 告警复核；`D2` 收尾 `scripts/pilot/preflight.mjs`；`G1–G3` 可观测性支持矩阵与 KPI 口径修正；`B1–B4` 多 Worker 竞争与 Agent 崩溃恢复
+
 ### Phase 7 本地替代试点（Pilot-D）
 
 - 新增 `scripts/pilot/` 本地替代试点工具链：`stack.mjs`（PostgreSQL 16 / adobe/s3mock / OTel Collector / Prometheus / nginx 生产 TLS 配置与自签证书）、`setup.mjs`（幂等创建组织/项目/人类/3 个异构 Agent/群组/频道/git 夹具/PR）、`agents/`（`python-stdlib` / `typescript-sdk` / `node-cli`）、`stubs.mjs`（GitHub REST/commit status/HMAC 签名 webhook/`__admin` 429/503 注入 + OTLP sink）、`run.mjs`（setup/baseline/probes/pilot/observability/consistency/report 七阶段）、`browser-check.py`（Playwright 15 视图与截图）
