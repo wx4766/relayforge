@@ -44,8 +44,11 @@
 | `development/` | `reliability-closure-report.md` | — | B1–B5 多 Worker/Fencing/Agent 崩溃恢复闭环报告（2/4/8 Worker 矩阵、60s→15s 租约修复前后对照、三路径 SIGKILL 恢复） |
 | `development/` | `agent-lifecycle-protocol.md` | — | P1-04/P0-03 Agent 生命周期协议（READY/BUSY/OFFLINE/SUSPENDED 持久化推导、检查点与幂等边界） |
 | `development/` | `pilot-readiness-checklist.md` | — | D1 真实试点 E1–E7 责任矩阵、验收标准与启动门禁 |
+| `development/` | `intranet-pilot-start-standard.md` | — | 内网试点启动标准（工程侧 IS-1–IS-7 与现场 S1–S6 / E1–E7 两层门槛、两类内网差异留痕、判定命令与签署页） |
+| `development/` | `pilot-execution-handbook.md` | — | 内网试点执行手册（T-72h→T-24h 部署与预检、P7-1 基线、P7-2 日常检查/故障演练、P7-3 收尾、终止回滚与证据归档） |
+| `development/` | `pilot/intranet-preflight-rehearsal.json` | — | 内网 profile 本地等价演练输出（schema 1.1，7/7 PASS；不代表现场 S1–S6） |
 | `development/` | `threat-model-v0.1.md` | — | C1 威胁模型与不变量清单（T-01–T-17，含新增 Pilot-D/Agent/多 Worker/DLQ/Webhook 乱序与 allowlist） |
-| `development/` | `security-regression-report.md` | — | C3 安全关键路径回归与独立复核签署报告（Critical/High 0、残余风险与再评估条件） |
+| `development/` | `security-regression-report.md` | — | C3 安全关键路径回归与独立复核签署报告（2027-01-02 已按当前基线重签：Critical/High 0、F3/ACK Host 新增面复核、残余风险与再评估条件） |
 | `development/` | `ack-server-extraction-report.md` | — | E2-A ACK 通用运行时抽取交付报告（19 模块迁移至 `packages/ack-server`、R8/R9 门禁、迁移清单分治） |
 | `development/` | `ack-host-validation-report.md` | — | E3/E4 最小独立 ACK Host 验证报告（`examples/ack-host-minimal`、IT Incident 闭环、R10 门禁、§12.1 Gate 评估与对外口径） |
 | `development/` | `api-sdk-compatibility-policy.md` | — | H1 公开 API/SDK 导出面兼容策略与门禁（`scripts/check-api-surface.mjs`、快照 `docs/releases/api-surface-v0.1.json`） |

@@ -37,6 +37,7 @@ import {
   appEnv,
   ensureStateDir,
 } from './lib/config.mjs';
+import { listAgentStatus, stopAgent } from './lib/agents.mjs';
 
 const PROCESS_FILE = join(STATE_DIR, 'processes.json');
 
@@ -437,6 +438,10 @@ async function status() {
 }
 
 async function down() {
+  for (const agent of listAgentStatus()) {
+    if (agent.alive) stopAgent(agent.kind);
+  }
+  await sleep(300);
   for (const name of ['api', 'worker', 'stubs']) {
     stopProcess(name);
   }

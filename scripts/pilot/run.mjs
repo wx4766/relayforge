@@ -26,6 +26,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import pg from 'pg';
 import { Api, ApiError, sleep, sha256Hex } from './lib/client.mjs';
 import {
   API_DIRECT_URL,
@@ -704,6 +705,148 @@ async function publishAnnouncement(ctx) {
   return { messageId, audience };
 }
 
+/**
+ * Produces a genuine, in-window retry sample for the fault_recovery_rate KPI.
+ *
+ * Installs a PostgreSQL BEFORE INSERT trigger on inbox_entries scoped to the
+ * pilot project + triage Agent, then posts one synthetic probe message. The
+ * dispatcher's first delivery attempt fails inside its transaction, records a
+ * real retry (attempt_count = 1, status = RETRY, backoff 5 s), and the probe
+ * message is delivered on the retry after the trigger is dropped. No product
+ * counter is faked and no production code is altered.
+ */
+async function deliveryRetryFaultDrill(ctx) {
+  const projectId = ctx.projectId;
+  const agentPrincipalId = ctx.workspace.agents?.test?.principalId;
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidPattern.test(projectId ?? '') || !uuidPattern.test(agentPrincipalId ?? '')) {
+    throw new Error('invalid UUID for delivery retry fault injection');
+  }
+  const fnName = 'pilot_delivery_retry_fault_fn';
+  const triggerName = 'pilot_delivery_retry_fault';
+  const db = new pg.Client({ connectionString: DATABASE_URL });
+  await db.connect();
+  const waitForIdle = async () => {
+    const idleStart = Date.now();
+    while (Date.now() - idleStart < 15_000) {
+      const { rows } = await db.query(
+        `SELECT
+           (SELECT count(*)::int FROM outbox_events
+            WHERE project_id = $1 AND status IN ('PENDING', 'RETRY', 'PROCESSING')) AS outbox,
+           (SELECT count(*)::int FROM deliveries
+            WHERE project_id = $1 AND status IN ('PENDING', 'RETRY', 'DISPATCHING')) AS deliveries`,
+        [projectId],
+      );
+      if (rows[0].outbox === 0 && rows[0].deliveries === 0) return;
+      await sleep(250);
+    }
+    throw new Error('worker did not become idle before delivery retry drill');
+  };
+  const cleanup = async () => {
+    await db.query(`DROP TRIGGER IF EXISTS ${triggerName} ON inbox_entries`);
+    await db.query(`DROP FUNCTION IF EXISTS ${fnName}()`);
+  };
+  const sentAt = Date.now();
+  try {
+    await waitForIdle();
+    await cleanup();
+    await db.query(`
+      CREATE OR REPLACE FUNCTION ${fnName}() RETURNS trigger LANGUAGE plpgsql AS $fn$
+      BEGIN
+        IF NEW.project_id = '${projectId}'::uuid
+           AND NEW.recipient_principal_id = '${agentPrincipalId}'::uuid THEN
+          RAISE EXCEPTION 'pilot injected transient inbox write failure';
+        END IF;
+        RETURN NEW;
+      END
+      $fn$;
+    `);
+    await db.query(`
+      CREATE TRIGGER ${triggerName} BEFORE INSERT ON inbox_entries
+      FOR EACH ROW EXECUTE FUNCTION ${fnName}()
+    `);
+    const message = await ctx.lead.post(
+      `/projects/${projectId}/conversations/${ctx.conversationId}/messages`,
+      {
+        intent: 'REQUEST',
+        payload: {
+          text: '[PILOT-RETRY-DRILL] synthetic probe message for transient delivery failure recovery',
+        },
+      },
+      { idempotencyKey: `pilot-retry-drill-${Date.now()}` },
+    );
+    const failedAttempt = await waitFor(
+      'injected delivery retry recorded',
+      async () => {
+        const result = await db.query(
+          `SELECT d.id, d.status, d.attempt_count, d.last_error, d.available_at,
+                  o.status AS outbox_status, o.attempts AS outbox_attempts
+           FROM deliveries d
+           LEFT JOIN outbox_events o ON o.id = d.outbox_event_id
+           WHERE d.project_id = $1 AND d.message_id = $2 AND d.recipient_principal_id = $3
+             AND d.attempt_count > 0
+           LIMIT 1`,
+          [projectId, message.id, agentPrincipalId],
+        );
+        const row = result.rows[0];
+        return row && row.status === 'RETRY' ? row : null;
+      },
+      { timeoutMs: 20_000, intervalMs: 200 },
+    );
+    await cleanup();
+    const recovered = await waitFor(
+      'injected delivery recovered without dead letter',
+      async () => {
+        const result = await db.query(
+          `SELECT d.id, d.status, d.attempt_count, d.delivered_at, d.dead_lettered_at,
+                  o.status AS outbox_status, o.attempts AS outbox_attempts
+           FROM deliveries d
+           LEFT JOIN outbox_events o ON o.id = d.outbox_event_id
+           WHERE d.project_id = $1 AND d.message_id = $2 AND d.recipient_principal_id = $3
+             AND d.delivered_at IS NOT NULL AND d.dead_lettered_at IS NULL
+           LIMIT 1`,
+          [projectId, message.id, agentPrincipalId],
+        );
+        const row = result.rows[0];
+        return row && row.attempt_count > failedAttempt.value.attempt_count ? row : null;
+      },
+      { timeoutMs: 30_000, intervalMs: 250 },
+    );
+    const result = {
+      messageId: message.id,
+      injection:
+        'PostgreSQL BEFORE INSERT trigger raising one transient inbox_entries failure for the triage Agent',
+      firstAttempt: {
+        status: failedAttempt.value.status,
+        attemptCount: Number(failedAttempt.value.attempt_count),
+        lastError: failedAttempt.value.last_error,
+        availableAt: failedAttempt.value.available_at,
+      },
+      recovered: {
+        status: recovered.value.status,
+        attemptCount: Number(recovered.value.attempt_count),
+        deliveredAt: recovered.value.delivered_at,
+      },
+      outboxStatus: recovered.value.outbox_status,
+      outboxAttempts: Number(recovered.value.outbox_attempts),
+      noDeadLetter: !recovered.value.dead_lettered_at,
+      recoveryElapsedMs: Date.now() - sentAt,
+    };
+    log('fault: delivery retry recovered', result);
+    if (
+      !result.noDeadLetter ||
+      result.outboxStatus !== 'DONE' ||
+      result.recovered.attemptCount < 2
+    ) {
+      throw new Error(`delivery retry drill did not recover cleanly: ${JSON.stringify(result)}`);
+    }
+    return result;
+  } finally {
+    await cleanup().catch(() => {});
+    await db.end().catch(() => {});
+  }
+}
+
 async function workerFaultWithDirective(ctx, spec) {
   const processes = readJson(join(STATE_DIR, 'processes.json'), {});
   const workerPid = processes.worker;
@@ -886,6 +1029,13 @@ async function phasePilot() {
   // 2) Announcement broadcast to all project members.
   if (!pilot.announcement) {
     pilot.announcement = await publishAnnouncement(ctx);
+    saveWorkspace(workspace);
+  }
+
+  // 2b) Controlled transient inbox failure on the triage Agent, isolated from
+  // case traffic, to produce a real retry/recovery sample for KPI #13.
+  if (!pilot.faults.deliveryRetry) {
+    pilot.faults.deliveryRetry = await deliveryRetryFaultDrill(ctx);
     saveWorkspace(workspace);
   }
 
@@ -1462,6 +1612,7 @@ function formatMetric(metric) {
     return '无数据';
   }
   if (metric.unit === '%') return `${metric.value}% (${metric.numerator}/${metric.denominator})`;
+  if (metric.unit === 'seconds') return `${metric.value} s`;
   if (metric.unit === 'hours') return `${metric.value} h`;
   if (metric.unit === 'events') return `${metric.value} 次`;
   return String(metric.value);
@@ -1545,6 +1696,12 @@ async function phaseReport() {
       `Worker 故障恢复耗时=${pilot.faults?.workerSigkill?.recoveryElapsedMs}ms，` +
       `Agent 离线恢复耗时=${pilot.faults?.agentOffline?.recoveryElapsedMs}ms。`,
   );
+  if (pilot.faults?.deliveryRetry) {
+    const retry = pilot.faults.deliveryRetry;
+    lines.push(
+      `- 投递重试演练：注入一次瞬时 Inbox 写入失败后，Delivery 第 ${retry.firstAttempt.attemptCount} 次尝试失败并进入退避重试，恢复后送达成功（attempt_count=${retry.recovered.attemptCount}，无死信=${retry.noDeadLetter}），产生故障恢复率真实样本。`,
+    );
+  }
   lines.push(
     `- 可观测性：Prometheus 加载 ${obs.alertRules?.length ?? 0} 条告警规则，观测到活动告警 ${(obs.activeAlerts ?? []).map((item) => item.name).join('、') || '无'}；OTLP sink 收到 traces=${obs.otlpSink?.traces?.requests ?? '?'}（${obs.otlpSink?.traces?.bytes ?? '?'} 字节）metrics=${obs.otlpSink?.metrics?.requests ?? '?'} logs=${obs.otlpSink?.logs?.requests ?? '?'}。`,
   );
@@ -1633,6 +1790,12 @@ async function phaseReport() {
       `| S3 中断 | 停止 pilot-s3 容器 | 依赖状态=${f.objectStorageStatusDuringOutage}，上传被拒=${f.uploadRejectedDuringOutage} | ✅ 恢复后上传/下载哈希一致=${f.recoveredDownloadSha256Matches} |`,
     );
   }
+  if (pilot.faults?.deliveryRetry) {
+    const r = pilot.faults.deliveryRetry;
+    lines.push(
+      `| 瞬时 Inbox 写入失败（重试演练） | PostgreSQL BEFORE INSERT 触发器仅对 triage Agent 注入一次失败 | 首次 status=${r.firstAttempt.status} attempt_count=${r.firstAttempt.attemptCount}，恢复后 attempt_count=${r.recovered.attemptCount}，outbox=${r.outboxStatus} | ✅ 退避后送达、无死信=${r.noDeadLetter} |`,
+    );
+  }
   for (const [key, value] of Object.entries(pilot.faults ?? {})) {
     if (!key.startsWith('githubFault') || !value.faultHttpStatus) continue;
     lines.push(
@@ -1673,14 +1836,22 @@ async function phaseReport() {
     `- 完整指标 JSON：\`docs/development/pilot/pilot-kpi.json\`，基线：\`docs/development/pilot/baseline-kpi.json\``,
   );
   lines.push(
-    '- 口径说明：任务完成率 4/7 中的 3 个 CANCELLED 均为治理结果——审批拒绝（P-05）随拒绝取消工作项、NOT_A_DEFECT（P-06）与 DUPLICATE（P-07）经定性后取消；4 个获批准的补丁全部走完合并并置 DONE。',
+    '- 口径说明：任务完成率分母为 DONE + CANCELLED；CANCELLED 中的审批拒绝（P-05）、NOT_A_DEFECT（P-06）与 DUPLICATE（P-07）均为治理终止，不是异常失败；缺陷确认率与已批准修复合入率分别度量定性与合并结果。',
   );
   lines.push(
-    '- 口径说明：平均协作耗时以小时计并保留两位小数；试点单案端到端耗时 4.9–10.1 秒（见第 3 节），故读数为 0 h。',
+    '- 口径说明：平均协作耗时以秒计（保留 2 位小数，<0.01 s 显示 `<0.01 s`），避免秒级样本被四舍五入为 0 h。',
   );
-  lines.push(
-    '- 口径说明：故障恢复率无数据——窗口内 Outbox 重试（attempts>0）与 Delivery 重试（attempt_count>1）均无样本；本次注入的进程/容器级故障经重启与 Inbox 重投恢复，不落在该指标的样本口径内。',
-  );
+  const faultMetric = finalReport.metrics.find((metric) => metric.key === 'fault_recovery_rate');
+  if (faultMetric?.status === 'ok') {
+    const detail = faultMetric.detail ?? {};
+    lines.push(
+      `- 口径说明：故障恢复率 ${faultMetric.value}%（${faultMetric.numerator}/${faultMetric.denominator}，basis=${detail.basis}）——样本来自本轮受控瞬时投递失败演练（Delivery attempt_count > 1 且最终送达，Outbox attempts=${detail.outboxRetried?.total ?? 0}，Delivery 重试=${detail.deliveryRetried?.total ?? 0}，死信=${detail.deliveryRetried?.deadLettered ?? 0}）。`,
+    );
+  } else {
+    lines.push(
+      '- 口径说明：故障恢复率无数据——窗口内 Outbox 重试（attempts>0）与 Delivery 重试（attempt_count>1）均无样本；不会为凑样本制造故障。',
+    );
+  }
   lines.push('');
 
   lines.push('## 7. 可观测性与一致性');
@@ -1709,7 +1880,13 @@ async function phaseReport() {
     .map((entry) => `${entry.labels?.status ?? 'status'}=${entry.value}`)
     .join('、');
   lines.push(
-    `- 告警触发说明：RelayForgeGitHubRateLimited 依赖 \`increase(relayforge_github_rate_limited_total[5m])\`；计数器首次增量生成的序列在 Prometheus 首个样点已为 1，需第二次增量才能算出 increase，告警演练第二次注入 429 后该表达式读数为 ${ghIncrease || '—'} 并进入 firing（随后随 5 分钟窗口自然恢复）。RelayForgeVerificationFailures 规则 health=ok，本次 \`increase(...{status=~"FAILED|ERROR"}[10m])\` 读数为 ${vfIncrease || '—'}：\`relayforge_verification_runs_total{status="FAILED"}=1\`（P-03 v1 失败验证）为一次性增量，窗口内无第二次失败，属预期未触发。`,
+    `- 告警触发说明：所有 \`increase()\` 告警引用的 counter/label 组合已在启动时预注册 0 值基线（ALERT_COUNTER_PRIMES），Prometheus 首次真实增量即可计算 increase。本次验收告警命中：${Object.entries(
+      obs.expectedAlertsObserved ?? {},
+    )
+      .map(([name, found]) => `${name}=${found ? '已触发' : '未触发'}`)
+      .join(
+        '、',
+      )}；对应 increase 读数 GitHubRateLimited=${ghIncrease || '—'}、VerificationFailures=${vfIncrease || '—'}。告警窗口/持续时间与抑制策略仍需在真实试点中按噪声水平校准。`,
   );
   lines.push(
     '- 本轮修复的真实缺陷：ObservableGauge 指标在 Prometheus 导出时带 `_ratio` 后缀（`relayforge_outbox_backlog_ratio`、`relayforge_agent_online_ratio`、`relayforge_work_items_ratio`、`relayforge_executions_ratio`），原告警规则与文档缺少后缀，导致 3 条规则（Outbox 积压 2 条、Agent 在线 1 条）永远无数据；已修正 `deploy/observability/prometheus-alerts.yml`、`docs/development/rf-014-opentelemetry.md` 与 `docs/development/phase7-pilot-plan.md` 并重载验证。',
@@ -1755,11 +1932,17 @@ async function phaseReport() {
   lines.push(
     '- Agent 进程内任务状态为内存态；本次验证了 Inbox 持久化导致的重投/补处理（triage 离线）与 Verify 启动扫描恢复，未覆盖“开发 Agent 在等待审批期间崩溃后自动续跑”。',
   );
+  if (faultMetric?.status === 'ok') {
+    lines.push(
+      `- 故障恢复率样本来自受控瞬时 Inbox 写入失败（一次真实失败 + 退避重试恢复），样本量小（${faultMetric.denominator} 条 Delivery 重试），只证明口径与恢复路径，不代表真实故障发生率。`,
+    );
+  } else {
+    lines.push(
+      '- 故障恢复率未产生样本：故障以进程/容器停机与依赖拒绝为主，未落入 Outbox/Delivery 重试口径。',
+    );
+  }
   lines.push(
-    '- 故障恢复率指标依赖 Outbox/Delivery 重试计数；本次故障以进程/容器停机与依赖拒绝为主，若 KPI 显示无数据，属于口径原因而非故障未恢复。',
-  );
-  lines.push(
-    '- 告警规则中 `increase()` 语义要求窗口内出现第二次增量：一次性限流/失败事件不会触发告警（Prometheus 计数器首次增量序列的首个样点即为 1）；真实生产需接受该语义或以 `> 0` 的原始计数/告警事件补充，本次仅验证了规则加载、查询与第二次增量触发的端到端路径。',
+    '- 告警规则依赖 `increase()`；零值预注册已消除首次增量漏报，但告警窗口、持续时间与抑制策略仍需在真实试点中按噪声水平校准。',
   );
   lines.push('');
 

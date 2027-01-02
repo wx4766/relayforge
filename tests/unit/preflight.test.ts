@@ -49,6 +49,18 @@ describe('Phase 7 preflight core evaluation (E1-E7)', () => {
     });
     expect(tlsError.status).toBe('FAIL');
     expect(tlsError.detail).toContain('self-signed');
+
+    const intranetPolicy = evaluateE1({
+      origin: 'https://pilot.intranet',
+      status: 200,
+      hsts: 'max-age=31536000',
+      allowSelfSigned: true,
+      tlsPolicy: 'self-signed accepted for intranet pilot (explicit --tls-self-signed-ack)',
+    });
+    expect(intranetPolicy.status).toBe('PASS');
+    expect(intranetPolicy.evidence).toMatchObject({
+      tlsPolicy: 'self-signed accepted for intranet pilot (explicit --tls-self-signed-ack)',
+    });
   });
 
   it('E2 reads dependencies.objectStorage and requires versioning Enabled', () => {
@@ -98,11 +110,66 @@ describe('Phase 7 preflight core evaluation (E1-E7)', () => {
     expect(fail.detail).toContain('github=disabled');
   });
 
+  it('E3 intranet profile accepts explicitly disabled GitHub only when deployment reports disabled', () => {
+    const env = {};
+    const disabledWithoutAck = evaluateE3({
+      env,
+      repo: 'org/sandbox-repo',
+      githubStatus: 'disabled',
+      profile: 'intranet',
+    });
+    expect(disabledWithoutAck.status).toBe('MANUAL');
+    expect(disabledWithoutAck.detail).toContain('--github-disabled-ack');
+
+    const disabledWithAck = evaluateE3({
+      env,
+      repo: 'org/sandbox-repo',
+      githubStatus: 'disabled',
+      profile: 'intranet',
+      githubDisabledAck: true,
+    });
+    expect(disabledWithAck.status).toBe('PASS');
+    expect(disabledWithAck.evidence).toMatchObject({
+      mode: 'disabled',
+      githubDisabledAck: true,
+      manualMergeAcknowledged: true,
+      repo: 'org/sandbox-repo',
+    });
+
+    const stillEnabled = evaluateE3({
+      env,
+      repo: 'org/sandbox-repo',
+      githubStatus: 'ok',
+      profile: 'intranet',
+      githubDisabledAck: true,
+    });
+    expect(stillEnabled.status).toBe('FAIL');
+    expect(stillEnabled.detail).toContain('github=ok');
+
+    // The standard profile never accepts the intranet disabled shortcut.
+    const standardWithAck = evaluateE3({
+      env,
+      repo: 'org/sandbox-repo',
+      githubStatus: 'disabled',
+      profile: 'standard',
+      githubDisabledAck: true,
+    });
+    expect(standardWithAck.status).toBe('MANUAL');
+  });
+
   it('E4 rejects the production repository and requires explicit sandbox acknowledgement', () => {
     expect(evaluateE4({ repo: 'wx4766/relayforge', sandboxAck: true }).status).toBe('FAIL');
     expect(evaluateE4({ repo: '', sandboxAck: true }).status).toBe('FAIL');
     expect(evaluateE4({ repo: 'org/sandbox-repo', sandboxAck: false }).status).toBe('MANUAL');
     expect(evaluateE4({ repo: 'org/sandbox-repo', sandboxAck: true }).status).toBe('PASS');
+    const intranet = evaluateE4({
+      repo: 'org/sandbox-repo',
+      sandboxAck: true,
+      profile: 'intranet',
+    });
+    expect(intranet.status).toBe('PASS');
+    expect(intranet.name).toContain('与生产隔离');
+    expect(intranet.detail).toContain('访问控制');
   });
 
   it('E5 counts active human members and active agents with at least two runtimes', () => {

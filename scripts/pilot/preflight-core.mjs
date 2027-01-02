@@ -11,17 +11,19 @@ export function normalizeList(body) {
   return [];
 }
 
-export function evaluateE1({ origin, status, hsts, error, allowSelfSigned }) {
-  const tlsPolicy = allowSelfSigned
-    ? 'self-signed allowed for local dry run only'
-    : 'strict certificate verification';
+export function evaluateE1({ origin, status, hsts, error, allowSelfSigned, tlsPolicy = null }) {
+  const policy =
+    tlsPolicy ??
+    (allowSelfSigned
+      ? 'self-signed allowed for local dry run only'
+      : 'strict certificate verification');
   if (error) {
     return {
       id: 'E1',
       name: '主机 / 域名 / TLS / HSTS',
       status: 'FAIL',
       detail: `HTTPS/TLS 探测失败：${error}`,
-      evidence: { origin, tlsPolicy },
+      evidence: { origin, tlsPolicy: policy },
     };
   }
   const ok = status === 200 && Boolean(hsts);
@@ -32,7 +34,7 @@ export function evaluateE1({ origin, status, hsts, error, allowSelfSigned }) {
     detail: ok
       ? `HTTPS ${origin} 可达，状态码 ${status}，HSTS 已启用`
       : `HTTPS 探测异常：status=${status}，HSTS=${hsts ?? '缺失'}`,
-    evidence: { origin, status, hsts: hsts ?? null, tlsPolicy },
+    evidence: { origin, status, hsts: hsts ?? null, tlsPolicy: policy },
   };
 }
 
@@ -62,17 +64,62 @@ export function evaluateE2({ status, body, error }) {
   };
 }
 
-export function evaluateE3({ env, repo, githubStatus }) {
+export function evaluateE3({
+  env,
+  repo,
+  githubStatus,
+  profile = 'standard',
+  githubDisabledAck = false,
+}) {
+  const repoValue = repo || env?.PILOT_REPO || null;
+  if (profile === 'intranet' && githubDisabledAck) {
+    if (githubStatus === 'disabled') {
+      return {
+        id: 'E3',
+        name: 'GitHub 接入（内网模式：显式禁用自动合并回写）',
+        status: 'PASS',
+        detail: `已由执行者确认不使用 GitHub 集成（--github-disabled-ack），部署报告 github=disabled；补丁审批停留在平台内，不发布 commit status、不自动合并，合并需在受控沙箱仓库人工执行并留痕${repoValue ? `；目标仓库标识 ${repoValue}` : ''}`,
+        evidence: {
+          mode: 'disabled',
+          configuredKeys: [],
+          missingKeys: [],
+          repo: repoValue,
+          githubDependencyStatus: 'disabled',
+          githubDisabledAck: true,
+          manualMergeAcknowledged: true,
+          webhookEndpoint: null,
+        },
+      };
+    }
+    return {
+      id: 'E3',
+      name: 'GitHub 接入（内网模式：显式禁用自动合并回写）',
+      status: 'FAIL',
+      detail: `--github-disabled-ack 仅在部署报告 github=disabled 时有效（当前 github=${githubStatus ?? 'missing'}）；请移除该参数走 enabled 模式，或从部署移除 GitHub 凭据与 allowlist`,
+      evidence: {
+        mode: 'disabled',
+        repo: repoValue,
+        githubDependencyStatus: githubStatus ?? null,
+        githubDisabledAck: true,
+        manualMergeAcknowledged: false,
+        webhookEndpoint: null,
+      },
+    };
+  }
   const required = ['GITHUB_TOKEN', 'GITHUB_WEBHOOK_SECRET', 'PILOT_REPO', 'CONSOLE_BASE_URL'];
   const missingKeys = required.filter((key) => !env?.[key]);
   const repoConfigured = Boolean(repo || env?.PILOT_REPO);
   if (!repoConfigured) missingKeys.push('--repo');
   if (missingKeys.length > 0) {
+    const suffix =
+      profile === 'intranet'
+        ? '；若内网无法接入 GitHub，可由责任人确认后传入 --github-disabled-ack（部署须报告 github=disabled）'
+        : '';
     return {
       id: 'E3',
       name: 'GitHub 接入凭据 / 公网 Webhook / 沙箱仓库',
       status: 'MANUAL',
-      detail: `需在预检环境配置 ${missingKeys.join(', ')}，并在 GitHub 侧确认 Webhook 与分支保护`,
+      detail: `需在预检环境配置 ${missingKeys.join(', ')}，并在 GitHub 侧确认 Webhook 与分支保护${suffix}`,
       evidence: {
         configuredKeys: required.filter((key) => Boolean(env?.[key])),
         missingKeys,
@@ -100,23 +147,36 @@ export function evaluateE3({ env, repo, githubStatus }) {
   };
 }
 
-export function evaluateE4({ repo, sandboxAck, productionRepo = PRODUCTION_REPO }) {
+export function evaluateE4({
+  repo,
+  sandboxAck,
+  productionRepo = PRODUCTION_REPO,
+  profile = 'standard',
+}) {
   const target = repo || '';
+  const name =
+    profile === 'intranet'
+      ? '受控沙箱仓库（与生产隔离、受控写入）'
+      : '受控沙箱仓库（与生产代码隔离、开启分支保护）';
   if (!target || target === productionRepo) {
     return {
       id: 'E4',
-      name: '受控沙箱仓库（与生产代码隔离、开启分支保护）',
+      name,
       status: 'FAIL',
       detail: '需指定独立于生产仓库的沙箱仓库，并确认分支保护与参与者白名单',
       evidence: { repo: target || null, productionRepo, sandboxAck: Boolean(sandboxAck) },
     };
   }
+  const passDetail =
+    profile === 'intranet'
+      ? `目标为独立沙箱仓库 ${target}；已由执行者确认访问控制与参与者白名单（--sandbox-ack）`
+      : `目标为独立仓库 ${target}；已由执行者确认分支保护与参与者白名单（--sandbox-ack）`;
   return {
     id: 'E4',
-    name: '受控沙箱仓库（与生产代码隔离、开启分支保护）',
+    name,
     status: sandboxAck ? 'PASS' : 'MANUAL',
     detail: sandboxAck
-      ? `目标为独立仓库 ${target}；已由执行者确认分支保护与参与者白名单（--sandbox-ack）`
+      ? passDetail
       : `目标为独立仓库 ${target}；请人工确认分支保护与参与者白名单后传入 --sandbox-ack`,
     evidence: { repo: target, productionRepo, sandboxAck: Boolean(sandboxAck) },
   };

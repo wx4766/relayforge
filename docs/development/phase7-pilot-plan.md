@@ -38,14 +38,15 @@
 1. **OBS-02 剩余指标**（关闭 OBS-02）：`relayforge.agent.online`、`relayforge.work_items{status}`、`relayforge.executions{status}` 三个 gauge，`relayforge.work_item.closures{outcome}`、`relayforge.execution.completions{outcome}` 两个计数；配套 3 条告警（Execution 失败率、无在线 Agent、WorkItem 取消率异常）。
 2. **价值度量对比**：`kpi-report.mjs --baseline` 读取基线 JSON，输出每项指标的基线值、当前值与变化（`pp` / `h` / `次`），Markdown/JSON/stdout 三处一致。
 
-### 2.1 本地替代试点 Pilot-D（2027-01-01，已完成）
+### 2.1 本地替代试点 Pilot-D（2027-01-01 首轮；2027-01-02 复跑更新）
 
-外部条件 E1–E7 尚未到位期间，用当前可掌握的全部本地资源（PostgreSQL 16、adobe/s3mock、GitHub 桩、OTel Collector + Prometheus 13 条告警、生产 nginx TLS 配置、生产构建 `dist/`、3 个异构 Agent、Playwright 浏览器）执行了等价替代试点，方案见 `docs/development/pilot-test-plan.md`，结果见 `docs/development/pilot/pilot-report-local.md`：
+外部条件 E1–E7 尚未到位期间，用当前可掌握的全部本地资源（PostgreSQL 16、adobe/s3mock、GitHub 桩、OTel Collector + Prometheus 13 条告警、生产 nginx TLS 配置、生产构建 `dist/`、3 个异构 Agent、Playwright 浏览器）执行了等价替代试点，方案见 `docs/development/pilot-test-plan.md`，结果见 `docs/development/pilot/pilot-report-local.md`（2027-01-02 复跑为当前口径）：
 
-- 7 个端到端案件闭环（4 合并、1 审批拒绝、2 非缺陷/重复，含 1 例返工与 1 例补证）；7/7 安全探针；Worker SIGKILL / Agent 离线 / S3 中断 / GitHub 429、503 / 告警演练 6 类故障全部按预期降级并恢复。
-- 13 条告警规则 `health=ok`，`RelayForgeGitHubRateLimited` 经真实 429 增量进入 firing；审计 527 条（关键动作 8/8）；备份恢复演练 44 表 / 13 迁移 / 1976 行一致并完成业务读写与工件 sha256 校验；浏览器 15/15 视图通过、0 控制台错误（15 张截图 `docs/assets/pilot/`）。
+- 7 个端到端案件闭环（4 合并、1 审批拒绝、2 非缺陷/重复，含 1 例返工与 1 例补证）；7/7 安全探针；Worker SIGKILL / Agent 离线 / S3 中断 / GitHub 429、503 全部按预期降级并恢复；新增受控瞬时 Inbox 写入失败演练，产生真实 Delivery 重试样本（`attempt_count` 1→2，退避后送达、无死信）。
+- 13 条告警规则 `health=ok`；零值预注册生效后 `RelayForgeGitHubRateLimited` 与 `RelayForgeVerificationFailures` 均在首次真实增量后进入 firing；审计 535 条（关键动作 8/8）；备份恢复演练 44 表 / 13 迁移 / 1970 行一致并完成业务读写与工件 sha256 校验；浏览器 15/15 视图通过、0 控制台错误（15 张截图 `docs/assets/pilot/`）。
+- KPI schema 1.1（15 项）与人工基线对比：缺陷定性准确率 100%（7/7）、证据溯源 100%（15/15）、缺陷确认率 71.43%（5/7）、目标任务完成率 57.14%（4/7，3 个 CANCELLED 均为治理终止）、平均协作耗时 1.96 s（基线 0.41 s）、人工介入比例 41.38%（12/29，基线 100%）、消息投递成功率 100%（340/340）、消息处理成功率（AGENT 收件人）100%（145/145）、广播受众 100%（1/1）、已批准修复合入率 100%（4/4）、故障恢复率 100%（1/1）、审计覆盖 100%（128/128）、越权事件 0。
 - 试点暴露并修复 2 个真实缺陷：(1) 3 条告警规则引用的 ObservableGauge 缺少 `_ratio` 后缀永不触发；(2) Inbox 指标与 `/health/worker` 计入人类收件箱 PENDING 导致永久 degraded/告警（修复前后证据 `docs/development/pilot/inbox-metric-defect-evidence.json`）。
-- 执行结论：替代试点证明产品主链路、治理边界、故障恢复、可观测与备份恢复在真实构建与 TLS 入口下成立；真实试点仍需按 §3 补齐 E1–E7 后复跑本方案并采集真实团队与时间尺度数据。
+- 执行结论：替代试点证明产品主链路、治理边界、故障恢复、可观测与备份恢复在真实构建与 TLS 入口下成立；真实试点仍需按 §3 补齐 E1–E7 后复跑本方案并采集真实团队与时间尺度数据。内网部署的适配与执行步骤见 `intranet-pilot-start-standard.md`、`pilot-execution-handbook.md`。
 
 ---
 
@@ -62,6 +63,8 @@
 | E7 | 本机/内网部署的 Agent 运行环境（可出站访问部署域名） | Agent 在线、心跳与 Inbox 投递 | ⬜ 待定 | 人类 |
 
 > 上述任一项缺失时，试点不启动；可先用第 5 节的「桌面演练」验证流程与工具，桌面演练不产生对外承诺。
+>
+> **内网部署说明**：若试点部署在公司内网/局域网且无法提供公网 Webhook 或受信证书，使用 `--profile intranet`（自签证书 `--tls-self-signed-ack`、GitHub 显式禁用 `--github-disabled-ack` 且部署报告 `github=disabled`）；差异、判定与签字要求见 `intranet-pilot-start-standard.md`，操作步骤见 `pilot-execution-handbook.md`。
 
 ---
 

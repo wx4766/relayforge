@@ -1,7 +1,7 @@
 # E3/E4 最小独立 ACK Host 验证报告（ADR-0022）
 
 > 日期：2027-01-02｜基线：`main@d295294`（E2-A 完成）｜本轮提交：`feat(ack): add minimal independent host and close E3/E4`
-> **口径声明**：E3/E4 的工程交付与自动化证据成立；但 `security-regression-report.md` 的独立复核签署基线早于 E3/E4，按威胁模型 T-14 与安全报告 §4 的再评估条件，**对外宣称 ACK 独立可复用前仍需非实现方重跑安全复核并更新签署**。此外阶段一仍与 Engineering Host 共享单一 PostgreSQL schema（E2-B 条件触发未执行），属于 ADR-0022 §3 已声明的边界。本报告本身不构成对外宣称授权。
+> **口径声明**：E3/E4 的工程交付与自动化证据成立；`security-regression-report.md` 已于 2027-01-02 按当前基线重签（含 E3/E4 与 F3 新增面复核）。但 §12.1 Gate 仍未全部满足（兼容矩阵/接入成本仅部分、E2-B 条件触发未执行），且阶段一仍与 Engineering Host 共享单一 PostgreSQL schema（ADR-0022 §3 已声明边界）。本报告本身不构成对外宣称授权，对外表述须保留上述限定。
 
 ## 1. 结论与任务状态
 
@@ -10,7 +10,7 @@
 | E3 最小独立 Host | ✅ **VERIFIED** | `examples/ack-host-minimal/` 不依赖 Engineering Backend，加载 IT Incident Domain Pack，完成 Principal / Project / Agent、DIRECT / GROUP、WorkItem、Artifact、Decision 与事故闭环；E2E 4 条 + 环境单测 3 条通过 |
 | E4 验证报告与口径 | ✅ **报告已产出** | 本文件记录 Host 仍提供的能力、验证证据、§12.1 Gate 评估与残余风险；对外口径保持受限（见 §7） |
 | E2-B 独立 Prisma/schema | ⏸ DEFERRED | 阶段一共享单库/schema 与统一迁移入口，未执行物理拆分 |
-| 威胁模型 T-14 | 🟡 工程证据已落地 | R10 门禁 + E2E 负向断言证明边界与权限不扩大；独立安全复核待重签 |
+| 威胁模型 T-14 | ✅ 工程证据已落地 + 独立复核已重签 | R10 门禁 + E2E 负向断言证明边界与权限不扩大；`security-regression-report.md` 2027-01-02 重签已覆盖 E3/E4 变更面 |
 
 ## 2. 交付物
 
@@ -87,13 +87,14 @@
 | 权限不扩大 | `check:authz` 139 路由零变化；E2E 401/403 负向；Pack 零领域权限 | ✅ |
 | 离线/重试/恢复 | Host 复用同一 `ack-server` 运行时，全量 456 条含 B1–B4 故障注入与租约/fencing 套件；Host E2E 验证重复 drain 不重复投递 | ✅（继承 ACK 级证据；未另做 Host 级 SIGKILL 演练） |
 | 兼容矩阵与接入成本 | 已验证组合：Node 22.22.3 / pnpm 12.16.1 / NestJS 11.2.15 / Prisma 6.19.3 / PostgreSQL 16 / ACK 0.1.0；尚无第二个外部团队接入耗时数据 | ⚠️ 部分（本仓库内最小 Host 参考实现，不等于外部接入实测） |
-| 非实现方安全复核 | `security-regression-report.md` 签署基线早于 E3/E4；按 T-14 需重跑并更新签署 | ❌ 待完成 |
+| 非实现方安全复核 | `security-regression-report.md` 2027-01-02 重签（基线 `4ee2f40`，覆盖 E2-A/E3/E4/F3 变更面，Critical/High 0） | ✅ |
+| 权限不扩大（F3 后） | `check:authz` 当前 140 路由 = F3 新增 1 条 human-only 能力选择端点 + E3/E4 基线 139 路由零变化 | ✅ |
 
-**结论**：E3/E4 的工程目标已完成并全量验证；`docs/development/ack-host-validation-report.md` 已建立。**在独立安全复核重签与 §12.1 其余项确认前，不对外宣称 ACK 独立可复用。**
+**结论**：E3/E4 的工程目标已完成并全量验证；`docs/development/ack-host-validation-report.md` 已建立。独立安全复核已重签；§12.1 的兼容矩阵与接入成本仍为部分满足，**因此对外仅可表述为「独立 Host 参考实现验证通过」，不宣称「ACK 已可全面独立复用」或外推外部团队接入成本。**
 
 ## 8. 残余风险与下一步
 
-1. **独立安全复核重签**：非实现方按 E3/E4 变更面（Host 包、R10、bootstrap 迁移、健康名解析）重跑 `security-regression-report.md` 并更新签署。
+1. **独立安全复核重签（已完成 2027-01-02）**：非实现方已按 E3/E4 与 F3 变更面重跑 `security-regression-report.md` 并更新签署；后续涉及 Host 包、R10、bootstrap 迁移或健康名解析的变更需再次重签。
 2. **E2-B 条件触发**：若出现第二个真实 Domain Pack 且有独立部署需求，再评估 Prisma/schema 物理拆分；当前 Host 仍共享单库。
 3. **Host 级故障注入（可选补强）**：如需把"离线/重试/恢复"提升为 Host 级独立证据，可在 `examples/ack-host-minimal` 上补 Worker SIGKILL / DB 短断演练；当前依赖 ACK 级 B1–B4 证据。
 4. **后续路线**：按 `v0.1-remaining-tasks-plan.md` 进入 F1–F3（真实异构 Runtime/Capability）与 H1–H3（API 兼容门禁、前端测试、依赖/发布卫生）；L1 真实试点仍受外部条件 E1–E7 约束。

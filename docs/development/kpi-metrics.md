@@ -103,7 +103,31 @@ node scripts/kpi-report.mjs \
 | 审计覆盖率 | 100%（21 / 21） | 100%（321 / 321） | 不变（#14）；基准库覆盖消息/投递/审计等真实路径 |
 | 跨项目越权事件 | 1 次（`PROJECT_MEMBERSHIP_MISSING`） | 240 次（`PROJECT_MEMBERSHIP_MISSING`） | 不变（#15）；均为测试/压测故意发起的非成员探测被拒绝，**成功越权为 0**；目标值 0 仅在生产真实流量下应达成 |
 
-> 旧 schema 1.0 的 JSON 与 pilot 报告（`docs/development/pilot/pilot-kpi.*`）**不兼容** schema 1.1 的 key（旧 key `delivery_processing_success_rate` 已拆为 `message_delivery_success_rate` + `message_processing_success_rate`，新增 `defect_confirmation_rate`、`work_item_cancellation_rate`、`approved_fix_merge_rate`）。`--baseline` 按 key 匹配，旧基线 JSON 中新 key 的 `baselineValue` 为 `null`；用 schema 1.1 生成目标对比时请先用新脚本重跑基线（同一窗口）再传 `--baseline`。Pilot-D 的口径说明与按 1.1 复算见 `docs/development/pilot/pilot-kpi.md`。
+> 旧 schema 1.0 的 JSON 与 pilot 报告（`docs/development/pilot/pilot-kpi.*`）**不兼容** schema 1.1 的 key（旧 key `delivery_processing_success_rate` 已拆为 `message_delivery_success_rate` + `message_processing_success_rate`，新增 `defect_confirmation_rate`、`work_item_cancellation_rate`、`approved_fix_merge_rate`）。`--baseline` 按 key 匹配，旧基线 JSON 中新 key 的 `baselineValue` 为 `null`；用 schema 1.1 生成目标对比时请先用新脚本重跑基线（同一窗口）再传 `--baseline`。
+
+### Pilot-D 复跑读数（2027-01-02，schema 1.1）
+
+`docs/development/pilot/pilot-kpi.{json,md}` 为 2027-01-02 复跑（窗口 `2027-01-02T11:42:20Z` → `11:42:58Z`，单项目作用域，报告生成 `11:44:26Z`）的**当前**读数；上表两个 2026-12-31 库仅为历史归档，不再代表 Pilot-D 现状。本次复跑通过 `run.mjs` 的 `deliveryRetryFaultDrill` 注入一次瞬时 `inbox_entries` 写入失败（先 `RETRY` 后重试送达、无死信），使故障恢复率首次产生真实样本：
+
+| 指标 | 读数 | 分子 / 分母 |
+|---|---|---|
+| 缺陷定性准确率 | 100% | 7 / 7 |
+| 证据溯源率 | 100% | 15 / 15 |
+| 缺陷确认率 | 71.43% | 5 / 7（另 2 为 NOT_A_DEFECT / DUPLICATE） |
+| Agent 交接成功率 | 100% | 7 / 7 |
+| 目标任务完成率 | 57.14% | 4 / 7（DONE 4 / CANCELLED 3） |
+| 工作项取消率 | 42.86% | 3 / 7（1 审批拒绝、2 非缺陷/重复） |
+| 平均协作耗时 | 1.96 s | 7 个定性样本；p50 0.87 s / p95 5.24 s |
+| 人工介入比例 | 41.38% | 12 / 29 |
+| 消息投递成功率 | 100% | 340 / 340 |
+| 消息处理成功率（AGENT 收件人） | 100% | 145 / 145 |
+| 广播受众正确率 | 100% | 1 / 1 |
+| 已批准修复合入率 | 100% | 4 / 4 |
+| 故障恢复率 | 100% | 1 / 1（Delivery 重试，`attempt_count > 1`；样本量 1 条，仅证明口径与恢复路径） |
+| 审计覆盖率 | 100% | 128 / 128 |
+| 跨项目越权事件 | 0 次 | — |
+
+> 样本量与置信：15 项中多项分母 < 5（如故障恢复率 1、广播 1、已批准合入 4），按下方免责声明仅作试点信号，不外推为生产 SLA；`pilot-report-local.md` §8 已逐项声明。
 >
 > 集成测试 `tests/integration/kpi-report.integration.test.ts` 在每次 `pnpm test:ci` 中真实执行脚本：断言 15 项 key 顺序与 SQL、`schemaVersion: "1.1"`、`no_data` 语义、秒级耗时与自适应显示（非零小值不显示为 0）、按 `outcome` 的结构拆分、消息处理成功率仅统计 AGENT 收件人、审计覆盖率对未审计夹具工件的识别、`--fail-on-violations` 在写入越权拒绝事件后退出码为 1，以及 `--baseline` 的差值/`no_data` 基线/缺失文件退出码 2。
 

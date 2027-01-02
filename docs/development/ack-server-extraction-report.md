@@ -1,7 +1,7 @@
 # E2-A ACK 通用运行时抽取交付报告（ADR-0022）
 
 > 日期：2027-01-02｜基线：`main@3695ca3`｜批准：`docs/decisions/ADR-0022-ack-server-extraction-scope.md`（Accepted，老汪 2027-01-02 批准）
-> **口径声明**：E2-A（模块位置与依赖边界）、E3（最小独立 Host）与 E4（验证报告）工程交付均已完成，但 §12.1 Gate 尚未全部满足（兼容矩阵/接入成本仅部分、非实现方独立安全复核待重签）；在独立复核与其余 Gate 项确认前，**不得对外宣称 ACK 独立可复用**。L1 真实试点工程门槛不受本项影响。
+> **口径声明**：E2-A（模块位置与依赖边界）、E3（最小独立 Host）与 E4（验证报告）工程交付均已完成；独立安全复核已于 2027-01-02 按当前基线重签，但 §12.1 Gate 仍有未满足项（兼容矩阵/接入成本仅部分、E2-B 条件触发未执行）；在其余 Gate 项确认前，**不得对外宣称 ACK 已全面独立可复用**。L1 真实试点工程门槛不受本项影响。
 
 ## 1. 结论与任务状态
 
@@ -11,7 +11,7 @@
 | **E2-A 通用运行时包抽取** | ✅ **VERIFIED** | `packages/ack-server` 落地，R8/R9 门禁，全量 97 文件 / 447 条 / 0 skipped，lines 93.19% |
 | E2-B Prisma/迁移物理分目录 | ⏸ DEFERRED | 条件触发（第二个真实 Domain Pack 落地且接口稳定后另立 ADR 修订） |
 | E3 `ack-host-minimal` + IT Incident Pack | ✅ **VERIFIED** | `examples/ack-host-minimal/` 仅依赖 ACK 包 + `@relayforge/it-incident-pack`；Host E2E 4 条 + 环境单测 3 条；R10 门禁 10 rules / 242 源文件；全量 99 文件 / 456 条 / 0 skipped、lines 93.30%（详见 `ack-host-validation-report.md`） |
-| E4 `ack-host-validation-report.md` | ✅ **报告已产出** | `docs/development/ack-host-validation-report.md` 记录 Host 仍提供能力、§12.1 Gate 评估与残余风险；**独立安全复核重签前不对外宣称独立可复用** |
+| E4 `ack-host-validation-report.md` | ✅ **报告已产出** | `docs/development/ack-host-validation-report.md` 记录 Host 仍提供能力、§12.1 Gate 评估与残余风险；独立安全复核已重签（2027-01-02），但 §12.1 兼容矩阵/接入成本仍部分满足，**不宣称 ACK 已全面独立可复用** |
 
 ## 2. 抽取前后对比
 

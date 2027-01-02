@@ -1,12 +1,23 @@
 #!/usr/bin/env node
 /**
- * Phase 7 real-pilot preflight check (E1-E7).
+ * Phase 7 pilot preflight check (E1-E7).
  *
  * Read-only verification of the seven external conditions required before a
- * real pilot may start (docs/development/phase7-pilot-plan.md §3). It never
+ * pilot may start (docs/development/phase7-pilot-plan.md §3). It never
  * creates or mutates pilot data. TLS verification is strict by default; pass
  * `--allow-self-signed-local-dry-run` only for a local rehearsal against a
  * self-signed endpoint.
+ *
+ * Two profiles are supported:
+ *   --profile standard (default)  production-real-pilot rules (strict TLS,
+ *                                 GitHub credentials + webhook).
+ *   --profile intranet            intranet pilot rules: HTTPS + HSTS still
+ *                                 required; an internal self-signed certificate
+ *                                 may be accepted only with an explicit
+ *                                 `--tls-self-signed-ack`; GitHub may be
+ *                                 explicitly disabled with `--github-disabled-ack`
+ *                                 when the deployment reports github=disabled
+ *                                 (manual merge/evidence trail, no auto-merge).
  *
  * Usage:
  *   node scripts/pilot/preflight.mjs \
@@ -20,8 +31,10 @@
  *   --sandbox-ack     human confirmed E4 branch protection / participant allowlist
  *   --compliance-ack  human confirmed E6 (synthetic or sanitized data only)
  *   --allow-self-signed-local-dry-run  local dry run only (never for the real pilot)
+ *   --profile intranet --tls-self-signed-ack --github-disabled-ack
+ *                     intranet pilot explicit acknowledgements (recorded in JSON)
  *
- * Exit codes: 0 = no FAIL (MANUAL items still block the real pilot);
+ * Exit codes: 0 = no FAIL (MANUAL items still block the pilot);
  *             1 = at least one FAIL; 2 = invalid arguments.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -53,7 +66,10 @@ const PROJECT_ID = argValue('--project') ?? process.env.PILOT_PROJECT_ID ?? '';
 const OUT = argValue('--out') ?? null;
 const COMPLIANCE_ACK = args.includes('--compliance-ack');
 const SANDBOX_ACK = args.includes('--sandbox-ack');
-const ALLOW_SELF_SIGNED = args.includes('--allow-self-signed-local-dry-run');
+const PROFILE = argValue('--profile') ?? 'standard';
+const ALLOW_SELF_SIGNED_LOCAL = args.includes('--allow-self-signed-local-dry-run');
+const TLS_SELF_SIGNED_ACK = args.includes('--tls-self-signed-ack');
+const GITHUB_DISABLED_ACK = args.includes('--github-disabled-ack');
 
 if (!BASE_URL || !/^https:\/\//.test(BASE_URL)) {
   console.error('ERROR: --base-url must be an https:// API base URL');
@@ -63,6 +79,23 @@ if (!API_TOKEN) {
   console.error('ERROR: --api-token (or PILOT_PREFLIGHT_TOKEN) is required');
   process.exit(2);
 }
+if (!['standard', 'intranet'].includes(PROFILE)) {
+  console.error('ERROR: --profile must be standard or intranet');
+  process.exit(2);
+}
+if (PROFILE === 'standard' && (TLS_SELF_SIGNED_ACK || GITHUB_DISABLED_ACK)) {
+  console.error(
+    'ERROR: --tls-self-signed-ack and --github-disabled-ack are only valid with --profile intranet',
+  );
+  process.exit(2);
+}
+const ALLOW_SELF_SIGNED =
+  ALLOW_SELF_SIGNED_LOCAL || (PROFILE === 'intranet' && TLS_SELF_SIGNED_ACK);
+const TLS_POLICY = ALLOW_SELF_SIGNED_LOCAL
+  ? 'self-signed allowed (local dry run only)'
+  : PROFILE === 'intranet' && TLS_SELF_SIGNED_ACK
+    ? 'self-signed accepted for intranet pilot (explicit --tls-self-signed-ack)'
+    : 'strict certificate verification';
 
 function getJson(url, { allowSelfSigned = false, token = null } = {}) {
   return new Promise((resolvePromise, reject) => {
@@ -120,6 +153,7 @@ try {
       status: probe.status,
       hsts: probe.headers['strict-transport-security'] ?? null,
       allowSelfSigned: ALLOW_SELF_SIGNED,
+      tlsPolicy: TLS_POLICY,
     }),
   );
 } catch (error) {
@@ -128,6 +162,7 @@ try {
       origin: new URL(BASE_URL).origin,
       error: error instanceof Error ? error.message : String(error),
       allowSelfSigned: ALLOW_SELF_SIGNED,
+      tlsPolicy: TLS_POLICY,
     }),
   );
 }
@@ -151,6 +186,8 @@ checks.push(
       dependenciesError === null
         ? (dependenciesBody?.dependencies?.github?.status ?? null)
         : `unreachable: ${dependenciesError}`,
+    profile: PROFILE,
+    githubDisabledAck: GITHUB_DISABLED_ACK,
   }),
 );
 
@@ -160,6 +197,7 @@ checks.push(
     repo: REPO,
     sandboxAck: SANDBOX_ACK,
     productionRepo: PRODUCTION_REPO,
+    profile: PROFILE,
   }),
 );
 
@@ -213,14 +251,20 @@ if (!PROJECT_ID) {
 }
 
 const report = {
-  schemaVersion: '1.0',
+  schemaVersion: '1.1',
   at: new Date().toISOString(),
+  profile: PROFILE,
   baseUrl: BASE_URL,
   projectId: PROJECT_ID || null,
   sandboxRepo: REPO || null,
-  tlsPolicy: ALLOW_SELF_SIGNED
-    ? 'self-signed allowed (local dry run only)'
-    : 'strict certificate verification',
+  tlsPolicy: TLS_POLICY,
+  intranet:
+    PROFILE === 'intranet'
+      ? {
+          tlsSelfSignedAck: TLS_SELF_SIGNED_ACK,
+          githubDisabledAck: GITHUB_DISABLED_ACK,
+        }
+      : null,
   summary: summarize(checks),
   checks,
 };
@@ -231,7 +275,7 @@ if (OUT) {
   writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`);
 }
 
-console.log('Phase 7 real-pilot preflight (E1-E7)');
+console.log(`Phase 7 pilot preflight (E1-E7) [profile=${PROFILE}]`);
 for (const item of checks) {
   console.log(`  [${item.status}] ${item.id} ${item.name} — ${item.detail}`);
 }
@@ -239,6 +283,10 @@ console.log(
   `Summary: pass=${report.summary.pass}, manual=${report.summary.manual}, fail=${report.summary.fail}, readyToStart=${report.summary.readyToStart}`,
 );
 if (report.summary.fail > 0 || report.summary.manual > 0) {
-  console.log('真实试点不得启动：需先消除 FAIL 并由人类确认全部 MANUAL 项。');
+  console.log(
+    PROFILE === 'intranet'
+      ? '内网试点不得启动：需先消除 FAIL 并由责任人确认全部 MANUAL 项。'
+      : '真实试点不得启动：需先消除 FAIL 并由人类确认全部 MANUAL 项。',
+  );
 }
 process.exit(report.summary.fail > 0 ? 1 : 0);

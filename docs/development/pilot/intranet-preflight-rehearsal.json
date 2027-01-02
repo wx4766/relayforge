@@ -1,0 +1,110 @@
+{
+  "schemaVersion": "1.1",
+  "at": "2027-01-02T11:45:46.905Z",
+  "profile": "intranet",
+  "baseUrl": "https://127.0.0.1:5443/api/v1",
+  "projectId": "982eaa1f-277e-4e59-8624-a69da893a019",
+  "sandboxRepo": "pilot-sandbox/relayforge-checkout",
+  "tlsPolicy": "self-signed accepted for intranet pilot (explicit --tls-self-signed-ack)",
+  "intranet": {
+    "tlsSelfSignedAck": true,
+    "githubDisabledAck": false
+  },
+  "summary": {
+    "pass": 7,
+    "manual": 0,
+    "fail": 0,
+    "readyToStart": true
+  },
+  "checks": [
+    {
+      "id": "E1",
+      "name": "主机 / 域名 / TLS / HSTS",
+      "status": "PASS",
+      "detail": "HTTPS https://127.0.0.1:5443 可达，状态码 200，HSTS 已启用",
+      "evidence": {
+        "origin": "https://127.0.0.1:5443",
+        "status": 200,
+        "hsts": "max-age=31536000; includeSubDomains",
+        "tlsPolicy": "self-signed accepted for intranet pilot (explicit --tls-self-signed-ack)"
+      }
+    },
+    {
+      "id": "E2",
+      "name": "真实 S3 兼容对象存储（Versioning）",
+      "status": "PASS",
+      "detail": "对象存储 health=ok 且 versioning=Enabled",
+      "evidence": {
+        "status": 200,
+        "objectStorage": {
+          "status": "ok",
+          "latencyMs": 11.12,
+          "versioning": "Enabled"
+        }
+      }
+    },
+    {
+      "id": "E3",
+      "name": "GitHub 接入凭据 / 公网 Webhook / 沙箱仓库",
+      "status": "PASS",
+      "detail": "凭据已配置且 /health/dependencies 报告 github=ok；目标仓库 pilot-sandbox/relayforge-checkout",
+      "evidence": {
+        "configuredKeys": [
+          "GITHUB_TOKEN",
+          "GITHUB_WEBHOOK_SECRET",
+          "PILOT_REPO",
+          "CONSOLE_BASE_URL"
+        ],
+        "missingKeys": [],
+        "repo": "pilot-sandbox/relayforge-checkout",
+        "githubDependencyStatus": "ok",
+        "webhookEndpoint": "https://127.0.0.1:5443/api/v1/integrations/github/webhook"
+      }
+    },
+    {
+      "id": "E4",
+      "name": "受控沙箱仓库（与生产隔离、受控写入）",
+      "status": "PASS",
+      "detail": "目标为独立沙箱仓库 pilot-sandbox/relayforge-checkout；已由执行者确认访问控制与参与者白名单（--sandbox-ack）",
+      "evidence": {
+        "repo": "pilot-sandbox/relayforge-checkout",
+        "productionRepo": "wx4766/relayforge",
+        "sandboxAck": true
+      }
+    },
+    {
+      "id": "E6",
+      "name": "数据合规确认（仅沙箱仓库与合成/脱敏数据）",
+      "status": "PASS",
+      "detail": "已由执行者以 --compliance-ack 声明；仍需责任人在试点计划 §3 留痕确认",
+      "evidence": {
+        "humanAcknowledged": true
+      }
+    },
+    {
+      "id": "E5",
+      "name": "参与者（2–5 人类 / 2–4 异构 Agent）",
+      "status": "PASS",
+      "detail": "人类=3，Agent=3，Runtime=node-cli / python-stdlib / typescript-sdk",
+      "evidence": {
+        "humans": 3,
+        "agents": 3,
+        "runtimes": [
+          "node-cli",
+          "python-stdlib",
+          "typescript-sdk"
+        ]
+      }
+    },
+    {
+      "id": "E7",
+      "name": "Agent 出站运行环境与心跳",
+      "status": "PASS",
+      "detail": "在线 Agent=3/3（在线窗口 = 心跳间隔 × 2）；运行时应仅出站轮询，无入站监听端口",
+      "evidence": {
+        "online": 3,
+        "total": 3
+      }
+    }
+  ]
+}
