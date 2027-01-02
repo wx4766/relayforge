@@ -48,7 +48,7 @@ export default tseslint.config(
     // NestJS dependency injection depends on runtime constructor type metadata
     // (emitDecoratorMetadata); consistent-type-imports cannot see every case,
     // so the backend keeps explicit value imports for injectable classes.
-    files: ['applications/relayforge-engineering/backend/**/*.ts'],
+    files: ['applications/relayforge-engineering/backend/**/*.ts', 'packages/ack-server/**/*.ts'],
     rules: {
       '@typescript-eslint/consistent-type-imports': 'off',
     },

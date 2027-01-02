@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

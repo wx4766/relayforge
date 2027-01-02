@@ -10,8 +10,8 @@ import {
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
-import { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
+import { ArtifactsService } from '@relayforge/ack-server/artifacts/artifacts.service';
+import { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
 import type {
   ObjectDigest,
   ObjectHead,
@@ -19,8 +19,8 @@ import type {
   ObjectStorageHealth,
   PresignedDownload,
   PresignedUpload,
-} from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+} from '@relayforge/ack-server/artifacts/storage/object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
 import { GITHUB_CONFIG } from '../../applications/relayforge-engineering/backend/src/patches/github/github.config';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';

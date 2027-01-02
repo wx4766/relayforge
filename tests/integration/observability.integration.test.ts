@@ -7,13 +7,13 @@ import { ENGINEERING_AUDIT_ACTIONS, PATCH_ARTIFACT_TYPE } from '@relayforge/engi
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { ArtifactsService } from '@relayforge/ack-server/artifacts/artifacts.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { GithubWebhookService } from '../../applications/relayforge-engineering/backend/src/patches/github-webhook.service';
 import { GitHubService } from '../../applications/relayforge-engineering/backend/src/patches/github/github.service';
-import { ExecutionsService } from '../../applications/relayforge-engineering/backend/src/work/executions.service';
+import { ExecutionsService } from '@relayforge/ack-server/work/executions.service';
 import { api, bearer } from '../support/http';
 import { installTelemetryHarness, type TelemetryHarness } from '../support/telemetry';
 import { createTestApp } from '../support/test-app';

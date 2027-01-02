@@ -1,7 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { performance } from 'node:perf_hooks';
 import { OBJECT_STORAGE, type ObjectStorage } from '../artifacts/storage/object-storage';
-import { GitHubService } from '../patches/github/github.service';
+import { HEALTH_GITHUB_PROBE, type ExternalDependencyProbe } from './health-probe';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   DependencyCheck,
@@ -96,7 +96,7 @@ export class HealthService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
-    private readonly github: GitHubService,
+    @Optional() @Inject(HEALTH_GITHUB_PROBE) private readonly github?: ExternalDependencyProbe,
   ) {}
 
   async readiness(): Promise<{
@@ -190,14 +190,15 @@ export class HealthService {
   }
 
   private async probeGitHub(timeoutMs: number): Promise<DependencyCheck> {
-    if (!this.github.enabled()) {
+    const github = this.github;
+    if (!github || !github.enabled()) {
       return { status: 'disabled', detail: 'GitHub integration is not configured' };
     }
     const now = Date.now();
     if (this.githubCache && now - this.githubCache.at < GITHUB_PROBE_CACHE_MS) {
       return this.githubCache.result;
     }
-    const outcome = await probe(() => this.github.checkHealth(), timeoutMs);
+    const outcome = await probe(() => github.checkHealth(), timeoutMs);
     let result: DependencyCheck;
     if (outcome.error || !outcome.value) {
       result = {

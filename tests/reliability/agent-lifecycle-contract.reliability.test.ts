@@ -3,8 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   deriveAgentLifecycleState,
   isRegistrationOnline,
-} from '../../applications/relayforge-engineering/backend/src/agents/agent-lifecycle';
-import { ExecutionsService } from '../../applications/relayforge-engineering/backend/src/work/executions.service';
+} from '@relayforge/ack-server/agents/agent-lifecycle';
+import { ExecutionsService } from '@relayforge/ack-server/work/executions.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

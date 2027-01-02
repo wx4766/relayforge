@@ -5,7 +5,7 @@ import {
   isTelemetryStarted,
   shutdownTelemetry,
   startTelemetry,
-} from '../../applications/relayforge-engineering/backend/src/observability/telemetry';
+} from '@relayforge/ack-server/observability/telemetry';
 
 const ENV_KEYS = [
   'OTEL_ENABLED',

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { bootstrapInitialAdmin } from '../../applications/relayforge-engineering/backend/src/bootstrap/bootstrap';
-import { TokenService } from '../../applications/relayforge-engineering/backend/src/auth/token.service';
+import { TokenService } from '@relayforge/ack-server/auth/token.service';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { api, bearer, loginHuman, TEST_PASSWORD } from '../support/http';
 import { createTestApp } from '../support/test-app';

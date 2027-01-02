@@ -3,7 +3,7 @@ import {
   deriveAgentLifecycleState,
   isRegistrationOnline,
   onlineWindowSeconds,
-} from '../../applications/relayforge-engineering/backend/src/agents/agent-lifecycle';
+} from '@relayforge/ack-server/agents/agent-lifecycle';
 
 const now = new Date('2027-01-02T12:00:00.000Z');
 const heartbeat = (secondsAgo: number) => new Date(now.getTime() - secondsAgo * 1000);

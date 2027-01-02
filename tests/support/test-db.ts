@@ -1,4 +1,4 @@
-import { PrismaService } from '../../applications/relayforge-engineering/backend/src/prisma/prisma.service';
+import { PrismaService } from '@relayforge/ack-server/prisma/prisma.service';
 
 export const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? '';
 

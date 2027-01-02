@@ -1,16 +1,13 @@
 import { SignJWT } from 'jose';
 import { describe, expect, it } from 'vitest';
-import { loadAuthConfig } from '../../applications/relayforge-engineering/backend/src/auth/auth.config';
-import { FailureTracker } from '../../applications/relayforge-engineering/backend/src/auth/login-throttle.service';
-import { PasswordService } from '../../applications/relayforge-engineering/backend/src/auth/password.service';
+import { loadAuthConfig } from '@relayforge/ack-server/auth/auth.config';
+import { FailureTracker } from '@relayforge/ack-server/auth/login-throttle.service';
+import { PasswordService } from '@relayforge/ack-server/auth/password.service';
 import {
   assertPasswordPolicy,
   passwordPolicyIssues,
-} from '../../applications/relayforge-engineering/backend/src/auth/password-policy';
-import {
-  TokenService,
-  TokenVerificationError,
-} from '../../applications/relayforge-engineering/backend/src/auth/token.service';
+} from '@relayforge/ack-server/auth/password-policy';
+import { TokenService, TokenVerificationError } from '@relayforge/ack-server/auth/token.service';
 
 const PRINCIPAL_ID = '11111111-1111-4111-8111-111111111111';
 const REGISTRATION_ID = '33333333-3333-4333-8333-333333333333';

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
-import { RateLimitService } from '../../applications/relayforge-engineering/backend/src/common/rate-limit.service';
+import { RateLimitService } from '@relayforge/ack-server/common/rate-limit.service';
 import { api } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
-import { DecisionsService } from '../../applications/relayforge-engineering/backend/src/work/decisions.service';
+import { DecisionsService } from '@relayforge/ack-server/work/decisions.service';
 import { api, bearer, loginHuman, TEST_PASSWORD } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

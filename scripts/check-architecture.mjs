@@ -12,6 +12,10 @@
  *   R7  Backend ACK runtime modules (everything outside domain-owned modules
  *       such as src/defects) never import the engineering domain/integrations
  *       packages (ADR-0018).
+ *   R8  `packages/ack-server` never imports `applications/**`, `domain-packs/**`
+ *       or `@relayforge/engineering-*` (ADR-0022).
+ *   R9  Generic ACK modules stay extracted in `packages/ack-server`; they are
+ *       not recreated inside the Engineering Backend (ADR-0022 E2-A).
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -94,6 +98,29 @@ const DOMAIN_MODULE_PREFIXES = [
   'applications/relayforge-engineering/backend/src/patches/',
   'applications/relayforge-engineering/backend/src/cli/',
   'applications/relayforge-engineering/backend/src/bootstrap/',
+];
+
+const ACK_SERVER_ROOT = 'packages/ack-server/src/';
+const EXTRACTED_MODULES = [
+  'acl',
+  'agents',
+  'artifacts',
+  'audit',
+  'auth',
+  'channels',
+  'common',
+  'conversations',
+  'delivery',
+  'health',
+  'messaging',
+  'observability',
+  'organizations',
+  'policy',
+  'principals',
+  'prisma',
+  'projects',
+  'teams',
+  'work',
 ];
 
 const violations = [];
@@ -204,6 +231,36 @@ function scanImports(file) {
       }
     }
   }
+
+  // R8 / R9: extracted ACK server runtime boundary (ADR-0022).
+  if (rel.startsWith(ACK_SERVER_ROOT)) {
+    for (const specifier of imports) {
+      if (
+        resolvesInto(file, specifier, appBase) ||
+        resolvesInto(file, specifier, path.join(repoRoot, 'domain-packs')) ||
+        /(^|\/)applications(\/|$)|(^|\/)domain-packs(\/|$)/.test(specifier) ||
+        specifier.startsWith('@relayforge/engineering-')
+      ) {
+        addViolation(
+          'R8',
+          rel,
+          `ack-server must not import application/domain code "${specifier}"`,
+        );
+      }
+    }
+  }
+  if (rel.startsWith('applications/relayforge-engineering/backend/src/')) {
+    const moduleName = rel
+      .slice('applications/relayforge-engineering/backend/src/'.length)
+      .split('/')[0];
+    if (EXTRACTED_MODULES.includes(moduleName)) {
+      addViolation(
+        'R9',
+        rel,
+        `generic ACK module "${moduleName}" must live in packages/ack-server (ADR-0022)`,
+      );
+    }
+  }
 }
 
 // R1: ACK package manifests must not depend on other workspace packages.
@@ -238,7 +295,7 @@ for (const root of ['packages', 'applications']) {
   }
 }
 
-console.log(`Architecture check — scanned ${scanned.size} source files, 7 rules`);
+console.log(`Architecture check — scanned ${scanned.size} source files, 9 rules`);
 if (violations.length > 0) {
   for (const violation of violations) {
     console.error(`[FAIL] ${violation.rule} ${violation.file}: ${violation.detail}`);

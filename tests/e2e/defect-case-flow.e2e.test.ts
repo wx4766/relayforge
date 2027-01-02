@@ -7,9 +7,9 @@ import {
   ENGINEERING_AUDIT_ACTIONS,
   ENGINEERING_DEFECT_SCHEMA_NAMES,
 } from '@relayforge/engineering-domain';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

@@ -27,6 +27,31 @@ const backendPrismaDir = fs.existsSync(path.join(workspaceBackendPrisma, 'schema
 const coreMigrationsDir = path.join(backendPrismaDir, 'migrations');
 const domainPacksDir = path.join(repoRoot, 'domain-packs');
 const MIGRATION_NAME_PATTERN = /^\d{14}_[a-z0-9_]+$/;
+
+/**
+ * Logical migration partition (ADR-0022 §3 / E2-A). Physical migration
+ * directories stay at their original paths so global timestamp ordering and
+ * `_prisma_migrations` checksums remain byte-identical for existing databases
+ * and backup/restore evidence. Any new migration must be classified here and
+ * this runner fails closed on drift.
+ */
+const ACK_MIGRATIONS = [
+  '20261226000000_init',
+  '20261226010000_m1_ack_foundation',
+  '20261226020000_m2_collaboration',
+  '20261226030000_m3_reliable_delivery',
+  '20261226040000_m4_durable_work',
+  '20261226050000_m5_evidence',
+  '20261229090000_p0_evidence_immutability',
+  '20261229100000_p1_lease_tokens_and_rate_limit',
+  '20261230120000_phase4_health_indexes',
+  '20261231120000_p1_ops_dlq_replay',
+];
+const DOMAIN_MIGRATIONS = [
+  '20261227060000_m6_defect_case_domain',
+  '20261228090000_m7_patch_verification_merge',
+  '20261229110000_p1_runner_attestation',
+];
 const TABLE_REFERENCE_PATTERN =
   /(?:CREATE\s+(?:UNIQUE\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|CREATE\s+(?:UNIQUE\s+)?INDEX\s+\S+\s+ON)\s+"([a-z0-9_]+)"/gi;
 const CREATE_TABLE_PATTERN = /CREATE\s+TABLE\s+"([a-z0-9_]+)"/gi;
@@ -145,8 +170,23 @@ function main() {
     if (seen.has(entry.name)) throw new Error(`Duplicate migration name: ${entry.name}`);
     seen.add(entry.name);
   }
+  const assertPartition = (label, actual, expected) => {
+    const missing = expected.filter((name) => !actual.has(name));
+    const extra = [...actual].filter((name) => !expected.includes(name));
+    if (missing.length > 0 || extra.length > 0) {
+      throw new Error(
+        `${label} drift — update ACK_MIGRATIONS/DOMAIN_MIGRATIONS in migrate-all.mjs: missing=[${missing.join(', ')}] extra=[${extra.join(', ')}]`,
+      );
+    }
+  };
+  assertPartition('ACK_MIGRATIONS', new Set(coreEntries.map((e) => e.name)), ACK_MIGRATIONS);
+  assertPartition(
+    'DOMAIN_MIGRATIONS',
+    new Set(domainEntries.map((e) => e.name)),
+    DOMAIN_MIGRATIONS,
+  );
   console.log(
-    `[migrate-all] ${plan.length} migrations (${plan.filter((e) => e.owner === 'ack-core').length} core / ${plan.filter((e) => e.owner !== 'ack-core').length} domain)`,
+    `[migrate-all] ${plan.length} migrations (${ACK_MIGRATIONS.length} ACK_MIGRATIONS / ${DOMAIN_MIGRATIONS.length} DOMAIN_MIGRATIONS)`,
   );
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'relayforge-migrations-'));

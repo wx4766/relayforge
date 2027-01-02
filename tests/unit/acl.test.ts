@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  evaluateAcl,
-  type AclEntryLike,
-} from '../../applications/relayforge-engineering/backend/src/policy/acl';
+import { evaluateAcl, type AclEntryLike } from '@relayforge/ack-server/policy/acl';
 
 const PERMISSION = 'ack.team.read';
 const ME = '11111111-1111-4111-8111-111111111111';

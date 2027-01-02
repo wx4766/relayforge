@@ -25,12 +25,12 @@ import {
   TEST_REPORT_SCHEMA_VERSION,
   stableCanonicalJson,
 } from '@relayforge/engineering-domain';
-import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+import { ArtifactsService } from '@relayforge/ack-server/artifacts/artifacts.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
 import { GITHUB_CONFIG } from '../../applications/relayforge-engineering/backend/src/patches/github/github.config';
 import { MergeAuthorizationService } from '../../applications/relayforge-engineering/backend/src/patches/merge-authorization.service';
-import { PolicyService } from '../../applications/relayforge-engineering/backend/src/policy/policy.service';
+import { PolicyService } from '@relayforge/ack-server/policy/policy.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
-import { AuditModule } from '../audit/audit.module';
-import { IdempotencyService } from '../common/idempotency.service';
-import { PolicyModule } from '../policy/policy.module';
-import { PrismaModule } from '../prisma/prisma.module';
+import { AuditModule } from '@relayforge/ack-server';
+import { IdempotencyService } from '@relayforge/ack-server';
+import { PolicyModule } from '@relayforge/ack-server';
+import { PrismaModule } from '@relayforge/ack-server';
 import { OpsController } from './ops.controller';
 import { OpsService } from './ops.service';
 

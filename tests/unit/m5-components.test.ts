@@ -17,16 +17,16 @@ import {
 import {
   contentDispositionFor,
   type ObjectStorage,
-} from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
-import { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
+} from '@relayforge/ack-server/artifacts/storage/object-storage';
+import { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
 import {
   S3ObjectStorage,
   type S3StorageConfig,
-} from '../../applications/relayforge-engineering/backend/src/artifacts/storage/s3-object-storage';
+} from '@relayforge/ack-server/artifacts/storage/s3-object-storage';
 import {
   createObjectStorage,
   loadObjectStorageSettings,
-} from '../../applications/relayforge-engineering/backend/src/artifacts/storage/storage.config';
+} from '@relayforge/ack-server/artifacts/storage/storage.config';
 
 const S3_CONFIG: S3StorageConfig = {
   endpoint: 'http://localhost:9000',

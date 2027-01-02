@@ -19,7 +19,7 @@ import {
   type PatchProposalStatus,
   type VerificationResultStatus,
 } from '@relayforge/engineering-domain';
-import { SkipIfUndefined } from '../../common/validation';
+import { SkipIfUndefined } from '@relayforge/ack-server';
 
 export class CreatePatchProposalDto {
   @IsUUID('4')

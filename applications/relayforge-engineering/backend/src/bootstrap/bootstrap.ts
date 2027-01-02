@@ -1,8 +1,8 @@
 import { Algorithm, hash as argon2Hash } from '@node-rs/argon2';
 import type { PrismaClient } from '@prisma/client';
 import { AUDIT_ACTIONS, SYSTEM_ROLES } from '@relayforge/ack-core';
-import { assertPasswordPolicy } from '../auth/password-policy';
-import { EMAIL_PATTERN, SLUG_PATTERN } from '../common/patterns';
+import { assertPasswordPolicy } from '@relayforge/ack-server';
+import { EMAIL_PATTERN, SLUG_PATTERN } from '@relayforge/ack-server';
 
 export interface BootstrapInput {
   email: string;

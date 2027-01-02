@@ -7,11 +7,8 @@ import {
   SYSTEM_ROLES,
   WORKFLOW_DEFINITIONS,
 } from '@relayforge/ack-core';
-import { WorkflowRegistry } from '../../applications/relayforge-engineering/backend/src/work/workflow-registry.service';
-import {
-  assertIdentifierName,
-  assertJsonBudget,
-} from '../../applications/relayforge-engineering/backend/src/work/validation';
+import { WorkflowRegistry } from '@relayforge/ack-server/work/workflow-registry.service';
+import { assertIdentifierName, assertJsonBudget } from '@relayforge/ack-server/work/validation';
 
 describe('M4 permission baseline in @relayforge/ack-core', () => {
   it('exposes 40 permissions and 79 role grants with M4/M5 project mappings', () => {

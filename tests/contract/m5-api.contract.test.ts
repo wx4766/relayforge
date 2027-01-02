@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import OpenApiResponseValidator from 'openapi-response-validator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Response } from 'supertest';
-import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+import { ArtifactsService } from '@relayforge/ack-server/artifacts/artifacts.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

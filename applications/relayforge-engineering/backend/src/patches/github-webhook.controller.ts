@@ -3,9 +3,9 @@ import { Controller, Headers, HttpCode, HttpStatus, Post, Req } from '@nestjs/co
 import { ERROR_CODES } from '@relayforge/ack-api';
 
 import type { Request } from 'express';
-import { apiError } from '../common/api-error';
-import { Public } from '../common/decorators/public.decorator';
-import { getRequestContext } from '../common/decorators/current-principal.decorator';
+import { apiError } from '@relayforge/ack-server';
+import { Public } from '@relayforge/ack-server';
+import { getRequestContext } from '@relayforge/ack-server';
 import { GitHubService } from './github/github.service';
 import { GithubWebhookService, type WebhookProcessResult } from './github-webhook.service';
 

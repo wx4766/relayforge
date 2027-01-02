@@ -5,7 +5,7 @@ import {
   ENGINEERING_AUDIT_ACTIONS,
   ENGINEERING_DEFECT_SCHEMA_NAMES,
 } from '@relayforge/engineering-domain';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

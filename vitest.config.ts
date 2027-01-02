@@ -16,6 +16,7 @@ export default defineConfig({
       '@relayforge/ack-api': fromRoot('./packages/ack-api/src/index.ts'),
       '@relayforge/ack-sdk': fromRoot('./packages/ack-sdk/src/index.ts'),
       '@relayforge/ack-adapters': fromRoot('./packages/ack-adapters/src/index.ts'),
+      '@relayforge/ack-server': fromRoot('./packages/ack-server/src'),
       '@relayforge/engineering-domain': fromRoot(
         './applications/relayforge-engineering/domain/src/index.ts',
       ),
@@ -70,31 +71,31 @@ export default defineConfig({
         functions: 95,
         branches: 78,
         'packages/ack-core/src/**': { lines: 97, statements: 97 },
-        'applications/*/backend/src/work/**': {
+        'packages/ack-server/src/work/**': {
           lines: 92,
           statements: 91,
           functions: 98,
           branches: 78,
         },
-        'applications/*/backend/src/policy/**': {
+        'packages/ack-server/src/policy/**': {
           lines: 94,
           statements: 93,
           functions: 98,
           branches: 88,
         },
-        'applications/*/backend/src/messaging/**': {
+        'packages/ack-server/src/messaging/**': {
           lines: 95,
           statements: 94,
           functions: 98,
           branches: 90,
         },
-        'applications/*/backend/src/delivery/**': {
+        'packages/ack-server/src/delivery/**': {
           lines: 84,
           statements: 81,
           functions: 91,
           branches: 69,
         },
-        'applications/*/backend/src/artifacts/**': {
+        'packages/ack-server/src/artifacts/**': {
           lines: 89,
           statements: 86,
           functions: 94,

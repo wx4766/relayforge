@@ -8,10 +8,10 @@ import {
   mergeSnapshotHash,
   type MergeSnapshot,
 } from '@relayforge/engineering-domain';
-import { AuditService } from '../audit/audit.service';
-import { recordUnauthorizedMerge } from '../observability/metrics';
-import { withSpan } from '../observability/tracing';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '@relayforge/ack-server';
+import { recordUnauthorizedMerge } from '@relayforge/ack-server';
+import { withSpan } from '@relayforge/ack-server';
+import { PrismaService } from '@relayforge/ack-server';
 import { extractStoredPayload } from './merge-authorization.service';
 import { attestationRequired } from './attestation';
 

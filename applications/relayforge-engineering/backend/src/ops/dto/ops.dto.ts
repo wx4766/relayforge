@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsInt, IsUUID, Max, Min } from 'class-validator';
-import { SkipIfUndefined } from '../../common/validation';
+import { SkipIfUndefined } from '@relayforge/ack-server';
 
 export class ListDeadLettersQueryDto {
   @SkipIfUndefined()

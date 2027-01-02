@@ -5,25 +5,22 @@ import {
   currentTraceContext,
   currentTraceId,
   runWithTraceContext,
-} from '../../applications/relayforge-engineering/backend/src/common/trace-context';
+} from '@relayforge/ack-server/common/trace-context';
 import {
   formatTraceparent,
   isHexTraceId,
   parseTraceparent,
   traceIdFromTraceparent,
   TRACEPARENT_HEADER,
-} from '../../applications/relayforge-engineering/backend/src/observability/traceparent';
+} from '@relayforge/ack-server/observability/traceparent';
 import {
   isTelemetryStarted,
   resolveTelemetryConfig,
   shutdownTelemetry,
   startTelemetry,
   telemetryEnabled,
-} from '../../applications/relayforge-engineering/backend/src/observability/telemetry';
-import {
-  currentTraceparent,
-  withSpan,
-} from '../../applications/relayforge-engineering/backend/src/observability/tracing';
+} from '@relayforge/ack-server/observability/telemetry';
+import { currentTraceparent, withSpan } from '@relayforge/ack-server/observability/tracing';
 
 const TRACE_A = '0123456789abcdef0123456789abcdef';
 const SPAN_B = '0123456789abcdef';

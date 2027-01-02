@@ -17,7 +17,7 @@ import {
   type DefectClassificationVerdict,
   type DefectSeverity,
 } from '@relayforge/engineering-domain';
-import { SkipIfUndefined } from '../../common/validation';
+import { SkipIfUndefined } from '@relayforge/ack-server';
 
 export class CreateDefectCaseDto {
   @IsString()

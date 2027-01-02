@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  deliveryRetryDelaySeconds,
-  truncateError,
-} from '../../applications/relayforge-engineering/backend/src/delivery/backoff';
-import { stableStringify } from '../../applications/relayforge-engineering/backend/src/common/idempotency.service';
+import { deliveryRetryDelaySeconds, truncateError } from '@relayforge/ack-server/delivery/backoff';
+import { stableStringify } from '@relayforge/ack-server/common/idempotency.service';
 
 describe('delivery retry backoff', () => {
   it('uses exponential delays and never exceeds the cap', () => {

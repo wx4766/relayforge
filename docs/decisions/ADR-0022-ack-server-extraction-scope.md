@@ -1,8 +1,8 @@
 # ADR-0022: ACK 通用运行时抽取范围与独立 Host 边界（M9 / E1 草案）
 
-- **状态：** Proposed（2027-01-02；代码抽取待 S4 安全回归稳定后启动）
+- **状态：** Accepted（2027-01-02；老汪批准，S4 安全回归已签署，E2-A 启动）
 - **日期：** 2027-01-02
-- **决策者：** RelayForge 架构组（待老汪批准）
+- **决策者：** RelayForge 架构组；批准人：老汪（2027-01-02）
 - **关联：** `ADR-0018`（ACK 运行时代码位置）、`ADR-0017`（数据隔离）、`docs/development/v0.1-review-action-plan.md` E1–E4、`docs/development/v0.1-remaining-tasks-plan.md` §1 两条完成线
 
 ## 背景与问题
@@ -26,14 +26,15 @@
 ### 2. 抽取范围（白名单）
 
 **进入 `packages/ack-server`**（现 `applications/relayforge-engineering/backend/src` 下）：
-`auth`、`organizations`、`projects`、`teams`、`acl`、`agents`、`conversations`、`channels`、`messaging`、`delivery`、`work`、`artifacts`、`policy`、`audit`、`health`、`common`（通用序列化/鉴权/幂等/追踪/校验）、`observability`、`prisma` 适配入口。
+`auth`、`principals`、`organizations`、`projects`、`teams`、`acl`、`agents`、`conversations`、`channels`、`messaging`、`delivery`、`work`、`artifacts`、`policy`、`audit`、`health`、`common`（通用序列化/鉴权/幂等/追踪/校验）、`observability`、`prisma` 适配入口。（`principals` 为身份主体内核，批准实施时补入白名单。）
 
 **留在 Engineering Backend 或领域包**（不得进入 `ack-server`）：
 `defects`、`patches`、`github`（Webhook 与合并授权）、`verification`、`trusted-runner`、`ops` 中领域特有部分、前端与 Domain Pack `it-incident` 内容。
 
 ### 3. 数据库与迁移边界
 
-- **阶段一（E2-A，推荐）**：保持单一 PostgreSQL 数据库与单一 Prisma schema，`ack-server` 仅承载服务/控制器/通用中间件；Host 注入同一个 `PrismaService`。迁移文件按 `ACK_MIGRATIONS`（1–11 等内核基础表）与 `DOMAIN_MIGRATIONS` 目录分治，`scripts/migrate-all.mjs` 仍作为唯一入口按序校验，保证现有 `test:migration` 与备份恢复证据继续成立。
+- **阶段一（E2-A，推荐）**：保持单一 PostgreSQL 数据库与单一 Prisma schema，`ack-server` 仅承载服务/控制器/通用中间件；Host 注入同一个 `PrismaService`。迁移按 `ACK_MIGRATIONS` 与 `DOMAIN_MIGRATIONS` 分治，`scripts/migrate-all.mjs` 仍作为唯一入口按序校验，保证现有 `test:migration` 与备份恢复证据继续成立。**实施澄清**：已应用的 Prisma 迁移依赖全局时间戳顺序与 `_prisma_migrations` checksum，物理搬迁迁移目录会破坏既有库与备份恢复证据；阶段一采用显式分组清单（`ACK_MIGRATIONS` / `DOMAIN_MIGRATIONS`）做逻辑分治、保持物理路径与 checksum 不变，目录物理拆分留待 E2-B 与迁移幂等复测一并处理。
+- **健康探测跨边界约定**：`health` 进入 `ack-server` 后不得 import 领域侧 `patches/github`；通过可选注入令牌 `HEALTH_GITHUB_PROBE` 由 Host 提供 `enabled()` / `checkHealth()` 实现。未提供时 `/health/dependencies.github` 返回 `disabled`，API 响应结构与状态语义 100% 保持。
 - **阶段二（E2-B，条件触发）**：仅在有第二个真实 Domain Pack 落地且接口稳定后，再评估独立 Prisma Client / schema 分离；本轮不做跨库事务改造。
 - 领域权限键、领域表与领域审计动作不得进入 `packages/ack-core` / `ack-api` / `ack-server`（沿用 ADR-0018 §3）。
 

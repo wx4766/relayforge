@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runWithTraceContext } from '../../applications/relayforge-engineering/backend/src/common/trace-context';
-import {
-  createJsonLogger,
-  type LogLevel,
-} from '../../applications/relayforge-engineering/backend/src/observability/logger';
+import { runWithTraceContext } from '@relayforge/ack-server/common/trace-context';
+import { createJsonLogger, type LogLevel } from '@relayforge/ack-server/observability/logger';
 
 function capture() {
   const lines: { level: LogLevel; parsed: Record<string, unknown>; raw: string }[] = [];

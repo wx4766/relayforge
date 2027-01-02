@@ -15,7 +15,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const backendSrc = path.join(repoRoot, 'applications/relayforge-engineering/backend/src');
+const controllerRoots = [
+  path.join(repoRoot, 'applications/relayforge-engineering/backend/src'),
+  path.join(repoRoot, 'packages/ack-server/src'),
+];
 const manifestPath = path.join(repoRoot, 'tests/security/authorization-manifest.json');
 const HTTP_METHOD = {
   Get: 'GET',
@@ -75,8 +78,13 @@ function parseController(file) {
 }
 
 const codeRoutes = [];
-for (const file of walk(backendSrc)) {
-  codeRoutes.push(...parseController(file));
+const seenFiles = new Set();
+for (const root of controllerRoots) {
+  for (const file of walk(root)) {
+    if (seenFiles.has(file)) continue;
+    seenFiles.add(file);
+    codeRoutes.push(...parseController(file));
+  }
 }
 
 if (!existsSync(manifestPath)) {

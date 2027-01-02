@@ -4,11 +4,10 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { createJsonLogger, startTelemetry } from '@relayforge/ack-server';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { loadLocalEnv } from './env';
-import { createJsonLogger } from './observability/logger';
-import { startTelemetry } from './observability/telemetry';
 
 async function bootstrap(): Promise<void> {
   loadLocalEnv();

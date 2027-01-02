@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import OpenApiResponseValidator from 'openapi-response-validator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Response } from 'supertest';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

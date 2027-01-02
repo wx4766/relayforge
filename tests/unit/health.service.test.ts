@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+import type { ObjectStorage } from '@relayforge/ack-server/artifacts/storage/object-storage';
 import type { GitHubService } from '../../applications/relayforge-engineering/backend/src/patches/github/github.service';
-import type { PrismaService } from '../../applications/relayforge-engineering/backend/src/prisma/prisma.service';
+import type { PrismaService } from '@relayforge/ack-server/prisma/prisma.service';
 import {
   HealthService,
   healthCheckTimeoutMs,
   workerHealthThresholds,
-} from '../../applications/relayforge-engineering/backend/src/health/health.service';
+} from '@relayforge/ack-server/health/health.service';
 
 interface PrismaMock {
   $queryRaw: ReturnType<typeof vi.fn>;

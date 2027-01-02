@@ -1,15 +1,18 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import {
+  ArtifactsService,
+  createJsonLogger,
+  DecisionsService,
+  DeliveryService,
+  ExecutionsService,
+  RateLimitService,
+  shutdownTelemetry,
+  startTelemetry,
+} from '@relayforge/ack-server';
 import { AppModule } from './app.module';
 import { loadLocalEnv } from './env';
-import { DeliveryService } from './delivery/delivery.service';
-import { DecisionsService } from './work/decisions.service';
-import { ExecutionsService } from './work/executions.service';
-import { RateLimitService } from './common/rate-limit.service';
-import { ArtifactsService } from './artifacts/artifacts.service';
-import { createJsonLogger } from './observability/logger';
-import { shutdownTelemetry, startTelemetry } from './observability/telemetry';
 
 /**
  * Outbox Dispatcher / delivery worker (M3-01 / M3-02 / M3-04, ADR-0004/0005).

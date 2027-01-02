@@ -1,8 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { ArtifactsService } from '../../applications/relayforge-engineering/backend/src/artifacts/artifacts.service';
-import type { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { ArtifactsService } from '@relayforge/ack-server/artifacts/artifacts.service';
+import type { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api, bearer } from '../support/http';
 
 export interface EvalAgent {

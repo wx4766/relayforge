@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import OpenApiResponseValidator from 'openapi-response-validator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
 import { api } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

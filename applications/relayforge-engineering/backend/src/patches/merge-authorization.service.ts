@@ -10,15 +10,15 @@ import {
   mergeSnapshotHash,
   type MergeSnapshot,
 } from '@relayforge/engineering-domain';
-import { AuditService } from '../audit/audit.service';
-import { apiError } from '../common/api-error';
-import type { AuthenticatedPrincipal } from '../common/auth-principal';
-import type { RequestContext } from '../common/decorators/current-principal.decorator';
-import { IdempotencyService } from '../common/idempotency.service';
-import { toDecision } from '../common/serializers';
-import { withSpan } from '../observability/tracing';
-import { PolicyService, type ProjectScope } from '../policy/policy.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '@relayforge/ack-server';
+import { apiError } from '@relayforge/ack-server';
+import type { AuthenticatedPrincipal } from '@relayforge/ack-server';
+import type { RequestContext } from '@relayforge/ack-server';
+import { IdempotencyService } from '@relayforge/ack-server';
+import { toDecision } from '@relayforge/ack-server';
+import { withSpan } from '@relayforge/ack-server';
+import { PolicyService, type ProjectScope } from '@relayforge/ack-server';
+import { PrismaService } from '@relayforge/ack-server';
 import { GitHubService, type GitHubPullRequest } from './github/github.service';
 import { attestationRequired } from './attestation';
 import type { CreateMergeAuthorizationDto } from './dto/patch.dto';

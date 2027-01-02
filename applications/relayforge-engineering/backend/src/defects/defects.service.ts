@@ -11,13 +11,13 @@ import {
   isAllowedDefectTransition,
   type DefectCaseStatus,
 } from '@relayforge/engineering-domain';
-import { AuditService } from '../audit/audit.service';
-import { apiError } from '../common/api-error';
-import type { AuthenticatedPrincipal } from '../common/auth-principal';
-import type { RequestContext } from '../common/decorators/current-principal.decorator';
-import { IdempotencyService } from '../common/idempotency.service';
-import { PolicyService, type ProjectScope } from '../policy/policy.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '@relayforge/ack-server';
+import { apiError } from '@relayforge/ack-server';
+import type { AuthenticatedPrincipal } from '@relayforge/ack-server';
+import type { RequestContext } from '@relayforge/ack-server';
+import { IdempotencyService } from '@relayforge/ack-server';
+import { PolicyService, type ProjectScope } from '@relayforge/ack-server';
+import { PrismaService } from '@relayforge/ack-server';
 import type {
   AddDefectEvidenceDto,
   ClassifyDefectCaseDto,

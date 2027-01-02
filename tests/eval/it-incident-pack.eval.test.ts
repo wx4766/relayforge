@@ -3,11 +3,11 @@ import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { IT_INCIDENT_MESSAGE_SCHEMAS } from '../../domain-packs/it-incident/schemas/messages';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
-import { MessageSchemaRegistry } from '../../applications/relayforge-engineering/backend/src/messaging/schema-registry.service';
-import { ExecutionsService } from '../../applications/relayforge-engineering/backend/src/work/executions.service';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
+import { MessageSchemaRegistry } from '@relayforge/ack-server/messaging/schema-registry.service';
+import { ExecutionsService } from '@relayforge/ack-server/work/executions.service';
 import { api, bearer, loginHuman, TEST_PASSWORD } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

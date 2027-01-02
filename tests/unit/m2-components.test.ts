@@ -10,12 +10,12 @@ import {
   SYSTEM_ROLE_DEFINITIONS,
   SYSTEM_ROLES,
 } from '@relayforge/ack-core';
-import { toAgentRegistration } from '../../applications/relayforge-engineering/backend/src/common/serializers';
+import { toAgentRegistration } from '@relayforge/ack-server/common/serializers';
 import {
   MessageSchemaRegistry,
   TEXT_MESSAGE_MAX_LENGTH,
   validateTextPayload,
-} from '../../applications/relayforge-engineering/backend/src/messaging/schema-registry.service';
+} from '@relayforge/ack-server/messaging/schema-registry.service';
 
 describe('MessageSchemaRegistry (M2-04)', () => {
   it('registers the built-in ack.message.text schema by default', () => {

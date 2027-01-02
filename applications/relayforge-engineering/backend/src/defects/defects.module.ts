@@ -3,9 +3,9 @@ import {
   ENGINEERING_DEFECT_MESSAGE_SCHEMAS,
   type EngineeringMessageSchema,
 } from '@relayforge/engineering-domain';
-import { DeliveryModule } from '../delivery/delivery.module';
-import { MessageSchemaRegistry } from '../messaging/schema-registry.service';
-import { MessagingModule } from '../messaging/messaging.module';
+import { DeliveryModule } from '@relayforge/ack-server';
+import { MessageSchemaRegistry } from '@relayforge/ack-server';
+import { MessagingModule } from '@relayforge/ack-server';
 import { DefectsController } from './defects.controller';
 import { DefectsService } from './defects.service';
 

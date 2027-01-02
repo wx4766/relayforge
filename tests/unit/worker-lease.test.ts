@@ -1,6 +1,6 @@
 import { OUTBOX_DEFAULTS } from '@relayforge/ack-core';
 import { describe, expect, it } from 'vitest';
-import { resolveWorkerLeaseSeconds } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
+import { resolveWorkerLeaseSeconds } from '@relayforge/ack-server/delivery/delivery.service';
 
 describe('P0-02 worker lease duration', () => {
   it('defaults to the ack-core lease bound and accepts 5..300 seconds', () => {

@@ -5,9 +5,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AckConnector, type FetchLike, type FetchResponseLike } from '@relayforge/ack-sdk';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
-import type { InMemoryObjectStorage } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/in-memory-object-storage';
-import { OBJECT_STORAGE } from '../../applications/relayforge-engineering/backend/src/artifacts/storage/object-storage';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
+import type { InMemoryObjectStorage } from '@relayforge/ack-server/artifacts/storage/in-memory-object-storage';
+import { OBJECT_STORAGE } from '@relayforge/ack-server/artifacts/storage/object-storage';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

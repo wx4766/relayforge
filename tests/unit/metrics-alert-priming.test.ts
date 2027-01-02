@@ -12,7 +12,7 @@ import {
   ALERT_COUNTER_PRIMES,
   getInstruments,
   recordUnauthorizedMerge,
-} from '../../applications/relayforge-engineering/backend/src/observability/metrics';
+} from '@relayforge/ack-server/observability/metrics';
 
 const ALERTS_FILE = resolve(__dirname, '../../deploy/observability/prometheus-alerts.yml');
 

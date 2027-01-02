@@ -11,12 +11,9 @@ import {
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import type { AuthenticatedPrincipal } from '../common/auth-principal';
-import {
-  CurrentPrincipal,
-  getRequestContext,
-} from '../common/decorators/current-principal.decorator';
-import { UuidPipe } from '../common/uuid.pipe';
+import type { AuthenticatedPrincipal } from '@relayforge/ack-server';
+import { CurrentPrincipal, getRequestContext } from '@relayforge/ack-server';
+import { UuidPipe } from '@relayforge/ack-server';
 import {
   CompleteVerificationDto,
   CreateMergeAuthorizationDto,

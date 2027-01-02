@@ -2,9 +2,9 @@ import type { INestApplication } from '@nestjs/common';
 import { AUDIT_ACTIONS } from '@relayforge/ack-core';
 import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DeliveryService } from '../../applications/relayforge-engineering/backend/src/delivery/delivery.service';
-import { PrismaService } from '../../applications/relayforge-engineering/backend/src/prisma/prisma.service';
-import { ExecutionsService } from '../../applications/relayforge-engineering/backend/src/work/executions.service';
+import { DeliveryService } from '@relayforge/ack-server/delivery/delivery.service';
+import { PrismaService } from '@relayforge/ack-server/prisma/prisma.service';
+import { ExecutionsService } from '@relayforge/ack-server/work/executions.service';
 import { api, bearer } from '../support/http';
 import { createTestApp } from '../support/test-app';
 import {

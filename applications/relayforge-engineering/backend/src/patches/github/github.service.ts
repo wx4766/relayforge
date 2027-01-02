@@ -3,9 +3,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { ERROR_CODES } from '@relayforge/ack-api';
-import { apiError } from '../../common/api-error';
-import { recordGitHubRateLimited, recordGitHubRequest } from '../../observability/metrics';
-import { withSpan } from '../../observability/tracing';
+import { apiError } from '@relayforge/ack-server';
+import { recordGitHubRateLimited, recordGitHubRequest } from '@relayforge/ack-server';
+import { withSpan } from '@relayforge/ack-server';
 import {
   GITHUB_CONFIG,
   isGitHubEnabled,
