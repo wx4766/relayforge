@@ -6,6 +6,14 @@ import {
   IT_INCIDENT_CONTRACT_KEYS,
   IT_INCIDENT_MESSAGE_SCHEMAS,
 } from '../../domain-packs/it-incident/schemas/messages';
+import {
+  IT_INCIDENT_ARTIFACT_TYPES,
+  IT_INCIDENT_DOMAIN_PERMISSIONS,
+  IT_INCIDENT_PACK_ID,
+  IT_INCIDENT_PACK_VERSION,
+  registerItIncidentPack,
+  type ItIncidentMessageSchema,
+} from '../../domain-packs/it-incident';
 
 const ROOT = process.cwd();
 const PACK_DIR = join(ROOT, 'domain-packs/it-incident');
@@ -88,10 +96,29 @@ describe('RF-018 — IT Incident Pack manifest and ACK Core boundary', () => {
     ).toEqual([]);
   });
 
+  it('exposes the pack as an idempotent, permission-free runtime registration module', () => {
+    expect(IT_INCIDENT_PACK_ID).toBe('relayforge-it-incident');
+    expect(IT_INCIDENT_PACK_VERSION).toBe('0.1.0');
+    expect(IT_INCIDENT_DOMAIN_PERMISSIONS).toEqual([]);
+    expect([...IT_INCIDENT_ARTIFACT_TYPES]).toEqual(loadManifest().contracts.artifactTypes);
+
+    const registered = new Map<string, ItIncidentMessageSchema>();
+    const registry = {
+      has: (schema: string, version: string) => registered.has(`${schema}@${version}`),
+      register: (definition: ItIncidentMessageSchema) => {
+        registered.set(`${definition.schema}@${definition.version}`, definition);
+      },
+    };
+    expect(registerItIncidentPack(registry)).toEqual({ registered: 4, skipped: 0 });
+    expect(registerItIncidentPack(registry)).toEqual({ registered: 0, skipped: 4 });
+    expect([...registered.keys()].sort()).toEqual([...IT_INCIDENT_CONTRACT_KEYS].sort());
+  });
+
   it('contains no migration or SQL assets and keeps ACK packages free of IT/engineering domain identifiers', () => {
     const files: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue;
         const full = join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
         else files.push(full);

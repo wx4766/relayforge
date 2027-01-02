@@ -5,12 +5,18 @@
  */
 export { AckServerModule, type AckServerModuleOptions } from './ack-server.module';
 export { configureAckServerApp } from './app.setup';
+export {
+  bootstrapInitialAdmin,
+  type BootstrapInput,
+  type BootstrapResult,
+} from './bootstrap/bootstrap-admin';
 export { HEALTH_GITHUB_PROBE, type ExternalDependencyProbe } from './health/health-probe';
 export {
   HealthService,
   healthCheckTimeoutMs,
   workerHealthThresholds,
 } from './health/health.service';
+export { resolveHealthServiceName } from './health/health.types';
 export { HealthModule } from './health/health.module';
 export { PrismaModule } from './prisma/prisma.module';
 export { PrismaService } from './prisma/prisma.service';

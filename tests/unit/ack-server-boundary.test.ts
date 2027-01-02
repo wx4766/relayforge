@@ -68,11 +68,47 @@ describe('ADR-0022 E2-A extraction boundary invariants', () => {
       path.join(repoRoot, 'scripts/check-architecture.mjs'),
       'utf8',
     );
-    expect(architecture).toContain('9 rules');
+    expect(architecture).toContain('10 rules');
     expect(architecture).toMatch(/addViolation\(\s*'R8'/);
     expect(architecture).toMatch(/addViolation\(\s*'R9'/);
     const authz = readFileSync(path.join(repoRoot, 'scripts/check-authz-coverage.mjs'), 'utf8');
     expect(authz).toContain('packages/ack-server/src');
+  });
+
+  it('keeps the minimal host example free of Engineering Backend imports and dependencies (R10)', () => {
+    const hostRoot = path.join(repoRoot, 'examples/ack-host-minimal');
+    const manifest = JSON.parse(readFileSync(path.join(hostRoot, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const deps = { ...manifest.dependencies, ...manifest.devDependencies };
+    for (const name of Object.keys(deps)) {
+      expect(name.startsWith('@relayforge/engineering-')).toBe(false);
+    }
+    for (const required of [
+      '@relayforge/ack-core',
+      '@relayforge/ack-api',
+      '@relayforge/ack-sdk',
+      '@relayforge/ack-server',
+    ]) {
+      expect(deps[required]).toBe('workspace:*');
+    }
+    const files = walk(path.join(hostRoot, 'src'));
+    expect(files.length).toBeGreaterThan(3);
+    for (const file of files) {
+      const stripped = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1');
+      expect(stripped, path.relative(repoRoot, file)).not.toMatch(
+        /@relayforge\/engineering-|applications\//,
+      );
+    }
+    const architecture = readFileSync(
+      path.join(repoRoot, 'scripts/check-architecture.mjs'),
+      'utf8',
+    );
+    expect(architecture).toMatch(/addViolation\(\s*'R10'/);
+    expect(architecture).toContain('examples/ack-host-minimal');
   });
 
   it('keeps the explicit ACK_MIGRATIONS / DOMAIN_MIGRATIONS partition aligned with disk', () => {

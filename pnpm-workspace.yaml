@@ -1,6 +1,8 @@
 packages:
   - 'packages/*'
   - 'applications/relayforge-engineering/*'
+  - 'domain-packs/it-incident'
+  - 'examples/ack-host-minimal'
 
 allowBuilds:
   '@prisma/client': true

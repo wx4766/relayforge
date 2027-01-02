@@ -10,8 +10,8 @@
     "pnpm": ">=10.0.0"
   },
   "scripts": {
-    "build:libs": "pnpm -r --filter './packages/**' --filter '@relayforge/engineering-domain' --filter '@relayforge/engineering-integrations' --workspace-concurrency=1 --if-present run build",
-    "build": "pnpm -r --workspace-concurrency=1 --if-present run build",
+    "build:libs": "pnpm --filter @relayforge/engineering-backend run prisma:generate && pnpm -r --filter './packages/**' --filter './domain-packs/**' --filter '@relayforge/engineering-domain' --filter '@relayforge/engineering-integrations' --workspace-concurrency=1 --if-present run build",
+    "build": "pnpm --filter @relayforge/engineering-backend run prisma:generate && pnpm -r --workspace-concurrency=1 --if-present run build",
     "typecheck": "pnpm build:libs && pnpm -r --if-present run typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -37,6 +37,7 @@
     "check:release": "node scripts/check-release.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:arch && pnpm check:secrets && pnpm check:authz && pnpm check:api-docs && pnpm check:release && pnpm test",
     "dev:backend": "pnpm --filter @relayforge/engineering-backend run dev",
+    "dev:host": "pnpm --filter @relayforge/ack-host-minimal run start",
     "dev:worker": "pnpm --filter @relayforge/engineering-backend run worker",
     "bootstrap:admin": "pnpm --filter @relayforge/engineering-backend run bootstrap",
     "dev:frontend": "pnpm --filter @relayforge/engineering-frontend run dev",

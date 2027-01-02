@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### ACK 最小独立 Host 与验证报告（E3/E4，ADR-0022）（2027-01-02）
+
+- **E3 `examples/ack-host-minimal/` 最小独立 Host**：`AckServerModule.forRoot({ imports: [ItIncidentModule] })` 装配，仅依赖 ACK 公共包（`ack-core`/`ack-api`/`ack-sdk`/`ack-server`）与 `@relayforge/it-incident-pack`，不引用 Engineering Backend；含 HTTP 入口（`configureAckServerApp`、`ACK_SERVICE_NAME` 默认 `ack-host-minimal`）、通用 Worker 循环、`bootstrap:admin` CLI、`.env` 与 `_FILE` 密钥加载、示例 README
+- **IT Incident Pack 包化**：`domain-packs/it-incident` 升级为 Nest-free workspace 包 `@relayforge/it-incident-pack`，导出元数据与幂等注册函数 `registerItIncidentPack()`（4 个版本化消息 Schema，`IT_INCIDENT_DOMAIN_PERMISSIONS = []` 不扩大权限）
+- **通用引导迁入运行时**：`bootstrapInitialAdmin` 移至 `packages/ack-server/src/bootstrap/bootstrap-admin.ts`，Engineering Backend 保留兼容 re-export；`resolveHealthServiceName()` 支持 `ACK_SERVICE_NAME` / `OTEL_SERVICE_NAME` 覆盖，默认保持 `relayforge-engineering-backend`
+- **R10 架构门禁**：`scripts/check-architecture.mjs` 9 → **10 条规则**，禁止 `examples/ack-host-minimal/**` 源码/测试/manifest 引用 `applications/**` 与 `@relayforge/engineering-*`；扫描根扩展至 `examples`、`domain-packs`
+- **自动化 E2E 与单测**：`examples/ack-host-minimal/test/` Host E2E 4 条（健康身份与 Pack 注册摘要、Principal/Project/Agent + DIRECT/GROUP + exactly-once 投递、WorkItem/Artifact/Decision 权限与 409、IT Incident 端到端含审批门与 Schema 校验）+ 环境单测 3 条；测试隔离仅清空 ACK 核心表
+- **E4 验证报告**：新增 `docs/development/ack-host-validation-report.md`（交付物、验证证据、覆盖矩阵、Host 仍提供能力、§12.1 Gate 评估与残余风险）；威胁模型 T-14 更新为“工程证据已落地”；文档同步 `v0.1-review-action-plan.md`、`v0.1-remaining-tasks-plan.md`、`ack-server-extraction-report.md`、`README.md`、`examples/README.md`
+- **验证**：`pnpm check` 全通过；`pnpm test:ci` **99 文件 / 456 条 / 0 skipped**，覆盖率 lines **93.30%** / stmts 91.98% / funcs 97.94% / branches 83.34%（较 E2-A +2 文件 / +9 条 / +0.11pp）；`test:migration` 13 迁移 / 44 表 / 51 权限 / 5 角色 / 104 授权幂等；`test:arch` 10 rules / 242 源文件；`check:authz` 139 路由、`check:api-docs` 139 operations、`check:secrets` 567 文件；独立 Host 烟测（build → migrate → bootstrap → health/ready/dependencies/login）通过
+- **口径**：§12.1 Gate 未全部满足（非实现方独立安全复核待重签、兼容矩阵/接入成本部分），**不对外宣称 ACK 独立可复用**
+
 ### v0.1 复审 Sprint 4：安全威胁模型 / 关键路径回归 / 独立复核签署（2027-01-02）
 
 - **C1 威胁模型更新**：新增 `docs/development/threat-model-v0.1.md`，继承 T-01–T-10 与 Phase 4，补充 T-11 Pilot-D 修复面、T-12 Agent 生命周期、T-13 Capability（未实施设计约束）、T-14 ACK 独立 Host（未实施 Gate 约束）、T-15 多 Worker/SIGKILL/DB 短断、T-16 DLQ replay、T-17 Webhook 重放/乱序/allowlist；逐项给出受影响路径、不变量与正/负向用例

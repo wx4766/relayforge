@@ -1,7 +1,7 @@
 # E2-A ACK 通用运行时抽取交付报告（ADR-0022）
 
 > 日期：2027-01-02｜基线：`main@3695ca3`｜批准：`docs/decisions/ADR-0022-ack-server-extraction-scope.md`（Accepted，老汪 2027-01-02 批准）
-> **口径声明**：本报告关闭 ADR-0022 §5 的 **E2-A**（模块位置与依赖边界），不等于 §12.1 Gate 全部满足；`examples/ack-host-minimal` 与 `ack-host-validation-report.md`（E3/E4）尚未产出，**不得对外宣称 ACK 独立可复用**。L1 真实试点工程门槛不受本项影响。
+> **口径声明**：E2-A（模块位置与依赖边界）、E3（最小独立 Host）与 E4（验证报告）工程交付均已完成，但 §12.1 Gate 尚未全部满足（兼容矩阵/接入成本仅部分、非实现方独立安全复核待重签）；在独立复核与其余 Gate 项确认前，**不得对外宣称 ACK 独立可复用**。L1 真实试点工程门槛不受本项影响。
 
 ## 1. 结论与任务状态
 
@@ -10,8 +10,8 @@
 | E1 ADR-0022 批准 | ✅ Accepted | ADR 状态改为 Accepted，补入 `principals` 白名单与 `HEALTH_GITHUB_PROBE` 边界约定 |
 | **E2-A 通用运行时包抽取** | ✅ **VERIFIED** | `packages/ack-server` 落地，R8/R9 门禁，全量 97 文件 / 447 条 / 0 skipped，lines 93.19% |
 | E2-B Prisma/迁移物理分目录 | ⏸ DEFERRED | 条件触发（第二个真实 Domain Pack 落地且接口稳定后另立 ADR 修订） |
-| E3 `ack-host-minimal` + IT Incident Pack | ⬜ NOT_STARTED | 由 `AckServerModule.forRoot()` 与 `configureAckServerApp()` 提供装配基础 |
-| E4 `ack-host-validation-report.md` | ⬜ NOT_STARTED | §12.1 Gate 通过前不宣称独立复用 |
+| E3 `ack-host-minimal` + IT Incident Pack | ✅ **VERIFIED** | `examples/ack-host-minimal/` 仅依赖 ACK 包 + `@relayforge/it-incident-pack`；Host E2E 4 条 + 环境单测 3 条；R10 门禁 10 rules / 242 源文件；全量 99 文件 / 456 条 / 0 skipped、lines 93.30%（详见 `ack-host-validation-report.md`） |
+| E4 `ack-host-validation-report.md` | ✅ **报告已产出** | `docs/development/ack-host-validation-report.md` 记录 Host 仍提供能力、§12.1 Gate 评估与残余风险；**独立安全复核重签前不对外宣称独立可复用** |
 
 ## 2. 抽取前后对比
 
@@ -62,5 +62,5 @@
 - **未解决风险**：
   1. E2-B 未执行，迁移仍与 Host 共用物理目录与单一 Prisma schema（阶段一预期行为）。
   2. 本轮验证了 `pnpm deploy --prod` 打包与完整 `pnpm check`，未在 NAS 重跑 Docker 镜像全链构建；部署到真实试点前仍需按 `production-deployment.md` 在目标环境重跑镜像与四探针。
-  3. `AckServerModule.forRoot()` 的最小 Host 契约已验证可启动与健康探测解耦，但尚未加载 `it-incident` Domain Pack 完成业务闭环（E3）。
-- **下一步（按 ADR-0022 §5 顺序）**：**E3** 新增 `examples/ack-host-minimal/`（不 import Engineering Backend，加载 `it-incident` Pack，跑 Principal/Project/Agent、DIRECT/GROUP、WorkItem、Artifact、Decision 最小闭环与自动化 E2E）→ **E4** 产出 `ack-host-validation-report.md` 并复核 §12.1 Gate。
+  3. E3 已完成：`examples/ack-host-minimal/` 加载 `it-incident` Domain Pack 并跑通核心闭环；`bootstrapInitialAdmin` 迁入 `ack-server`，健康探针服务名支持 `ACK_SERVICE_NAME`/`OTEL_SERVICE_NAME` 覆盖。R10 门禁禁止 Host 引用 `applications/**` 与 `@relayforge/engineering-*`。残余为 §12.1 Gate 的独立安全复核重签与兼容矩阵/接入成本项（见 `ack-host-validation-report.md` §7）。
+- **下一步**：E1–E4 已闭环；按剩余任务计划推进 **F1–F3**（异构 Runtime 互操作与 Capability Schema，需外部凭据/确认）与 **H1–H3** 工程补强；E2-B 由条件触发（第二个真实 Domain Pack 落地且接口稳定后另立 ADR 修订）；对外宣称 ACK 独立可复用前完成非实现方安全复核重签。

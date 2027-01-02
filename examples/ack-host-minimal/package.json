@@ -1,0 +1,35 @@
+{
+  "name": "@relayforge/ack-host-minimal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal independent ACK Host (stage one shared PostgreSQL/Prisma schema) — consumes @relayforge/ack-server + IT Incident Domain Pack",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "bootstrap:admin": "node dist/cli/bootstrap.js",
+    "db:migrate": "node ../../scripts/migrate-all.mjs",
+    "db:generate": "prisma generate --schema ../../applications/relayforge-engineering/backend/prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.2.15",
+    "@nestjs/core": "^11.2.15",
+    "@nestjs/platform-express": "^11.2.15",
+    "@prisma/client": "6.19.3",
+    "@relayforge/ack-api": "workspace:*",
+    "@relayforge/ack-core": "workspace:*",
+    "@relayforge/ack-sdk": "workspace:*",
+    "@relayforge/ack-server": "workspace:*",
+    "@relayforge/it-incident-pack": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "prisma": "6.19.3",
+    "typescript": "5.9.3"
+  }
+}

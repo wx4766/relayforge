@@ -16,6 +16,9 @@
  *       or `@relayforge/engineering-*` (ADR-0022).
  *   R9  Generic ACK modules stay extracted in `packages/ack-server`; they are
  *       not recreated inside the Engineering Backend (ADR-0022 E2-A).
+ *   R10 The minimal independent ACK host (`examples/ack-host-minimal`) never
+ *       imports `applications/**` or `@relayforge/engineering-*` packages
+ *       (ADR-0022 E3 / threat T-14).
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -101,6 +104,7 @@ const DOMAIN_MODULE_PREFIXES = [
 ];
 
 const ACK_SERVER_ROOT = 'packages/ack-server/src/';
+const HOST_EXAMPLE_ROOT = 'examples/ack-host-minimal/';
 const EXTRACTED_MODULES = [
   'acl',
   'agents',
@@ -261,6 +265,23 @@ function scanImports(file) {
       );
     }
   }
+
+  // R10: minimal independent ACK host boundary (ADR-0022 E3 / threat T-14).
+  if (rel.startsWith(HOST_EXAMPLE_ROOT)) {
+    for (const specifier of imports) {
+      if (
+        resolvesInto(file, specifier, appBase) ||
+        /(^|\/)applications(\/|$)/.test(specifier) ||
+        specifier.startsWith('@relayforge/engineering-')
+      ) {
+        addViolation(
+          'R10',
+          rel,
+          `minimal ACK host must not import Engineering Backend/domain code "${specifier}"`,
+        );
+      }
+    }
+  }
 }
 
 // R1: ACK package manifests must not depend on other workspace packages.
@@ -287,7 +308,7 @@ for (const pkg of ACK_PACKAGES) {
   }
 }
 
-for (const root of ['packages', 'applications']) {
+for (const root of ['packages', 'applications', 'examples', 'domain-packs']) {
   for (const file of walk(path.join(repoRoot, root))) {
     if (/\.(ts|tsx|mjs|js)$/.test(file) && !file.endsWith('.d.ts')) {
       scanImports(file);
@@ -295,7 +316,26 @@ for (const root of ['packages', 'applications']) {
   }
 }
 
-console.log(`Architecture check — scanned ${scanned.size} source files, 9 rules`);
+const hostManifestPath = path.join(repoRoot, 'examples/ack-host-minimal/package.json');
+if (existsSync(hostManifestPath)) {
+  const hostManifest = JSON.parse(readFileSync(hostManifestPath, 'utf8'));
+  const allDeps = {
+    ...hostManifest.dependencies,
+    ...hostManifest.devDependencies,
+    ...hostManifest.peerDependencies,
+  };
+  for (const name of Object.keys(allDeps)) {
+    if (name === '@relayforge/engineering-backend' || name.startsWith('@relayforge/engineering-')) {
+      addViolation(
+        'R10',
+        'examples/ack-host-minimal/package.json',
+        `minimal ACK host must not depend on Engineering package "${name}"`,
+      );
+    }
+  }
+}
+
+console.log(`Architecture check — scanned ${scanned.size} source files, 10 rules`);
 if (violations.length > 0) {
   for (const violation of violations) {
     console.error(`[FAIL] ${violation.rule} ${violation.file}: ${violation.detail}`);

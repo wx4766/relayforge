@@ -4,8 +4,8 @@ import { Public } from '../common/decorators/public.decorator';
 import type { RequestWithId } from '../common/request-id.middleware';
 import { HealthService } from './health.service';
 import {
-  HEALTH_SERVICE_NAME,
   HEALTH_SERVICE_VERSION,
+  resolveHealthServiceName,
   type DependencyCheck,
   type ReadinessCheck,
   type WorkerHealth,
@@ -64,7 +64,7 @@ export interface WorkerHealthResponse {
 
 function base(req: Request): Omit<HealthResponse, 'status'> {
   return {
-    service: HEALTH_SERVICE_NAME,
+    service: resolveHealthServiceName(),
     version: HEALTH_SERVICE_VERSION,
     timestamp: new Date().toISOString(),
     requestId: (req as RequestWithId).requestId,
